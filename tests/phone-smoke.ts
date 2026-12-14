@@ -128,6 +128,20 @@ try {
     .locator(".head")
     .getByText("From desktop", { exact: true })
     .waitFor();
+  const launcher = "https://launcher.test/";
+  const launch = async () => {
+    await mobile.goto(launcher);
+    await mobile.getByText("Open workspace").click();
+    await mobile.waitForURL(remote + "/");
+  };
+  await mobile.route(launcher, (r) =>
+    r.fulfill({
+      contentType: "text/html",
+      body: '<a href="' + remote + '/open">Open workspace</a>',
+    })
+  );
+  await launch();
+  await mobile.getByLabel("Pairing code").waitFor();
   await mobile.goto(remote + branch);
   await mobile.getByLabel("Pairing code").fill(auth.rotate());
   await mobile.getByRole("button", { name: "Connect" }).click();
@@ -161,6 +175,10 @@ try {
   await mobile.waitForFunction(
     async () => !!(await navigator.serviceWorker.getRegistration())?.active
   );
+  // A cross-site launch must reuse the existing Strict cookie without re-pairing.
+  await launch();
+  await mobile.getByText("From desktop", { exact: true }).first().waitFor();
+  assert.equal(await mobile.getByLabel("Pairing code").count(), 0);
   await computer.goto(local + "/b/constructor");
   await computer.locator(".route-notice").waitFor();
   assert.equal(computer.url(), local + branch);

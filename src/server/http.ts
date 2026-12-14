@@ -94,6 +94,10 @@ export function http({
         return json({ error: "Invalid origin" }, 403);
       const documentRoute = route === "/" || !!routeBlock(route);
       if (auth) {
+        // A navigation from the public launcher omits Strict cookies. Commit a
+        // document here first so the next navigation starts on the private host.
+        if (route === "/open" && req.method === "GET")
+          return await file(res, "open.html");
         if ((route === "/pair" || documentRoute) && req.method === "POST") {
           // routeBlock admits only percent-encoded paths, safe inside an attribute.
           const back = documentRoute ? route : "/";

@@ -18,5 +18,11 @@
       }
     ]
   },
-  "include": ["*.ts", "tests/**/*.ts", "src/**/*.ts", "src/**/*.tsx"]
+  "include": [
+    "*.ts",
+    "tests/**/*.ts",
+    "connect/*.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx"
+  ]
 }

@@ -1,0 +1,141 @@
+@font-face {
+  font-family: DM;
+  src: url("@fontsource-variable/dm-sans/files/dm-sans-latin-wght-normal.woff2");
+}
+:root {
+  color-scheme: light dark;
+  --bg: light-dark(#fcfcfc, #111114);
+  --ink: light-dark(#27272a, #f5f5f5);
+  --muted: light-dark(#60606a, #aeaeb9);
+  --line: light-dark(#dddde4, #38383c);
+  --accent: light-dark(#1b4ed8, #95b7ff);
+  font:
+    16px/1.55 DM,
+    system-ui,
+    sans-serif;
+  background: var(--bg);
+  color: var(--ink);
+  accent-color: var(--accent);
+}
+body {
+  margin: 0;
+}
+main {
+  margin: clamp(36px, 12vh, 136px) auto 40px;
+  max-width: 460px;
+  padding: 0 22px;
+}
+header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 21px;
+  letter-spacing: -0.04em;
+  font-weight: 700;
+  margin-bottom: 40px;
+}
+svg {
+  color: var(--accent);
+}
+h1 {
+  font-size: 28px;
+  letter-spacing: -0.035em;
+  margin: 0;
+}
+p {
+  color: var(--muted);
+  margin: 6px 0 20px;
+}
+code {
+  font-size: 0.9em;
+  color: var(--ink);
+}
+h2,
+label,
+summary {
+  font-size: 14px;
+  font-weight: 600;
+}
+.entry,
+li,
+.remember {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.entry {
+  margin: 6px 0 12px;
+}
+input,
+button {
+  margin: 0;
+  color: inherit;
+  font: inherit;
+}
+button,
+summary,
+input[type="checkbox"] {
+  cursor: pointer;
+}
+button {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+button:hover,
+summary:hover {
+  color: var(--accent);
+}
+#address,
+button[type="submit"] {
+  border-radius: 9px;
+  padding: 11px 14px;
+}
+#address {
+  min-width: 0;
+  flex: 1;
+  background: transparent;
+  border: 1px solid var(--line);
+}
+button[type="submit"] {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 600;
+}
+.remember {
+  font-weight: 400;
+}
+details,
+footer {
+  margin-top: 26px;
+  border-top: 1px solid var(--line);
+  padding-top: 18px;
+}
+details p,
+footer,
+li button + button {
+  font-size: 14px;
+  color: var(--muted);
+}
+ul {
+  padding: 0;
+  margin: 0 0 28px;
+}
+li {
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding: 8px 0;
+}
+li button:first-child {
+  text-align: left;
+  overflow-wrap: anywhere;
+  color: var(--accent);
+}
+#error {
+  color: light-dark(#b41219, #ff9595);
+  font-size: 14px;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}

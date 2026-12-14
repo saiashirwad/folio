@@ -6,6 +6,8 @@ export default defineConfig({
   ignorePatterns: [
     ...ultracite.ignorePatterns,
     "dist/**",
+    "connect/dist/**",
+    ".alchemy/**",
     "node_modules/**",
     "pnpm-lock.yaml",
     "src/client/web/examples/*.md",

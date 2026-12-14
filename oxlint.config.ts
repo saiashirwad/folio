@@ -5,7 +5,13 @@ import core from "ultracite/oxlint/core";
 // Leave whitespace, import order and wrapping to Oxfmt.
 export default defineConfig({
   plugins: [...core.plugins, "react"],
-  ignorePatterns: [...core.ignorePatterns, "dist/**", "node_modules/**"],
+  ignorePatterns: [
+    ...core.ignorePatterns,
+    "dist/**",
+    "connect/dist/**",
+    ".alchemy/**",
+    "node_modules/**",
+  ],
   options: { typeAware: true },
   categories: { correctness: "error" },
   rules: {

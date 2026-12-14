@@ -93,6 +93,16 @@ Phone mode uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-
 3. Run `bun cli.ts pair` on the Mac (add `--port` for a custom port). Open the printed HTTPS address on your phone. Choose **Add to Home Screen** or **Install app** from your browser. Launch Folio from the home screen and enter the single-use code printed in the computer terminal. A code lasts ten minutes. Run the same command to replace a lost or expired code.
 4. Keep Folio and Tailscale running. If Tailscale is unavailable at startup, the local server stays up and retries the gateway every 30 seconds. Ctrl+C ends a foreground server and its proxy. Reinstall the service without `--phone` to turn off remote access. Restarting requires a new pairing. Reopen the app to collect an answer while the host is still running. Offline navigation shows a reconnect page.
 
+### Open a computer from Folio Connect
+
+[Folio Connect](https://folio-connect.texoport.workers.dev/) is an optional address book for private instances. It requires no Folio account. Both devices still need access to the same tailnet. Update and restart older Folio servers before using the launcher so they serve the private `/open` page.
+
+1. Run `bun cli.ts pair` on the computer as described above. Paste **only the address** into Folio Connect. Select **Remember** to keep it in this browser.
+2. Choose **Open** and check that the address bar shows your computer’s exact `.ts.net:8443` address before entering the code. Never paste a code on the public site.
+3. On later visits choose a saved computer. **Forget** removes the address from this browser. It does not revoke a paired session. Restart the private server to invalidate all pairing cookies.
+
+Cloudflare receives ordinary requests for the public page and its assets. The launcher sends no server list, pairing code, workspace or agent credentials to Cloudflare. The browser opens the private address directly. You can always skip the launcher and use the private URL instead.
+
 Pairing gives access to the entire chosen workspace, agent subscriptions and Codex worktree execution. Pair only a trusted phone. The remote port requires an authenticated cookie, including for project metadata and sync. The local browser on the Mac uses a separate loopback listener. No password or model key goes into the app URL.
 
 The devices share the tree, including folds. Each tab keeps its current view. Changes queue in browser storage until the server acknowledges them. Reopening Folio from that browser retries unacknowledged changes. Independent edits merge, including questions asked under the same paragraph. If two devices change the same text, sync pauses and offers a download of the local changes. Save that copy before choosing the server version. Offline page loads still require reconnecting to the host.

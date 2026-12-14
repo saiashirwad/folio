@@ -20,3 +20,9 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of replies, storage recovery and the examples in a disposable workspace.
 
 Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and run `pnpm smoke:phone` and `pnpm smoke:jobs` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.
+
+## Folio Connect
+
+The separate Vite entry in `connect/` builds a static address book. Run `pnpm smoke:connect` to build it and test private navigation, address validation and opt-in device storage. The browser test intercepts the private destination. `pnpm smoke:phone` exercises a real disposable HTTPS gateway and verifies that cross-site launches reuse a paired browser’s strict cookie.
+
+To host a copy, configure Alchemy’s Cloudflare provider for your own account and run `pnpm deploy:connect`. The production stack manages a Worker named `folio-connect` and keeps deployment state locally under `.alchemy/`. Keep that directory private and retain it across deployments. Only `connect/dist` is published. The public site needs no Folio backend, database or API keys. Set `FOLIO_CONNECT_URL` to the published HTTPS URL with a trailing slash when running `pnpm smoke:connect` to verify the deployed site.
