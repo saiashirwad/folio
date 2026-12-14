@@ -1,31 +1,15 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
+import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { Effect } from "effect";
 import { chromium } from "playwright";
 
-import { http } from "../src/server/http.ts";
-import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
-const tmp = mkdtempSync(join(tmpdir(), "folio-jobs-"));
+import { disposableFolio } from "./disposable.ts";
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const probe = createServer().listen(0, "127.0.0.1");
-await once(probe, "listening");
-const address = probe.address();
-assert.ok(address && typeof address !== "string");
-const origin = "http://127.0.0.1:" + address.port;
-await probe[Symbol.asyncDispose]();
-const runs = createRuns(tmp);
-const store = workspace(tmp, tmp);
-const server = http({ origin, project: tmp, runs, store });
-try {
-  writeFileSync(
-    join(tmp, "codex"),
-    `#!/bin/sh
+const folio = await disposableFolio(
+  `#!/bin/sh
 prompt=$(cat)
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"Hidden progress"}}'
 case "$prompt" in
@@ -61,10 +45,10 @@ case "$prompt" in
     exit 0 ;;
   *NoBrowser*)
     echo started >> unattended
-    while ! test -f return; do sleep 0.03; done ;;
+    while ! test -f return; do kill -0 "$PPID" || exit; sleep 0.03; done ;;
   *SlowNotebook*)
     echo started >> starts
-    while ! test -f finish; do sleep 0.03; done ;;
+    while ! test -f finish; do kill -0 "$PPID" || exit; sleep 0.03; done ;;
   *CancelNotebook*)
     trap '' TERM
     sleep 45 &
@@ -73,12 +57,10 @@ case "$prompt" in
 esac
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Only the final answer."}}'
 echo '{"type":"turn.completed"}'
-`,
-    { mode: 0o755 }
-  );
-  process.env.PATH = tmp + ":" + process.env.PATH;
-  server.listen(address.port, "127.0.0.1");
-  await once(server, "listening");
+`
+);
+const { origin, project: tmp, store } = folio;
+try {
   const p = await browser.newPage({ serviceWorkers: "block" });
   p.setDefaultTimeout(8500);
   await p.addInitScript((project) => {
@@ -389,8 +371,5 @@ echo '{"type":"turn.completed"}'
   );
 } finally {
   await browser.close();
-  await Effect.runPromise(runs.shutdown());
-  server.close();
-  store.close();
-  rmSync(tmp, { force: true, recursive: true });
+  await folio.close();
 }
