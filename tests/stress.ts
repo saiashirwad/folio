@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 
-import { chromium } from "playwright";
-
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const folio = await disposableFolio();
 const tree: Tree = { roots: [], blocks: {} };
 for (let n = 1; n <= 500; n++) {

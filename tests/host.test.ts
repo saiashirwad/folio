@@ -26,6 +26,7 @@ test("atomic snapshots keep metadata and reject stale or cyclic trees", (t) => {
   bad.blocks.r.children.push("r");
   assert.throws(() => store.save({ revision: 1, tree: bad }));
   assert.deepEqual(workspace("test", dir).read(), {
+    epoch: store.head().epoch,
     revision: 1,
     tree: sample,
   });
@@ -49,9 +50,9 @@ test("only a paired device can read or change a private workspace", async (t) =>
   function send(route: string, body?: string, cookie = "", from = origin) {
     return new Promise<{
       status: number;
-      cookie?: string;
+      cookie?: string | undefined;
       data: string;
-      cache?: string;
+      cache?: string | undefined;
     }>((accept, reject) => {
       const req = request(
         {
@@ -63,6 +64,7 @@ test("only a paired device can read or change a private workspace", async (t) =>
             host: new URL(origin).host,
             origin: from,
             cookie,
+            "X-Folio-Protocol": "2",
             "content-type": "application/json",
           },
         },
@@ -127,7 +129,13 @@ test("only a paired device can read or change a private workspace", async (t) =>
   );
   assert.equal((await send("/workspace", payload, cookie)).status, 409);
   assert.equal(
-    (await send("/workspace?since=1", undefined, cookie)).status,
+    (
+      await send(
+        "/workspace?since=1&epoch=" + store.head().epoch,
+        undefined,
+        cookie
+      )
+    ).status,
     204
   );
   assert.equal(

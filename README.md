@@ -39,6 +39,8 @@ Set up https://github.com/saiashirwad/folio on this computer.
 
 ## Run locally
 
+**Upgrading an existing folio?** Stop the old server first. The first launch backs up the SQLite snapshot and migrates it to block rows. Reload open tabs after upgrading. See [migration and rollback](docs/migration.md) before switching versions.
+
 You’ll need Git, Node.js 24.22+ or 26 and pnpm 11. Node runs the server. The CLI runs on Bun 1.4+ or Node: without Bun, type `node cli.ts` wherever these docs say `bun cli.ts`.
 
 ```sh

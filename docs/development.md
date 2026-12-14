@@ -4,26 +4,32 @@
 
 ## Layout
 
-The design borrows the shared Effect contracts and separate handlers from [RAT Stack](https://github.com/joelhooks/rat-stack). The client uses React and the Atom registry built into `effect/reactivity`.
+The design borrows the shared Effect contracts and separate handlers from [RAT Stack](https://github.com/joelhooks/rat-stack). The client uses Effect UI. Components own local draft state and emit typed events to the project store.
 
 - `src/domain` contains contracts, tree operations, Markdown import, migration and prompt assembly.
 - `src/client/state` holds device-independent session state and actions.
-- `src/client/web` binds React to that state and implements the browser view, local persistence and sync.
+- `src/client/web` binds Effect UI to that state and implements the browser view, local persistence and sync.
 - `src/cli` contains the CLI commands, which run on Bun or Node, and the macOS LaunchAgent configuration.
-- `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode.
+- `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode. The workspace stores one row per block and merges each change through an index, so an edit reads and writes only the blocks it names and their ancestor paths. [Migration and rollback](migration.md) covers the move from stored snapshots.
 - `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
 ## Checks
 
-GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and every smoke test on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
+GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and the end-to-end browser workflows on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
 
-`pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. The lint rules use Oxlint correctness checks plus selected Ultracite rules for imports, React hooks and asynchronous code. Effect's unstable API notice is disabled because the pinned built-in Atom and AI APIs are intentional dependencies. Markdown examples are runtime input and retain their source formatting.
+`pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. Effect UI and AI use experimental and unstable APIs, so those two diagnostics are disabled.
+
+Oxlint combines its correctness checks with selected Ultracite core rules for type-only imports and exports, promise handling, thrown errors and exhaustive switches over tagged events. The floating promise rule allows `node:test` registrations in unit test files because the test runner tracks those promises. Oxfmt uses the Ultracite preset for formatting and import order. Markdown examples are runtime input and retain their source formatting.
 
 Run `pnpm smoke:sync` after building to check migration, conflicts, expired pairing and damaged or full browser storage against disposable servers and browser profiles.
 
 Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of replies, storage recovery and the examples in a disposable workspace.
 
 Run `pnpm check`, `pnpm test` and `pnpm build`. `pnpm test` needs no build or Bun. CLI tests also run under Bun when it is installed. The test that loads a real LaunchAgent is off by default. On macOS, after building, run `FOLIO_TEST_LAUNCHD=1 node --test tests/cli.test.ts` to install, restart and remove a disposable `dev.folio.test.*` service.
+
+Use Effect UI’s `TestHost` and `HtmlPlay` for component events, state and rendering. These tests run in `pnpm test` without Chromium or a build. Use `TestAnimationFrames` for controlled paint timing.
+
+After building, run `pnpm smoke:chrome` for navigation and responsive settings, `pnpm smoke:forms` for caret, composition, focus and selection, and `pnpm smoke:rich` for rendering and sandbox behavior. All three exercise the assembled app.
 
 For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable, then run `pnpm smoke`, `pnpm smoke:visuals`, `pnpm smoke:jobs`, `pnpm smoke:cleanup` and `pnpm smoke:phone` after building. Each starts its own server on an ephemeral port with a disposable SQLite database, so none of them touches a running Folio. Agent requests go to fake CLIs, and a temporary `HOME` and a minimal `PATH` keep your logins and real CLIs out of reach. `tests/disposable.ts` owns that setup: use `disposableFolio` for a whole host, or `tempDir` and `bindLoopback` for the parts, so temporary files are removed on failure and no port is guessed in advance. Set SCREENSHOT to a `.png` path to capture the reading view from `pnpm smoke`, with the highlighted branch saved beside it. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Runner tests use fake CLIs with real temporary Git repositories.
 

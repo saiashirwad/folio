@@ -1,22 +1,34 @@
 import { blockPath, routeBlock } from "../../domain/routes.ts";
-import { focusAtom, treeAtom } from "../state/atoms.ts";
 import type { Store } from "../state/store.ts";
 
-// Keep navigation outside React so browser history never remounts the job store.
-export function bindRouter({ registry, actions }: Store) {
+// Keep navigation outside the components so browser history never remounts the store.
+// Returns the unsubscribe.
+export function bindRouter(store: Store) {
+  const { actions } = store;
+  const has = (id: string) => Object.hasOwn(store.view().blocks, id);
+  let waiting = false;
   const read = () => {
+    // Back and Forward can run again before the blur commits. Read the
+    // current address once the editor settles, never a captured destination.
+    if (waiting) return;
     const id = routeBlock(location.pathname);
-    if (id && Object.hasOwn(registry.get(treeAtom).blocks, id)) {
-      if (id !== registry.get(focusAtom)) {
-        // Commit typed text. A blank editor is left for zoom to drop.
+    if (id && has(id)) {
+      if (id !== store.view().focus) {
+        // Commit typed text first. The editor settles through its own
+        // messages, so move once it has. A blank editor is left for zoom to drop.
         const field = document.activeElement;
-        if (field instanceof HTMLTextAreaElement && field.value.trim())
+        if (
+          store.view().editing &&
+          field instanceof HTMLTextAreaElement &&
+          field.value.trim()
+        ) {
+          waiting = true;
           field.blur();
-        actions.zoom(id);
+        } else actions.zoom(id);
       }
       return;
     }
-    history.replaceState(null, "", blockPath(registry.get(focusAtom)));
+    history.replaceState(null, "", blockPath(store.view().focus));
     if (id) {
       const notice = document.createElement("div");
       notice.className = "route-notice";
@@ -27,15 +39,27 @@ export function bindRouter({ registry, actions }: Store) {
       setTimeout(() => notice.remove(), 5000);
     }
   };
-  read();
-  window.addEventListener("popstate", read);
-  registry.subscribe(focusAtom, (id) => {
+  let shown = store.view().focus;
+  const stop = store.subscribe(() => {
+    const { focus: id, editing } = store.view();
+    if (waiting) {
+      if (id === shown && editing) return;
+      waiting = false;
+      if (id === shown) return read();
+    }
+    if (id === shown) return;
+    shown = id;
     const path = blockPath(id);
     if (location.pathname === path) return;
     // The view moved because its block is gone: that address is not worth keeping.
     const from = routeBlock(location.pathname);
-    if (from && !Object.hasOwn(registry.get(treeAtom).blocks, from))
-      history.replaceState(null, "", path);
+    if (from && !has(from)) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
   });
+  read();
+  window.addEventListener("popstate", read);
+  return () => {
+    stop();
+    window.removeEventListener("popstate", read);
+  };
 }

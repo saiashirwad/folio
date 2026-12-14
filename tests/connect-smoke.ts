@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { chromium } from "playwright";
+import { launchBrowser } from "./browser.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
   page.setDefaultTimeout(process.env.FOLIO_CONNECT_URL ? 30000 : 4500);

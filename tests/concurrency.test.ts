@@ -8,10 +8,9 @@ import { test, type TestContext } from "node:test";
 
 import { Effect } from "effect";
 
-import { treeAtom } from "../src/client/state/atoms.ts";
 import { defaultModels } from "../src/client/state/session.ts";
 import { createStore } from "../src/client/state/store.ts";
-import { Conflict, diff } from "../src/domain/changes.ts";
+import { Conflict, diff, mergeOrder } from "../src/domain/changes.ts";
 import { insert, move, type Block, type Tree } from "../src/domain/tree.ts";
 import { workspace } from "../src/server/workspace.ts";
 
@@ -209,7 +208,7 @@ test("the read cache takes a write on commit and never a rolled back one", (t) =
   );
   // Behind the revision's back: only a cached snapshot can still say Committed.
   file.exec(
-    "UPDATE workspace SET tree=replace(tree,'Committed','Reread from disk')"
+    "UPDATE blocks SET json=replace(json,'Committed','Reread from disk')"
   );
   assert.equal(db.read().tree!.blocks.a.text, "Committed");
 });
@@ -424,7 +423,7 @@ test("an offline edit still syncs after the summary it saw was replaced", (t) =>
 
 test("the client store drops its own stale summaries, pending and shown", (t) => {
   const { db, tree } = saved(t);
-  const { registry, actions } = createStore(
+  const store = createStore(
     "/project",
     {
       tree,
@@ -442,9 +441,10 @@ test("the client store drops its own stale summaries, pending and shown", (t) =>
       scrollTo() {},
     }
   );
-  const p = () => registry.get(treeAtom).blocks.p;
+  const { actions } = store;
+  const p = () => store.get().blocks.p;
   function sync() {
-    db.apply(diff(db.read().tree!, registry.get(treeAtom)));
+    db.apply(diff(db.read().tree!, store.get()));
   }
   function answer(text: string) {
     const [job] = db.claim();
@@ -471,4 +471,21 @@ test("the client store drops its own stale summaries, pending and shown", (t) =>
   actions.edit("b", "newest");
   assert.equal(p().summary, undefined);
   assert.equal(p().collapsed, false);
+});
+
+test("concurrent insert groups retain their order across deleted anchors", () => {
+  const before = ["a", "b", "c"];
+  const after = ["first", "a", "x", "b", "y", "z", "c"];
+  const current = ["a", "remote", "c"];
+  for (const mode of ["preview", "merge"] as const) {
+    assert.deepEqual(mergeOrder(before, after, current, mode), [
+      "first",
+      "a",
+      "x",
+      "y",
+      "z",
+      "remote",
+      "c",
+    ]);
+  }
 });

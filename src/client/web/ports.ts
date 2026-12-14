@@ -1,9 +1,14 @@
 import { Data, Effect, Result, Schema } from "effect";
 
+import { protocol } from "../../domain/workspace.ts";
 import type { Ports } from "../state/store.ts";
+import { blockRow } from "./helpers.ts";
 
-const block = (id: string) =>
-  document.querySelector<HTMLElement>('[data-block="' + CSS.escape(id) + '"]');
+// Every mutating request states the protocol, so the host can refuse old clients.
+export const jsonHeaders = {
+  "Content-Type": "application/json",
+  "X-Folio-Protocol": protocol,
+};
 
 class StopError extends Data.TaggedError("StopError")<{
   message: string;
@@ -17,7 +22,7 @@ export const browserPorts: Ports = {
       try: (signal) =>
         fetch("/stop", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: jsonHeaders,
           signal,
           body: JSON.stringify({ runId }),
         }),
@@ -44,7 +49,7 @@ export const browserPorts: Ports = {
   alert: (message) => alert(message),
   reveal(id) {
     requestAnimationFrame(() =>
-      block(id)?.scrollIntoView({ block: "nearest" })
+      blockRow(id)?.scrollIntoView({ block: "nearest" })
     );
   },
   scrollTop: () => document.querySelector("main")?.scrollTop || 0,

@@ -11,6 +11,7 @@ import { Effect, Schema } from "effect";
 import { Conflict } from "../domain/changes.ts";
 import { RunRef } from "../domain/contract.ts";
 import { routeBlock } from "../domain/routes.ts";
+import { protocol } from "../domain/workspace.ts";
 import { readImage } from "./image.ts";
 import type { pairing } from "./pair.ts";
 import { createRuns } from "./runs.ts";
@@ -166,13 +167,38 @@ export function http({
         }
         if (route === "/project") return json({ project });
         if (route === "/workspace") {
-          const snapshot = store.read();
-          if (url.searchParams.get("since") === String(snapshot.revision)) {
+          const since = url.searchParams.get("since");
+          const epoch = url.searchParams.get("epoch");
+          if (since && epoch) {
+            const head = store.head();
+            if (since === String(head.revision) && epoch === head.epoch) {
+              res.writeHead(204);
+              res.end();
+              return;
+            }
+          }
+          return json(store.read());
+        }
+        if (route === "/changes") {
+          const since = url.searchParams.get("since") ?? "";
+          if (!/^\d{1,15}$/.test(since))
+            return json({ error: "Invalid request" }, 400);
+          const page = store.changes(
+            Number(since),
+            url.searchParams.get("epoch") ?? ""
+          );
+          if (page === "current") {
             res.writeHead(204);
             res.end();
             return;
           }
-          return json(snapshot);
+          // The reader's history is not this one, or its start has been pruned.
+          if (page === "gone")
+            return json(
+              { error: "History unavailable. Read the workspace again." },
+              410
+            );
+          return json(page);
         }
         if (documentRoute) return await file(res, "index.html");
         if (/^\/assets\/[\w.-]+\.(js|css|woff2)$/.test(route))
@@ -196,18 +222,25 @@ export function http({
               503
             );
       }
+      // Older tabs lack the protocol header. Reject writes before opening a transaction.
+      const sent = req.headers["x-folio-protocol"];
+      if (
+        sent !== protocol &&
+        ["/changes", "/workspace", "/stop"].includes(route)
+      )
+        return json({ error: "Reload to update Folio." }, 426);
       if (route === "/changes") {
         const data = JSON.parse(await body(req, 10_000_000));
         const revision = store.apply(data);
         runs.drain(store);
-        return json({ revision });
+        return json({ epoch: store.head().epoch, revision });
       }
       if (route === "/workspace") {
-        if (auth && !store.read().tree)
+        if (auth && !store.head().revision)
           return json({ error: "Initialize on desktop first" }, 409);
         const revision = store.save(JSON.parse(await body(req, 10_000_000)));
         if (!revision) return json({ error: "Stale revision" }, 409);
-        return json({ revision });
+        return json({ epoch: store.head().epoch, revision });
       }
       if (route !== "/stop") return json({ error: "Unknown operation" }, 404);
       const { runId } = Schema.decodeUnknownSync(RunRef)(

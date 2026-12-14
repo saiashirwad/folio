@@ -1,5 +1,6 @@
 import { providers } from "./contract.ts";
-import { isPlayground, parents, path, type Block, type Tree } from "./tree.ts";
+import { indexTree, outline, pathIn, type Outline } from "./indexed.ts";
+import { isPlayground, type Block, type Tree } from "./tree.ts";
 
 export const outlineInstruction =
   "Answer directly in conversational Markdown. Explain why in short paragraphs of one to three sentences. Use ## headings for longer answers, tables for comparisons, $...$ for inline math and $$ on separate lines for display math. Treat context as reference. Follow the final request.";
@@ -26,8 +27,8 @@ export const activities = {
   },
 } satisfies Record<Activity, { title: string; instruction: string }>;
 
-export function rewritePrompt(
-  tree: Tree,
+export function rewriteIn(
+  view: Outline,
   id: string,
   edit: NonNullable<Block["rewrite"]>
 ) {
@@ -48,7 +49,7 @@ export function rewritePrompt(
         : "Keep the original format unless asked to change it. For a diagram or playground return just the complete mermaid or html-live fence. Preserve behavior unrelated to the request.",
     edit.instruction,
   ].join("\n");
-  return formatPrompt(tree, {
+  return format(view, {
     request,
     quote: edit.passage ? edit.source.slice(edit.start, edit.end) : undefined,
     sources: [id],
@@ -57,13 +58,17 @@ export function rewritePrompt(
   });
 }
 export function promptFor(tree: Tree, id: string) {
-  const q = tree.blocks[id];
-  if (q.rewrite) return rewritePrompt(tree, id, q.rewrite);
-  return questionPrompt(tree, q, parents(tree).get(id));
+  return promptIn(outline(indexTree(tree)), id);
+}
+// The same prompt, reading only the cited branches and their ancestor paths.
+export function promptIn(view: Outline, id: string) {
+  const q = view.get(id)!;
+  if (q.rewrite) return rewriteIn(view, id, q.rewrite);
+  return questionIn(view, q, view.parent(id));
 }
 // The question may already be in the tree or still be in the composer.
-export function questionPrompt(tree: Tree, q: Block, parent?: string) {
-  return formatPrompt(tree, {
+export function questionIn(view: Outline, q: Block, parent?: string) {
+  return format(view, {
     request: q.text,
     activity: q.activity,
     quote: q.quote,
@@ -74,8 +79,24 @@ export function questionPrompt(tree: Tree, q: Block, parent?: string) {
     nameSession: q.kind === "root",
   });
 }
-export function formatPrompt(
-  tree: Tree,
+type Options = {
+  request: string;
+  activity?: Activity | undefined;
+  quote?: string | undefined;
+  sources?: string[];
+  exclude?: string;
+  settings?:
+    | Pick<NonNullable<Block["settings"]>, "provider" | "write">
+    | undefined;
+  playground?: Block["playground"];
+  nameSession?: boolean;
+  blockOnly?: boolean;
+};
+export function formatPrompt(tree: Tree, options: Options) {
+  return format(outline(indexTree(tree)), options);
+}
+function format(
+  view: Outline,
   {
     request,
     activity,
@@ -86,40 +107,31 @@ export function formatPrompt(
     playground,
     nameSession = false,
     blockOnly = false,
-  }: {
-    request: string;
-    activity?: Activity;
-    quote?: string;
-    sources?: string[];
-    exclude?: string;
-    settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">;
-    playground?: Block["playground"];
-    nameSession?: boolean;
-    blockOnly?: boolean;
-  }
+  }: Options
 ) {
-  const format = (b: Block) => ({
+  const block = (id: string) => view.get(id)!;
+  const shown = (b: Block) => ({
     text: b.text,
     quote: b.quote,
     kind: b.kind,
     activity: b.activity,
   });
   function branch(k: string): unknown {
-    const b = tree.blocks[k];
+    const b = block(k);
     return {
-      ...format(b),
+      ...shown(b),
       children: b.children
-        .filter((c) => c !== exclude && !tree.blocks[c].state)
+        .filter((c) => c !== exclude && !block(c).state)
         .map(branch),
     };
   }
 
   const context = sources.map((k) => ({
-    ancestors: path(tree, k)
+    ancestors: pathIn(view, k)
       .slice(0, -1)
-      .filter((i) => !playground || !isPlayground(tree.blocks[i]))
-      .map((i) => format(tree.blocks[i])),
-    branch: playground || blockOnly ? format(tree.blocks[k]) : branch(k),
+      .filter((i) => !playground || !isPlayground(block(i)))
+      .map((i) => shown(block(i))),
+    branch: playground || blockOnly ? shown(block(k)) : branch(k),
   }));
   const replyingTo =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
@@ -140,7 +152,7 @@ export function formatPrompt(
     activity === "playground" ||
     (blockOnly &&
       /^(?:`{3,}|~{3,})(?:html-live|svg)\b/.test(
-        tree.blocks[sources[0]]?.text.trimStart() ?? ""
+        view.get(sources[0])?.text.trimStart() ?? ""
       ))
       ? visualInstruction
       : "Before drawing custom HTML or SVG, call visual_style for Folio’s theme and controls.",

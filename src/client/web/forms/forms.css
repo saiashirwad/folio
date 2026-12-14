@@ -1,0 +1,22 @@
+/* AskOptions renders its menu beside its button, not under <body>. Keep the
+   button laid out as before, and undo the toolbar rules the menu would pick up.
+   The element selector outranks them whatever the stylesheet order. */
+.ask-root {
+  display: contents;
+}
+.ask-root div.ask-menu {
+  white-space: normal;
+  font-weight: 400;
+}
+.ask-root div.ask-menu button {
+  min-width: 0;
+  height: auto;
+  border: 0;
+  border-radius: 5px;
+}
+/* .pick divides its buttons; the wrapper breaks their sibling selector. */
+.pick .ask-root > button.ask-options,
+.pick .ask-root + button {
+  border-left: 1px solid var(--dim);
+  border-radius: 0 5px 5px 0;
+}

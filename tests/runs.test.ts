@@ -332,6 +332,7 @@ test("POST /stop answers 200 for queued and finished jobs", async (t) => {
           headers: {
             host: "folio.test",
             origin,
+            "X-Folio-Protocol": "2",
             "content-type": "application/json",
           },
         },

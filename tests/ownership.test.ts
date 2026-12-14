@@ -195,7 +195,11 @@ echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_ans
       const post = (route: string, body: unknown) =>
         fetch(origin + route, {
           method: "POST",
-          headers: { origin, "content-type": "application/json" },
+          headers: {
+            origin,
+            "X-Folio-Protocol": "2",
+            "content-type": "application/json",
+          },
           body: JSON.stringify(body),
         });
       return { child, exit, origin, post, log: () => log };

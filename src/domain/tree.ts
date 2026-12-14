@@ -1,7 +1,7 @@
 import type { BlockSchema, TreeSchema } from "./workspace.ts";
 type Mutable<A> = { -readonly [K in keyof A]: A[K] };
 export type Block = Mutable<typeof BlockSchema.Type>;
-export type Tree = Omit<typeof TreeSchema.Type, "blocks"> & {
+export type Tree = Mutable<Omit<typeof TreeSchema.Type, "blocks">> & {
   blocks: Record<string, Block>;
 };
 export function runSettings(b: Block) {
@@ -73,11 +73,6 @@ export function siblingIds(
     if (block.kind === "question") return peer.kind === "question";
     return true;
   });
-}
-export function adjacentBlocks(tree: Tree, parent: string, focus: string) {
-  const peers = siblingIds(tree, parent, focus);
-  const index = peers.indexOf(focus);
-  return { previous: peers[index - 1], next: peers[index + 1] };
 }
 export function visible(
   tree: Tree,
@@ -157,36 +152,3 @@ export function move(tree: Tree, focus: string, id: string, dir: Direction) {
 
 export const isPlayground = (block: Block) =>
   /^[`~]{3,}html-live\b/m.test(block.text);
-
-// Revisions are ordinary child questions. Derive their links so moving or
-// deleting a branch never leaves a separate version history out of sync.
-export function playgroundLinks(tree: Tree) {
-  const links = new Map<
-    string,
-    { parent?: string; children: { key: string; title: string }[] }
-  >();
-  function entry(id: string) {
-    let value = links.get(id);
-    if (!value) {
-      value = { children: [] };
-      links.set(id, value);
-    }
-    return value;
-  }
-  for (const source of Object.values(tree.blocks)) {
-    if (!source.children.length || !isPlayground(source)) continue;
-    for (const id of source.children) {
-      const q = tree.blocks[id];
-      if (q?.playground?.mode !== "revise") continue;
-      // Follow headings and list items, stopping at nested questions.
-      for (const child of visible(tree, q.id, true, true)) {
-        const b = tree.blocks[child];
-        if (b.kind === "answer" && isPlayground(b)) {
-          entry(source.id).children.push({ key: child, title: q.text });
-          entry(child).parent = source.id;
-        }
-      }
-    }
-  }
-  return links;
-}

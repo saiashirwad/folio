@@ -69,7 +69,7 @@ export function createRuns(project: string, limit = 4) {
         Effect.flatMap((exit) => {
           const result = Exit.isSuccess(exit)
             ? exit.value
-            : { error: failure(exit.cause), worktree };
+            : { error: failure(exit.cause), ...(worktree && { worktree }) };
           return persist("Could not persist answer", () =>
             store.finish(input.runId, result)
           );

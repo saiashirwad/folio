@@ -6,26 +6,24 @@ import test, { type TestContext } from "node:test";
 
 import { Effect } from "effect";
 
-import {
-  composerAtom,
-  promptPreviewAtom,
-  treeAtom,
-  viewAtom,
-} from "../src/client/state/atoms.ts";
+import { promptPreview } from "../src/client/state/model.ts";
 import { defaultModels, settle } from "../src/client/state/session.ts";
 import {
   createStore,
   type Ports,
   type Store,
 } from "../src/client/state/store.ts";
-import { diff } from "../src/domain/changes.ts";
+import { applyChange, diff, type Change } from "../src/domain/changes.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
 import { workspace } from "../src/server/workspace.ts";
 
-function setup() {
+const sample = () => {
   const tree: Tree = { blocks: {}, roots: [] };
   insert(tree, "root", "Topic", undefined, "root");
   insert(tree, "answer", "First", "root", "a");
+  return tree;
+};
+function setup(tree = sample()) {
   const ports: Ports = {
     stop: () => Effect.void,
     confirm: () => true,
@@ -47,77 +45,86 @@ function setup() {
   );
 }
 
-// The host's half of a run, on a disposable SQLite workspace: sync the store's
-// edits, claim the job, finish it and hand the saved tree back.
-function host(t: TestContext, { registry, actions }: Store) {
+// The host's half of a run, on a disposable SQLite workspace: apply the store's
+// changes as sync would, claim the job, finish it and hand the saved tree back.
+function host(t: TestContext, store: Store) {
   const dir = mkdtempSync(join(tmpdir(), "folio-store-"));
   const db = workspace("test", dir);
   t.after(() => {
     db.close();
     rmSync(dir, { recursive: true, force: true });
   });
-  db.save({ tree: registry.get(treeAtom), revision: 0 });
-  let synced = db.read().tree!;
+  db.save({ tree: store.get(), revision: 0 });
+  const queued: Change[] = [];
+  store.changes((change) => queued.push(change));
   return (text: string) => {
-    db.apply(diff(synced, registry.get(treeAtom)));
+    for (const change of queued.splice(0)) db.apply(change);
     const [job] = db.claim();
     db.finish(job.runId, { text });
-    synced = db.read().tree!;
-    actions.replaceTree(synced);
+    store.actions.replaceTree(db.read().tree!);
     return job;
   };
 }
 
-test("derived atoms give React a stable snapshot until state changes", () => {
-  const { registry, actions } = setup();
-  const before = registry.get(viewAtom);
-  assert.equal(registry.get(viewAtom), before);
-  let seen = 0;
-  const stop = registry.subscribe(viewAtom, () => seen++);
+test("the reader's snapshot is stable until what it shows changes", () => {
+  const store = setup();
+  const { actions } = store;
+  const before = store.view();
+  assert.equal(store.view(), before);
+  let notified = 0;
+  const stop = store.subscribe(() => notified++);
   actions.setDraft("A longer question");
-  assert.equal(seen, 0);
+  assert.equal(notified, 1);
+  assert.equal(store.get().draft, "A longer question");
+  assert.equal(store.view(), before);
   actions.activate("root");
-  assert.equal(seen, 1);
-  assert.equal(registry.get(viewAtom).active, "root");
-  assert.notEqual(registry.get(viewAtom), before);
+  assert.equal(notified, 2);
+  assert.equal(store.view().active, "root");
+  assert.notEqual(store.view(), before);
+  actions.activate("root");
+  assert.equal(notified, 2);
   stop();
 });
 
 test("asking adds a question, previews its prompt and imports the answer", (t) => {
   const store = setup();
-  const { registry, actions } = store;
+  const { actions } = store;
   const answer = host(t, store);
   actions.ask("a", "Fir");
   actions.setDraft(" Why? ");
-  const preview = registry.get(promptPreviewAtom);
+  const preview = promptPreview(store.get());
   assert.match(preview, /Selected passage:\nFir/);
   assert.match(preview, /Request:\nWhy\?$/);
   actions.submit();
-  assert.equal(registry.get(composerAtom), null);
-  const [q] = registry.get(treeAtom).blocks.a.children;
-  assert.equal(registry.get(treeAtom).blocks[q].state, "running");
-  assert.equal(registry.get(viewAtom).active, q);
+  assert.equal(store.get().composer, null);
+  const [q] = store.get().blocks.a.children;
+  assert.equal(store.get().blocks[q].state, "running");
+  assert.equal(store.view().active, q);
+  assert.deepEqual([...store.view().runningIds], [q]);
   const sent = answer("Because.\n\nMore.").prompt;
-  const done = registry.get(treeAtom).blocks[q];
+  const done = store.get().blocks[q];
   assert.equal(done.state, undefined);
+  assert.equal(store.view().runningIds.size, 0);
   assert.equal(done.children.length, 2);
   assert.equal(sent, preview);
 });
 
 test("a remote tree replaces ours, resets lost focus and keeps foreign runs", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   actions.select("a");
   actions.edit("a");
   const remote: Tree = { blocks: {}, roots: [] };
   insert(remote, "root", "Elsewhere", undefined, "other");
   insert(remote, "question", "Still going", "other", "q").state = "running";
   actions.replaceTree(remote);
-  const view = registry.get(viewAtom);
+  const view = store.view();
   assert.equal(view.focus, "other");
   assert.equal(view.active, "q");
   assert.equal(view.editing, null);
   assert.deepEqual(view.selected, []);
   assert.equal(view.blocks.q.state, "running");
+  assert.deepEqual([...view.runningIds], ["q"]);
   assert.deepEqual(settle(remote, "other", "q"), {
     focus: "other",
     active: "q",
@@ -143,13 +150,14 @@ test("the preview matches the SQLite job in every composer mode", (t) => {
   for (const provider of ["codex", "go"] as const)
     for (const open of modes) {
       const store = setup();
-      const { registry, actions } = store;
+      const { actions } = store;
       const answer = host(t, store);
       actions.setProvider(provider);
       open(actions);
       actions.setWrite(provider === "codex");
       actions.setDraft(" Why? ");
-      const preview = registry.get(promptPreviewAtom);
+      const state = store.get();
+      const preview = promptPreview({ ...state, ...liveView(state).next });
       actions.submit();
       const job = answer("Done");
       assert.equal(job.provider, provider);
@@ -158,71 +166,297 @@ test("the preview matches the SQLite job in every composer mode", (t) => {
 });
 
 test("combining needs a selection at submit and records it as sources", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   actions.select("a");
   actions.combine();
   actions.select("a");
   actions.submit();
-  assert.deepEqual(registry.get(treeAtom).roots, ["root"]);
-  assert.equal(registry.get(composerAtom)?.mode, "combine");
+  assert.deepEqual(store.get().roots, ["root"]);
+  assert.equal(store.get().composer?.mode, "combine");
   actions.select("a");
   actions.submit();
-  const [id] = registry.get(treeAtom).roots;
-  assert.deepEqual(registry.get(treeAtom).blocks[id].sources, ["a"]);
-  assert.deepEqual(registry.get(viewAtom).selected, []);
+  const [id] = store.get().roots;
+  assert.deepEqual(store.get().blocks[id].sources, ["a"]);
+  assert.deepEqual(store.view().selected, []);
 });
 
 test("quick asks are scoped to the passage, read-only and never sticky", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   actions.setProvider("go");
   actions.explore("a", "quiz", "Fir");
-  const tree = registry.get(treeAtom);
+  const tree = store.get();
   const question = tree.blocks[tree.blocks.a.children[0]];
   assert.equal(question.activity, "quiz");
   assert.equal(question.settings?.provider, "go");
   assert.equal(question.settings?.write, false);
   assert.equal(question.quote, "Fir");
-  assert.equal(registry.get(composerAtom), null);
+  assert.equal(store.get().composer, null);
   actions.ask("root");
   actions.setDraft("What next?");
   actions.submit();
-  const next = registry.get(treeAtom);
+  const next = store.get();
   assert.equal(next.blocks[next.blocks.root.children[0]].activity, undefined);
 });
 
 test("session titles stay separate from the prompt, including after rename", (t) => {
   const store = setup();
-  const { registry, actions } = store;
+  const { actions } = store;
   const answer = host(t, store);
   actions.newRoot();
   actions.setDraft("Teach me about derivatives");
-  assert.match(registry.get(promptPreviewAtom), /Folio title:/);
+  assert.match(promptPreview(store.get()), /Folio title:/);
   actions.submit();
   answer("Folio title: Learning through gradients\n\nA useful answer.");
-  const tree = registry.get(treeAtom),
+  const tree = store.get(),
     root = tree.blocks[tree.roots[0]];
   assert.equal(root.title, "Learning through gradients");
   assert.equal(tree.blocks[root.children[0]].text, "A useful answer.");
   actions.edit(root.id, "Gradients");
-  assert.equal(
-    registry.get(treeAtom).blocks[root.id].text,
-    "Teach me about derivatives"
-  );
-  assert.equal(registry.get(treeAtom).blocks[root.id].title, "Gradients");
+  assert.equal(store.get().blocks[root.id].text, "Teach me about derivatives");
+  assert.equal(store.get().blocks[root.id].title, "Gradients");
 });
 
 test("rewrite is scoped to the selected occurrence and undo restores the whole block", (t) => {
   const store = setup();
-  const { registry, actions } = store;
+  const { actions } = store;
   const answer = host(t, store);
   actions.edit("a", "one one one");
   actions.rewrite("a", "rewrite", "one");
-  assert.equal(registry.get(composerAtom), null);
+  assert.equal(store.get().composer, null);
   actions.rewrite("a", "rewrite", "one", 4);
   actions.setDraft("Use two");
   actions.submit();
   answer("two");
-  assert.equal(registry.get(treeAtom).blocks.a.text, "one two one");
+  assert.equal(store.get().blocks.a.text, "one two one");
   actions.restore("a");
-  assert.equal(registry.get(treeAtom).blocks.a.text, "one one one");
+  assert.equal(store.get().blocks.a.text, "one one one");
+});
+
+// A second copy of the tree that only ever sees the store's changes, as the
+// server does. Every before-image must match it, or applying throws.
+function mirror(store: Store) {
+  let tree: Tree = structuredClone({
+    roots: store.get().roots,
+    blocks: store.get().blocks,
+  });
+  const sent: Change[] = [];
+  store.changes((change) => {
+    sent.push(change);
+    tree = applyChange(tree, change);
+  });
+  return {
+    sent,
+    check: () => {
+      const rest = diff(tree, store.get());
+      assert.deepEqual([rest.roots, rest.blocks], [undefined, []]);
+    },
+  };
+}
+
+test("an edit replaces only the blocks it touches and sends them as one change", () => {
+  const tree = sample();
+  insert(tree, "answer", "Second", "root", "b");
+  const store = setup(tree);
+  const { actions } = store;
+  const { sent, check } = mirror(store);
+  const { blocks } = store.get();
+  const untouched = blocks.b;
+  actions.edit("a", "Changed");
+  assert.equal(store.get().blocks, blocks);
+  assert.equal(blocks.b, untouched);
+  assert.notEqual(blocks.a, tree.blocks.a);
+  assert.equal(tree.blocks.a.text, "First");
+  assert.deepEqual(
+    sent.map((c) => c.blocks.map(([a, b]) => [a?.text, b?.text])),
+    [[["First", "Changed"]]]
+  );
+  // An edit that changes nothing sends nothing.
+  actions.edit("a", "Changed");
+  assert.equal(sent.length, 1);
+  // The question and its run reach the host together.
+  actions.ask("a");
+  actions.setDraft("Why?");
+  actions.submit();
+  assert.equal(sent.length, 3);
+  const [, question] = sent[2].blocks.find(([before]) => !before)!;
+  assert.equal(question?.state, "running");
+  assert.ok(question?.runId);
+  check();
+});
+
+test("quoted siblings keep their neighbours and invalid add targets are ignored", () => {
+  const tree = sample();
+  insert(tree, "answer", "Second", "root", "b");
+  insert(tree, "root", "Other", undefined, "other");
+  const store = setup(tree);
+  const { actions } = store;
+  const server = mirror(store);
+  actions.add("a", false, "Fir");
+  const state = store.get();
+  assert.deepEqual(state.blocks.root.children, ["a", state.editing, "b"]);
+  assert.equal(state.blocks[state.editing!].quote, "Fir");
+  server.check();
+  actions.add("missing", false);
+  actions.add("missing", true);
+  actions.add("other", false);
+  actions.add("other", true);
+  assert.equal(store.get(), state);
+});
+
+test("structural edits match the server's merge of the changes they send", () => {
+  const tree = sample();
+  insert(tree, "answer", "Second", "root", "b");
+  insert(tree, "answer", "Third", "root", "c");
+  insert(tree, "answer", "Nested", "b", "b1");
+  tree.blocks.c.sources = ["b1", "a"];
+  tree.blocks.root.summary = "Short";
+  const store = setup(tree);
+  const { actions } = store;
+  const { sent, check } = mirror(store);
+  const children = (id: string) => store.get().blocks[id].children;
+
+  actions.move("b", "up");
+  assert.deepEqual(children("root"), ["b", "a", "c"]);
+  // Reordering changed the branch, so its summary is gone.
+  assert.equal(store.get().blocks.root.summary, undefined);
+  actions.move("a", "in");
+  assert.deepEqual(children("b"), ["b1", "a"]);
+  assert.equal(store.get().blocks.a.indented, true);
+  assert.equal(store.view().parent.get("a"), "b");
+  actions.move("a", "out");
+  assert.deepEqual(children("root"), ["b", "a", "c"]);
+  actions.move("b", "up");
+  actions.move("c", "down");
+  assert.deepEqual(children("root"), ["b", "a", "c"]);
+  actions.add("a", false);
+  const [, , note] = children("root");
+  assert.equal(store.get().editing, note);
+  actions.cancel();
+  assert.deepEqual(children("root"), ["b", "a", "c"]);
+  actions.add("a", true, "Fir");
+  assert.equal(store.get().blocks[children("a")[0]].quote, "Fir");
+  actions.edit(children("a")[0], "Kept");
+  actions.toggle("b");
+  actions.archive("root");
+  actions.remove("b");
+  assert.deepEqual(children("root"), ["a", "c"]);
+  assert.equal(store.get().blocks.b1, undefined);
+  assert.deepEqual(store.get().blocks.c.sources, ["a"]);
+  assert.equal(store.view().parent.has("b1"), false);
+  actions.openExample({
+    title: "Example",
+    markdown: "# One\n\nBody\n---\nWhy?\nBecause.",
+    followUpAt: "Body",
+  });
+  assert.equal(store.get().blocks[store.get().roots[0]].example, "Example");
+  assert.equal(store.get().focus, store.get().roots[0]);
+  check();
+  assert.ok(sent.every((c) => c.blocks.length < 12));
+});
+
+// The live view sync passes: one dictionary it keeps updating in place. Listing
+// its keys would mean the store walked the whole folio.
+function liveView(tree: Tree) {
+  const blocks = { ...tree.blocks };
+  const next: Tree = {
+    roots: tree.roots,
+    blocks: new Proxy(blocks, {
+      ownKeys() {
+        throw Error("Read every block");
+      },
+    }),
+  };
+  return { blocks, next };
+}
+
+test("a remote update reads the touched blocks and keeps the index current", () => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "a1");
+  insert(tree, "answer", "Second", "root", "b");
+  insert(tree, "answer", "Third", "root", "c");
+  insert(tree, "answer", "Gone", "root", "gone");
+  tree.blocks.c.sources = ["a1"];
+  const store = setup(tree);
+  const { actions } = store;
+  const { blocks, parent, revision } = store.view();
+  const untouched = blocks.c;
+  let notified = 0;
+  store.subscribe(() => notified++);
+
+  // Another device moves a1 under b, deletes a block and adds one.
+  const { blocks: live, next } = liveView(tree);
+  live.a = { ...live.a, children: [] };
+  live.b = { ...live.b, children: ["a1"] };
+  live.d = { kind: "answer", id: "d", text: "New", children: [] };
+  live.root = { ...live.root, children: ["a", "b", "c", "d"] };
+  delete live.gone;
+  let sent = 0;
+  store.changes(() => sent++);
+  actions.replaceTree(next, new Set(["b", "d", "root", "gone", "a"]));
+
+  assert.equal(notified, 1);
+  assert.equal(sent, 0);
+  assert.ok(store.view().revision > revision);
+  assert.equal(store.view().blocks, blocks);
+  assert.equal(blocks.c, untouched);
+  assert.equal(blocks.b, live.b);
+  assert.equal(blocks.gone, undefined);
+  assert.equal(parent.get("a1"), "b");
+  assert.equal(parent.get("d"), "root");
+  assert.equal(parent.has("gone"), false);
+  // What sync does to its dictionary later is not ours until it says so.
+  delete live.d;
+  assert.equal(blocks.d.text, "New");
+
+  // Local edits follow the updated parents and citations.
+  const server = mirror(store);
+  actions.remove("b");
+  assert.equal(blocks.a1, undefined);
+  assert.deepEqual(blocks.c.sources, []);
+  assert.deepEqual(blocks.root.children, ["a", "c", "d"]);
+  server.check();
+  assert.equal(sent, 1);
+});
+
+test("an incremental removal keeps the unsent words of its composer", () => {
+  const store = setup();
+  const { actions } = store;
+  actions.ask("a");
+  actions.setWrite(true);
+  actions.setDraft("Keep me");
+  const current = store.get();
+  const { blocks: live, next } = liveView(current);
+  delete live.a;
+  live.root = { ...live.root, children: [] };
+  actions.replaceTree(next, new Set(["a", "root"]));
+  const state = store.get();
+  const { key, ...recovered } = state.composer!;
+  assert.notEqual(key, current.composer?.key);
+  assert.deepEqual(recovered, {
+    mode: "new",
+    target: "root",
+    recovered: true,
+  });
+  assert.equal(state.draft, "Keep me");
+  assert.equal(state.write, false);
+  assert.equal(state.active, "root");
+});
+
+test("unfolding a block leaves a summary completed elsewhere until its branch changes", () => {
+  const store = setup();
+  const { actions } = store;
+  let server = sample();
+  // The summary folded the block before this device heard of it.
+  Object.assign(server.blocks.a, { summary: "Short", collapsed: true });
+  store.changes((change) => (server = applyChange(server, change)));
+  actions.ask("a");
+  assert.equal(server.blocks.a.summary, "Short");
+  assert.equal(server.blocks.a.collapsed, true);
+  actions.setDraft("Why?");
+  actions.submit();
+  assert.equal(server.blocks.a.summary, undefined);
+  assert.equal(server.blocks.a.collapsed, false);
+  assert.equal(server.blocks.a.children.length, 1);
 });

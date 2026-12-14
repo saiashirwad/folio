@@ -1,24 +1,43 @@
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import type { DatabaseSync } from "node:sqlite";
 
 import { Result, Schema } from "effect";
 
-import {
-  Change,
-  applyChange,
-  Conflict,
-  dropStaleSummaries,
-  equal,
-} from "../domain/changes.ts";
+import { Change, Conflict, equal, merge } from "../domain/changes.ts";
 import { resolveModel, Start, type Answer } from "../domain/contract.ts";
+import {
+  applyDelta,
+  indexTree,
+  stage,
+  type Delta,
+  type Index,
+  type Page,
+  type Stage,
+} from "../domain/indexed.ts";
 import { finishAnswer } from "../domain/markdown.ts";
-import { promptFor } from "../domain/prompt.ts";
-import { intact, runSettings, type Block, type Tree } from "../domain/tree.ts";
-import { Workspace } from "../domain/workspace.ts";
-export class InvalidTree extends Error {}
+import { promptIn } from "../domain/prompt.ts";
+import { runSettings, type Block, type Tree } from "../domain/tree.ts";
+import {
+  atomic,
+  backup,
+  canonical,
+  claimProject,
+  legacySnapshot,
+  migrate,
+  migrated,
+  newEpoch,
+  open,
+  readTree,
+  setRevision,
+  setRoots,
+  validate,
+  writeTree,
+} from "./rows.ts";
+
+export { InvalidStoredWorkspace, InvalidTree } from "./rows.ts";
 export class ProjectInUse extends Error {
   constructor(project: string) {
     super(
@@ -28,84 +47,182 @@ export class ProjectInUse extends Error {
     );
   }
 }
-export class InvalidStoredWorkspace extends Error {
-  constructor(cause: unknown) {
-    super("Invalid stored workspace", { cause });
-  }
-}
-// Reject broken references, duplicate parents and cycles before replacing the saved tree.
-function validate(value: unknown): { tree: Tree; revision: number } {
-  const { tree, revision } = Schema.decodeUnknownSync(Workspace.save)(value);
-  if (!intact(tree)) throw new InvalidTree("Invalid tree");
-  return { revision, tree };
-}
 export function workspace(
   project: string,
-  dir = join(homedir(), ".folio", "projects")
+  dir = join(homedir(), ".folio", "projects"),
+  // How many revisions GET /changes can replay before a reader must take a snapshot.
+  { history = 512 } = {}
 ) {
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const prefix = join(dir, createHash("sha256").update(project).digest("hex"));
-  const db = new DatabaseSync(prefix + ".sqlite");
-  chmodSync(prefix + ".sqlite", 0o600);
-  db.exec(`
-    PRAGMA busy_timeout=5000;
-    PRAGMA journal_mode=WAL;
-    PRAGMA synchronous=FULL;
-    CREATE TABLE IF NOT EXISTS workspace(id INTEGER PRIMARY KEY CHECK(id=1), revision INTEGER NOT NULL, tree TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS changes(id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
-    CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, block TEXT NOT NULL, request TEXT, owner INTEGER, status TEXT NOT NULL);
-  `);
-  let cache: { tree: Tree | null; revision: number } = {
-    tree: null,
-    revision: 0,
-  };
-  // The read cache takes a write only once SQLite has committed it.
-  type Write = (tree: Tree, version: number) => number;
-  function transaction<A>(fn: (write: Write) => A) {
-    let written: typeof cache | undefined;
-    function write(tree: Tree, version: number) {
-      // Validate exactly what is stored, which is what a fresh read would decode.
-      const json = JSON.stringify(tree);
-      written = validate({ revision: version, tree: JSON.parse(json) });
-      db.prepare("INSERT OR REPLACE INTO workspace VALUES(1,?,?)").run(
-        version,
-        json
-      );
-      return version;
+  const file = prefix + ".sqlite";
+  const db = open(file);
+  let lock: DatabaseSync | undefined;
+  function own() {
+    lock ??= claimProject(file);
+    if (!lock) throw new ProjectInUse(project);
+  }
+  try {
+    if (!migrated(db)) {
+      const legacy = legacySnapshot(db);
+      if (legacy) {
+        // A server from before the migration may still be writing. Its claim
+        // refuses this one. Keep what it stored, WAL included, before moving it.
+        own();
+        backup(db, prefix + ".v1-r" + legacy.revision + ".sqlite");
+      }
+      migrate(db);
     }
-    db.exec("BEGIN IMMEDIATE");
+    // Every edit polls the queue. Equal statuses are ordered by rowid (FIFO).
+    db.exec("CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status)");
+  } catch (e) {
+    db.close();
+    throw e;
+  } finally {
+    lock?.close();
+    lock = undefined;
+  }
+
+  // What SQLite has committed. Takes a write only after COMMIT.
+  type State = { index: Index | null; revision: number; epoch: string };
+  let cache: State | undefined;
+  function head() {
+    const row = db
+      .prepare(
+        "SELECT (SELECT revision FROM workspace) AS revision, (SELECT value FROM meta WHERE key='epoch') AS epoch"
+      )
+      .get()!;
+    return { revision: Number(row.revision ?? 0), epoch: String(row.epoch) };
+  }
+  // One consistent view across statements, also inside a write transaction.
+  function reading<A>(fn: () => A) {
+    if (db.isTransaction) return fn();
+    db.exec("BEGIN");
     try {
-      const result = fn(write);
+      return fn();
+    } finally {
       db.exec("COMMIT");
-      cache = written ?? cache;
-      return result;
-    } catch (e) {
-      db.exec("ROLLBACK");
-      throw e;
     }
   }
-  const revision = () =>
-    Number(db.prepare("SELECT revision FROM workspace").get()?.revision ?? 0);
+  // Another connection may have written: reload when the stored head moved.
+  function current() {
+    return reading(() => {
+      const at = head();
+      if (cache?.revision === at.revision && cache.epoch === at.epoch)
+        return cache;
+      cache = {
+        ...at,
+        index: at.revision ? indexTree(readTree(db)) : null,
+      };
+      return cache;
+    });
+  }
   function read() {
-    if (cache.revision !== revision()) {
-      const row = db.prepare("SELECT revision, tree FROM workspace").get()!;
-      try {
-        const snapshot = validate({
-          revision: row.revision,
-          tree: JSON.parse(String(row.tree)),
-        });
-        if (!db.isTransaction) cache = snapshot;
-        return snapshot;
-      } catch (cause) {
-        throw new InvalidStoredWorkspace(cause);
+    const { index, revision, epoch } = current();
+    // A copy: the indexed tree changes in place with later revisions.
+    const tree: Tree | null = index && {
+      roots: [...index.tree.roots],
+      blocks: { ...index.tree.blocks },
+    };
+    return { epoch, revision, tree };
+  }
+  // The after-images of every revision past `since`, or why there are none.
+  function changes(since: number, epoch: string): Page | "current" | "gone" {
+    return reading(() => {
+      const at = head();
+      if (epoch !== at.epoch || since > at.revision) return "gone";
+      if (since === at.revision) return "current";
+      const rows = db
+        .prepare("SELECT delta FROM journal WHERE revision>? ORDER BY revision")
+        .all(since);
+      // Revisions are unique, so a full count is an unbroken run.
+      if (rows.length !== at.revision - since) return "gone";
+      return {
+        epoch,
+        head: at.revision,
+        deltas: rows.map((row) => JSON.parse(String(row.delta)) as Delta),
+      };
+    });
+  }
+
+  type Tx = {
+    revision: number;
+    // Absent until a first snapshot is saved.
+    staged: Stage | undefined;
+    // Stores what is staged as this transaction's one revision and returns it,
+    // or the current revision when nothing changed. Nothing staged later is kept.
+    flush: () => number;
+    replace: (tree: Tree) => number;
+  };
+  function transaction<A>(fn: (tx: Tx) => A) {
+    let publish = () => {};
+    const result = atomic(db, () => {
+      const state = current();
+      const staged = state.index ? stage(state.index) : undefined;
+      const version = state.revision + 1;
+      let flushed: number | undefined;
+      const flush = () => (flushed ??= store());
+      function store() {
+        if (!staged || !state.index) return state.revision;
+        staged.seal();
+        const { put, del, roots } = staged.delta();
+        if (!put.length && !del.length && !roots) return state.revision;
+        const upsert = db.prepare("INSERT OR REPLACE INTO blocks VALUES(?,?)");
+        // Publish exactly what is stored, which is what a fresh read decodes.
+        const delta: Delta = {
+          revision: version,
+          put: put.map((b) => {
+            const { block, json } = canonical(b);
+            upsert.run(block.id, json);
+            return block;
+          }),
+          del,
+          ...(roots ? { roots } : {}),
+        };
+        const drop = db.prepare("DELETE FROM blocks WHERE id=?");
+        for (const id of del) drop.run(id);
+        if (roots) setRoots(db, roots);
+        db.prepare("INSERT OR REPLACE INTO journal VALUES(?,?)").run(
+          version,
+          JSON.stringify(delta)
+        );
+        db.prepare("DELETE FROM journal WHERE revision<=?").run(
+          version - history
+        );
+        setRevision(db, version);
+        const { index } = state;
+        publish = () => {
+          applyDelta(index, delta);
+          state.revision = version;
+        };
+        return version;
       }
-    }
-    return cache;
+      function replace(tree: Tree) {
+        writeTree(db, tree);
+        setRevision(db, version);
+        // Earlier cursors and deltas describe a tree that is gone.
+        newEpoch(db);
+        // Keep the IDs so a retry cannot start an old job again. Unlike a
+        // restore, this snapshot need not include any of the receipted edits.
+        db.prepare("INSERT OR REPLACE INTO meta VALUES('replacedAt',?)").run(
+          version
+        );
+        publish = () => {
+          cache = undefined;
+        };
+        return (flushed = version);
+      }
+      const value = fn({ revision: state.revision, staged, flush, replace });
+      flush();
+      return value;
+    });
+    publish();
+    return result;
   }
   function save(value: unknown) {
     const input = validate(value);
-    return transaction((write) => {
-      if (revision() !== input.revision) return false;
+    return transaction((tx) => {
+      if (tx.revision !== input.revision) return false;
       if (
         db
           .prepare("SELECT 1 FROM jobs WHERE status IN ('running','queued')")
@@ -120,32 +237,41 @@ export function workspace(
           b.error =
             "Interrupted before migration. Check any worktree before retrying.";
         }
-      return write(input.tree, input.revision + 1);
+      return tx.replace(input.tree);
     });
   }
-  if (!revision() && existsSync(prefix + ".json")) {
+  if (!head().revision && existsSync(prefix + ".json")) {
     const legacy = validate(JSON.parse(readFileSync(prefix + ".json", "utf8")));
     save({ ...legacy, revision: 0 });
   }
   function apply(value: unknown) {
     const change = Schema.decodeUnknownSync(Change)(value);
-    return transaction((write) => {
+    return transaction(({ staged, flush }) => {
       const prior = db
-        .prepare("SELECT revision FROM changes WHERE id=?")
+        .prepare(
+          "SELECT revision, (SELECT value FROM meta WHERE key='replacedAt') AS replacedAt FROM changes WHERE id=?"
+        )
         .get(change.id);
-      if (prior) return Number(prior.revision);
-      const state = read();
-      if (!state.tree) throw new Conflict();
-      const tree = applyChange(state.tree, change);
+      if (prior) {
+        const revision = Number(prior.revision);
+        if (revision < Number(prior.replacedAt)) throw new Conflict();
+        return revision;
+      }
+      if (!staged) throw new Conflict();
+      const before = new Map<string, Block | undefined>();
+      for (const [, b] of change.blocks)
+        if (b) before.set(b.id, staged.get(b.id));
+      merge(staged, change);
       for (const [, b] of change.blocks) {
         if (!b) continue;
-        const old = state.tree.blocks[b.id],
-          next = tree.blocks[b.id];
-        if (!next) continue; // Already removed with its parent.
-        if (old?.runId && old.runId !== next.runId) throw new Conflict();
-        if (old?.runId && !equal(next.rewrite, old.rewrite))
+        const old = before.get(b.id),
+          merged = staged.get(b.id);
+        if (!merged) continue; // Already removed with its parent.
+        if (old?.runId && old.runId !== merged.runId) throw new Conflict();
+        if (old?.runId && !equal(merged.rewrite, old.rewrite))
           throw new Conflict();
-        if (!next.runId || next.runId === old?.runId) continue;
+        if (!merged.runId || merged.runId === old?.runId) continue;
+        const next = { ...merged };
         // A retry must not report the previous attempt's worktree as its own.
         if (!next.rewrite) delete next.worktree;
         const settings = runSettings(next);
@@ -158,8 +284,8 @@ export function workspace(
         const model = resolveModel(settings);
         const input = Schema.decodeSync(Start)({
           ...settings,
-          runId: next.runId,
-          prompt: promptFor(tree, b.id),
+          runId: merged.runId,
+          prompt: promptIn(staged, b.id),
         });
         if (Result.isFailure(model) || input.prompt.length > 500000) {
           next.state = "error";
@@ -167,47 +293,50 @@ export function workspace(
             ? model.failure
             : "Request too large. Select fewer sources.";
           delete next.runId;
-          continue;
-        }
-        db.prepare("INSERT INTO jobs VALUES(?,?,?,NULL,'queued')").run(
-          next.runId,
-          b.id,
-          JSON.stringify({ ...input, model: model.success })
-        );
+        } else
+          db.prepare("INSERT INTO jobs VALUES(?,?,?,NULL,'queued')").run(
+            merged.runId,
+            b.id,
+            JSON.stringify({ ...input, model: model.success })
+          );
+        staged.put(next);
       }
-      const version = write(tree, state.revision + 1);
+      // The receipt outlives the journal: a replay gets this revision back.
+      const version = flush();
       db.prepare("INSERT INTO changes VALUES(?,?)").run(change.id, version);
       return version;
     });
   }
   // Changes the block a job still owns. False once the job has left `status`.
+  // `change` gets a copy of the block in a tree of its own, where the answer's
+  // new blocks land. Later jobs in the same transaction read what it staged.
   function update(
-    write: Write,
+    { staged }: Tx,
     id: string,
     status: "queued" | "running",
-    change: (b: Block, tree: Tree) => void
+    change: (b: Block, branch: Tree) => void
   ) {
     const job = db
       .prepare("SELECT block FROM jobs WHERE id=? AND status=?")
       .get(id, status);
     if (!job) return false;
-    const state = read(),
-      tree = structuredClone(state.tree);
-    const b = tree?.blocks[String(job.block)];
-    if (tree && b?.runId === id) {
-      change(b, tree);
-      dropStaleSummaries(state.tree!, tree);
-      write(tree, state.revision + 1);
+    const owner = staged?.get(String(job.block));
+    if (staged && owner?.runId === id) {
+      const b = structuredClone(owner);
+      const branch: Tree = { roots: [], blocks: { [b.id]: b } };
+      change(b, branch);
+      for (const block of Object.values(branch.blocks)) staged.put(block);
+      staged.seal();
     }
     return true;
   }
   function settle(
-    write: Write,
+    tx: Tx,
     id: string,
     status: "queued" | "running",
     result: Answer | { error: string; worktree?: string }
   ) {
-    const found = update(write, id, status, (b, tree) => {
+    const found = update(tx, id, status, (b, branch) => {
       delete b.runId;
       if ("error" in result) {
         b.state = "error";
@@ -226,7 +355,7 @@ export function workspace(
         delete b.state;
         delete b.error;
         if (!b.rewrite) b.worktree = result.worktree;
-        finishAnswer(tree, b.id, result.text, id);
+        finishAnswer(branch, b.id, result.text, id);
       }
     });
     if (found)
@@ -238,44 +367,25 @@ export function workspace(
     id: string,
     result: Answer | { error: string; worktree?: string }
   ) {
-    transaction((write) => settle(write, id, "running", result));
+    transaction((tx) => settle(tx, id, "running", result));
   }
   // Saved while the run is live, so a crash cannot lose the path.
   function keep(id: string, worktree: string) {
-    transaction((write) =>
-      update(write, id, "running", (b) => {
+    transaction((tx) =>
+      update(tx, id, "running", (b) => {
         b.worktree = worktree;
       })
     );
   }
   // Stops a job that has no process yet. Returns the status it had.
   function cancel(id: string) {
-    return transaction((write) => {
+    return transaction((tx) => {
       const status = db
         .prepare("SELECT status FROM jobs WHERE id=?")
         .get(id)?.status;
-      if (status === "queued")
-        settle(write, id, "queued", { error: "Stopped." });
+      if (status === "queued") settle(tx, id, "queued", { error: "Stopped." });
       return status;
     });
-  }
-  // An open transaction in a second database is the server's claim on this
-  // project. The OS drops it when the process exits, however it exits.
-  let lock: DatabaseSync | undefined;
-  function own() {
-    if (lock) return;
-    const next = new DatabaseSync(prefix + ".lock.sqlite");
-    try {
-      // The timeout lets one of two simultaneous starts win instead of neither.
-      next.exec("PRAGMA busy_timeout=1000; BEGIN EXCLUSIVE");
-    } catch (e) {
-      next.close();
-      // 5 is SQLITE_BUSY: another process holds the transaction.
-      if (e instanceof Error && "errcode" in e && e.errcode === 5)
-        throw new ProjectInUse(project);
-      throw e;
-    }
-    lock = next;
   }
   // Only the owner runs jobs, so any still marked running have been abandoned.
   function recover() {
@@ -289,7 +399,7 @@ export function workspace(
   // Oldest first. An incompatible saved request must not block the queue.
   function claim(limit = -1) {
     own();
-    return transaction((write) => {
+    return transaction((tx) => {
       const jobs: (typeof Start.Type)[] = [];
       const next = db.prepare(
         "SELECT id, request FROM jobs WHERE status='queued' ORDER BY rowid LIMIT 1"
@@ -302,7 +412,7 @@ export function workspace(
         if (!row) break;
         const input = decodeJob(row.request);
         if (Result.isFailure(input) || input.success.runId !== row.id) {
-          settle(write, String(row.id), "queued", {
+          settle(tx, String(row.id), "queued", {
             error: "Cannot read this saved request. Retry to run again.",
           });
           continue;
@@ -318,7 +428,9 @@ export function workspace(
     db.close();
   }
   return {
+    head,
     read,
+    changes,
     save,
     apply,
     claim,

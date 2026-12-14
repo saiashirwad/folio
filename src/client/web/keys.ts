@@ -1,15 +1,5 @@
-import { parents, visible } from "../../domain/tree.ts";
-import {
-  layoutAtom,
-  activeAtom,
-  composerAtom,
-  editingAtom,
-  focusAtom,
-  keyboardAtom,
-  selectedAtom,
-  treeAtom,
-} from "../state/atoms.ts";
 import type { Store } from "../state/store.ts";
+import { blockRow } from "./helpers.ts";
 
 // The keys that act on the block under the cursor.
 const commands = new Set([
@@ -27,16 +17,17 @@ const commands = new Set([
 ]);
 
 // Outline shortcuts. Returns the unsubscribe.
-export function bindKeys({ registry, actions }: Store) {
+export function bindKeys(store: Store) {
+  const { actions } = store;
   function keys(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element))
+      return;
     const mod = e.metaKey || e.ctrlKey;
-    const tree = registry.get(treeAtom);
-    const focus = registry.get(focusAtom);
-    const active = registry.get(activeAtom);
-    const busy = registry.get(composerAtom) || registry.get(editingAtom);
+    const tree = store.view();
+    const { focus, active, parent } = tree;
+    const busy = tree.composer || tree.editing;
     // A focused button or link owns the keys that press it or leave it.
-    const control = (e.target as HTMLElement)?.closest("a[href],button");
+    const control = e.target.closest("a[href],button");
     if (
       control &&
       ["Enter", " ", "Tab"].includes(e.key) &&
@@ -44,45 +35,46 @@ export function bindKeys({ registry, actions }: Store) {
     )
       return;
     if (
-      (e.target as HTMLElement)?.closest(
+      e.target.closest(
         ".crumbs,.reading-map,.side,dialog,select,summary,.status,.play-actions,.prompt-bubble,.snapshot,.ask-options,.ask-menu,.respond"
       )
     )
       return;
+    // A text selection owns navigation and editing keys until dismissed.
+    if (!busy && !control) {
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed) {
+        if (e.key === "Escape") {
+          selection.removeAllRanges();
+          e.preventDefault();
+        }
+        return;
+      }
+    }
     if (e.key === "Escape") {
       if (busy) actions.cancel();
-      else if (registry.get(selectedAtom).length) actions.clearSelection();
+      else if (tree.selected.length) actions.clearSelection();
       else {
-        const p = parents(tree).get(focus);
+        const p = parent.get(focus);
         if (p) actions.zoom(p);
       }
       return;
     }
     if (
-      (e.target as HTMLElement)?.closest(".section-nav") ||
+      e.target.closest(".section-nav") ||
       busy ||
-      (e.target as HTMLElement)?.closest(
-        "textarea,input,select,[contenteditable=true]"
-      )
+      e.target.closest("textarea,input,select,[contenteditable=true]")
     )
       return;
     if (mod && e.key !== "Enter" && e.key !== " ") return;
-    const single = registry.get(layoutAtom) === "Focus";
-    const list = visible(tree, focus, false, single),
-      i = list.indexOf(active),
-      b = tree.blocks[active];
-    if (!b) return;
-    if (!commands.has(e.key)) return;
+    const single = tree.layout === "Focus";
+    const b = tree.blocks[active];
+    if (!b || !commands.has(e.key)) return;
     // A compact prompt shows only its bubble. Open it before a key can act on it.
     const step = (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey;
-    if (
-      !step &&
-      document.querySelector(
-        `.compact-prompt[data-block="${CSS.escape(active)}"]`
-      )
-    ) {
+    if (!step && blockRow(active)?.classList.contains("compact-prompt")) {
       e.preventDefault();
-      registry.set(keyboardAtom, true);
+      actions.keyboard(true);
       return;
     }
     if (
@@ -101,16 +93,18 @@ export function bindKeys({ registry, actions }: Store) {
       case "ArrowDown": {
         const up = e.key === "ArrowUp";
         if (e.altKey) actions.move(active, up ? "up" : "down");
-        else actions.cursor(list[i + (up ? -1 : 1)] || active);
+        else actions.step(up);
         break;
       }
       case "ArrowLeft":
         if (active !== focus && b.children.length && !b.collapsed)
           actions.toggle(active);
-        else if (active !== focus) actions.cursor(parents(tree).get(active)!);
         else {
-          const p = parents(tree).get(active);
-          if (p) actions.zoom(p);
+          const p = parent.get(active);
+          if (p) {
+            if (active === focus) actions.zoom(p);
+            else actions.cursor(p);
+          }
         }
         break;
       case "ArrowRight": {
@@ -141,7 +135,7 @@ export function bindKeys({ registry, actions }: Store) {
         actions.remove(active);
         break;
     }
-    registry.set(keyboardAtom, true);
+    actions.keyboard(true);
     e.preventDefault();
   }
   window.addEventListener("keydown", keys);

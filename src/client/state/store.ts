@@ -1,38 +1,37 @@
 import { Effect } from "effect";
-import { Atom, AtomRegistry } from "effect/reactivity";
 
-import { dropStaleSummaries } from "../../domain/changes.ts";
+import type { Change } from "../../domain/changes.ts";
 import { addExample, type Example } from "../../domain/example.ts";
+import { applyDelta, indexTree, neighbor } from "../../domain/indexed.ts";
 import { setText } from "../../domain/markdown.ts";
+import { defaults, type Preferences } from "../../domain/preferences.ts";
 import { activities, type Activity } from "../../domain/prompt.ts";
 import {
-  insert,
-  move,
-  parents,
   runSettings,
-  path,
   visible,
+  type Block,
   type Direction,
   type Tree,
 } from "../../domain/tree.ts";
 import type { Playground, Rewrite } from "../../domain/workspace.ts";
 import {
-  layoutAtom,
-  type Layout,
-  activeAtom,
+  edit,
+  merge,
+  move,
+  toChange,
+  trail,
+  type Draft,
+  type Edited,
+  type Live,
+} from "./edit.ts";
+import {
   composedQuestion,
-  composerAtom,
-  draftAtom,
-  editingAtom,
-  focusAtom,
-  keyboardAtom,
-  modelAtom,
-  modelsAtom,
-  providerAtom,
-  selectedAtom,
-  treeAtom,
-  writeAtom,
-} from "./atoms.ts";
+  modelOf,
+  type Composer,
+  type Layout,
+  type State,
+  type View,
+} from "./model.ts";
 import { settle, type Provider, type Session } from "./session.ts";
 
 // What the store needs from its host. The browser adapter lives in web/ports.ts.
@@ -51,10 +50,13 @@ export type Actions = {
   archive(id: string): void;
   openExample(example: Example): void;
   setLayout(layout: Layout): void;
+  step(up: boolean): void;
   toggle(id: string): void;
   activate(id: string): void;
   // Activate and bring into view.
   cursor(id: string): void;
+  // Whether the keyboard placed the cursor.
+  keyboard(on: boolean): void;
   select(id: string): void;
   clearSelection(): void;
   // edit(id) starts editing, edit(id, text) commits.
@@ -82,88 +84,166 @@ export type Actions = {
   setModel(m: string): void;
   setWrite(w: boolean): void;
   setDraft(text: string): void;
-  // Adopt a tree from another device.
-  replaceTree(tree: Tree): void;
+  // Adopt a tree from another device. `touched` names every block added,
+  // replaced or removed since the last call, so only those are read. Without it
+  // the whole tree is copied and indexed.
+  replaceTree(tree: Tree, touched?: ReadonlySet<string>): void;
 };
 export type Store = {
   project: string;
-  registry: AtomRegistry.AtomRegistry;
   actions: Actions;
+  // The same snapshot until something changes.
+  get(): State;
+  // The same snapshot until the tree or what the reader shows changes.
+  view(): View;
+  // Called once after each action that changed the state.
+  subscribe(listener: () => void): () => void;
+  subscribeCursor(id: string, listener: () => void): () => void;
+  // Called once after each action that edited the tree, with all its edits.
+  // A tree adopted through replaceTree is not a change.
+  changes(sink: (change: Change) => void): () => void;
 };
+
+type Fields = Omit<State, keyof Tree | "parent" | "runningIds" | "revision">;
+const inView = new Set<keyof Fields>([
+  "layout",
+  "focus",
+  "active",
+  "keyboard",
+  "selected",
+  "editing",
+  "composer",
+]);
 
 export function createStore(
   project: string,
   session: Session,
-  ports: Ports
+  ports: Ports,
+  preferences: Preferences = defaults
 ): Store {
-  const registry = AtomRegistry.make({
-    initialValues: [
-      [treeAtom, session.tree],
-      [focusAtom, session.focus],
-      [activeAtom, session.active],
-      [providerAtom, session.provider],
-      [modelsAtom, session.models],
-    ],
-  });
+  // The store's own dictionary: edits replace blocks in it without copying the rest.
+  const tree: Live = {
+    roots: [...session.tree.roots],
+    blocks: { ...session.tree.blocks },
+  };
+  const index = indexTree(tree);
+  const fields: Fields = {
+    layout: preferences.layout,
+    focus: session.focus,
+    active: session.active,
+    keyboard: false,
+    selected: [],
+    editing: null,
+    composer: null,
+    draft: "",
+    write: false,
+    provider: session.provider,
+    models: session.models,
+  };
 
-  const scrolled: Record<string, number> = {};
-  const tree = () => registry.get(treeAtom);
-  const focus = () => registry.get(focusAtom);
-
-  function change(fn: (t: Tree) => void) {
-    const before = tree(),
-      t = structuredClone(before);
-    fn(t);
-    dropStaleSummaries(before, t);
-    registry.set(treeAtom, t);
+  let view: View | undefined;
+  let state: State | undefined;
+  let revision = 0;
+  let depth = 0;
+  let dirty = false;
+  let edited: Edited | undefined;
+  const listeners = new Set<() => void>();
+  // A cursor move changes at most two mounted rows.
+  const cursors = new Map<string, () => void>();
+  let active = fields.active;
+  let keyboard = fields.keyboard;
+  const sinks = new Set<(change: Change) => void>();
+  function touched(reader: boolean) {
+    dirty = true;
+    state = undefined;
+    if (reader) view = undefined;
   }
+  function set(patch: Partial<Fields>) {
+    for (const key of Object.keys(patch) as (keyof Fields)[]) {
+      if (fields[key] === patch[key]) continue;
+      Object.assign(fields, { [key]: patch[key] });
+      touched(inView.has(key));
+    }
+  }
+  // One action notifies once, however many fields and blocks it touches.
+  function batch<Args extends unknown[]>(fn: (...args: Args) => void) {
+    return (...args: Args) => {
+      depth++;
+      try {
+        fn(...args);
+      } finally {
+        if (--depth === 0) flush();
+      }
+    };
+  }
+  function flush() {
+    const sent = edited && toChange(edited);
+    edited = undefined;
+    if (sent) for (const sink of sinks) sink(sent);
+    if (!dirty) return;
+    dirty = false;
+    if (active !== fields.active || keyboard !== fields.keyboard) {
+      const previous = active;
+      active = fields.active;
+      keyboard = fields.keyboard;
+      if (previous !== active) cursors.get(previous)?.();
+      cursors.get(active)?.();
+    }
+    for (const listener of listeners) listener();
+  }
+  function change(fn: (t: Draft) => void) {
+    const next = edit(tree, index, fn);
+    if (!next) return;
+    edited = merge(edited, next);
+    revision++;
+    touched(true);
+  }
+  const path = (id: string) => trail(index.parent, id);
+
   function activate(id: string) {
-    registry.set(activeAtom, id);
-    registry.set(keyboardAtom, false);
+    set({ active: id, keyboard: false });
   }
   function cursor(id: string) {
     activate(id);
     ports.reveal(id);
   }
   function closeComposer() {
-    registry.set(composerAtom, null);
-    registry.set(draftAtom, "");
-    registry.set(writeAtom, false);
+    set({ composer: null, draft: "", write: false });
   }
   // Close the editor or composer of a block that is gone, leaving others open.
   // New and combine composers stand alone; only a follow-up hangs from its target.
   function release(gone: (id: string) => boolean) {
-    const editing = registry.get(editingAtom);
-    if (editing && gone(editing)) registry.set(editingAtom, null);
-    const composer = registry.get(composerAtom);
+    if (fields.editing && gone(fields.editing)) set({ editing: null });
+    const { composer } = fields;
     if (composer?.mode === "ask" && gone(composer.target)) closeComposer();
   }
   function cancel() {
-    const editing = registry.get(editingAtom);
-    const b = editing ? tree().blocks[editing] : undefined;
+    const { editing } = fields;
+    const b = editing ? tree.blocks[editing] : undefined;
     if (editing && !b?.text && !b?.children.length) actions.remove(editing);
-    registry.set(editingAtom, null);
+    set({ editing: null });
     closeComposer();
   }
+  const scrolled: Record<string, number> = {};
   function zoom(id: string) {
-    if (!tree().blocks[id]) return;
-    scrolled[focus()] = ports.scrollTop();
+    if (!tree.blocks[id]) return;
+    scrolled[fields.focus] = ports.scrollTop();
     cancel();
-    registry.set(focusAtom, id);
+    set({ focus: id });
     activate(id);
     ports.scrollTo(scrolled[id] || 0);
   }
   function launch(id: string) {
-    const q = tree().blocks[id];
+    const q = tree.blocks[id];
     if (!q || q.state === "running") return;
     const settings = runSettings(q) || {
-      provider: registry.get(providerAtom),
-      model: registry.get(modelAtom),
+      provider: fields.provider,
+      model: modelOf(fields),
       write: false,
     };
     // The host runs it once the new runId reaches it through sync.
     change((t) =>
-      Object.assign(t.blocks[id], {
+      Object.assign(t.edit(id), {
         state: "running",
         runId: crypto.randomUUID(),
         error: undefined,
@@ -171,78 +251,88 @@ export function createStore(
       })
     );
   }
-
-  const actions: Actions = {
+  const raw: Actions = {
     zoom,
     archive(id) {
-      if (!tree().roots.includes(id)) return;
-      const current = path(tree(), focus())[0] === id;
+      if (!tree.roots.includes(id)) return;
+      const current = path(fields.focus)[0] === id;
       change((t) => {
-        t.blocks[id].archived = !t.blocks[id].archived;
+        const b = t.edit(id);
+        b.archived = !b.archived;
       });
-      if (current && tree().blocks[id].archived) {
-        const next = tree().roots.find((k) => !tree().blocks[k].archived);
+      if (current && tree.blocks[id].archived) {
+        const next = tree.roots.find((k) => !tree.blocks[k].archived);
         if (next) zoom(next);
       }
     },
     openExample(example) {
-      let id = tree().roots.find(
-        (k) => tree().blocks[k].example === example.title
-      );
-      if (!id)
+      let id = tree.roots.find((k) => tree.blocks[k].example === example.title);
+      if (!id) {
+        // Imported apart, so the importer only ever walks the new session.
+        const imported: Tree = { blocks: {}, roots: [] };
+        const root = addExample(imported, example);
         change((t) => {
-          id = addExample(t, example);
+          for (const b of Object.values(imported.blocks)) t.put(b);
+          t.roots().unshift(root);
         });
-      zoom(id!);
+        id = root;
+      }
+      zoom(id);
     },
     setLayout(layout) {
-      registry.set(layoutAtom, layout);
+      set({ layout });
       if (layout === "Focus") {
-        const active = registry.get(activeAtom);
-        const branch = path(tree(), active)
-          .slice(path(tree(), focus()).length)
+        const branch = path(fields.active)
+          .slice(path(fields.focus).length)
           .reverse()
-          .find((k) => tree().blocks[k].kind === "question");
+          .find((k) => tree.blocks[k].kind === "question");
         if (branch) zoom(branch);
       }
     },
+    step(up) {
+      cursor(
+        neighbor(
+          index,
+          fields.focus,
+          fields.active,
+          up,
+          fields.layout === "Focus"
+        )
+      );
+    },
     activate,
     cursor,
+    keyboard: (on) => set({ keyboard: on }),
     cancel,
-    setDraft: (text) => registry.set(draftAtom, text),
-    setWrite: (w) => registry.set(writeAtom, w),
-    setProvider(p) {
-      registry.set(providerAtom, p);
-      registry.set(writeAtom, false);
-    },
-    setModel(m) {
-      registry.update(modelsAtom, (models) => ({
-        ...models,
-        [registry.get(providerAtom)]: m,
-      }));
-    },
+    setDraft: (text) => set({ draft: text }),
+    setWrite: (w) => set({ write: w }),
+    setProvider: (p) => set({ provider: p, write: false }),
+    setModel: (m) =>
+      set({ models: { ...fields.models, [fields.provider]: m } }),
     toggle(id) {
-      if (id === focus() && !tree().blocks[id]?.summary) return;
-      if (path(tree(), registry.get(activeAtom)).includes(id)) activate(id);
+      const b = tree.blocks[id];
+      if (!b || (id === fields.focus && !b.summary)) return;
+      if (path(fields.active).includes(id)) activate(id);
       change((t) => {
-        t.blocks[id].collapsed = !t.blocks[id].collapsed;
+        t.edit(id).collapsed = !b.collapsed;
       });
     },
     select(id) {
-      registry.update(selectedAtom, (ids) =>
-        ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id]
-      );
+      const ids = fields.selected;
+      set({
+        selected: ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id],
+      });
     },
-    clearSelection: () => registry.set(selectedAtom, []),
+    clearSelection: () => set({ selected: [] }),
     edit(id, text) {
       if (text === undefined) {
         activate(id);
-        registry.set(editingAtom, id);
+        set({ editing: id });
         return;
       }
-      if (tree().blocks[id])
+      if (tree.blocks[id])
         change((t) => {
-          const b = t.blocks[id];
+          const b = t.edit(id);
           if (b.kind === "root" && (b.settings || b.title)) {
             if (text.trim()) b.title = text.trim().replace(/\s+/g, " ");
             return;
@@ -250,66 +340,71 @@ export function createStore(
           delete b.previous;
           if (text.trim()) setText(b, text.trim());
         });
-      registry.set(editingAtom, null);
+      set({ editing: null });
     },
     add(id, child, quote) {
-      const p = child || id === focus() ? id : parents(tree()).get(id)!;
+      if (!Object.hasOwn(tree.blocks, id)) return;
+      const siblingParent = id === fields.focus ? id : index.parent.get(id);
+      if (!siblingParent) return;
+      const p = child ? id : siblingParent;
       const k = crypto.randomUUID();
       change((t) => {
-        const parent = t.blocks[p];
+        const parent = t.edit(p);
         parent.collapsed = false;
-        const note = insert(t, "note", "", p, k);
-        if (quote) {
-          note.quote = quote;
+        const note = t.insert("note", "", p, k);
+        if (quote) note.quote = quote;
+        // insert appends. A quoted child goes first, a sibling follows its target.
+        if (p !== id || quote) {
           parent.children.pop();
-          parent.children.unshift(k);
-        }
-        if (p !== id) {
-          parent.children.pop();
-          parent.children.splice(parent.children.indexOf(id) + 1, 0, k);
+          parent.children.splice(
+            p === id ? 0 : parent.children.indexOf(id) + 1,
+            0,
+            k
+          );
         }
       });
       cursor(k);
-      registry.set(editingAtom, k);
+      set({ editing: k });
     },
     move(id, dir) {
-      change((t) => move(t, focus(), id, dir));
+      change((t) => move(t, fields.focus, id, dir));
       cursor(id);
     },
     remove(id) {
-      const t = tree();
-      const p = parents(t).get(id);
-      if (!p || id === focus()) return;
-      const removed = visible(t, id, true);
-      if (removed.some((k) => t.blocks[k]?.state === "running")) {
+      const p = index.parent.get(id);
+      if (!p || id === fields.focus) return;
+      const removed = visible(tree, id, true);
+      if (removed.some((k) => tree.blocks[k]?.state === "running")) {
         ports.alert("Stop running requests in this branch before deleting it.");
         return;
       }
       if (
-        t.blocks[id].text &&
+        tree.blocks[id].text &&
         !ports.confirm("Delete this block and its descendants?")
       )
         return;
-      change((next) => {
-        next.blocks[p].children = next.blocks[p].children.filter(
-          (k) => k !== id
-        );
-        for (const k of removed) delete next.blocks[k];
-        for (const b of Object.values(next.blocks))
-          if (b.sources)
-            b.sources = b.sources.filter((k) => !removed.includes(k));
+      const gone = new Set(removed);
+      change((t) => {
+        const parent = t.edit(p);
+        parent.children = parent.children.filter((k) => k !== id);
+        for (const k of removed) t.remove(k);
+        for (const k of removed)
+          for (const citing of index.citedBy.get(k) ?? []) {
+            if (gone.has(citing)) continue;
+            const b = t.edit(citing);
+            b.sources = b.sources?.filter((source) => !gone.has(source));
+          }
       });
-      registry.update(selectedAtom, (ids) =>
-        ids.filter((k) => !removed.includes(k))
-      );
+      if (fields.selected.some((k) => gone.has(k)))
+        set({ selected: fields.selected.filter((k) => !gone.has(k)) });
       activate(p);
-      release((k) => removed.includes(k));
+      release((k) => gone.has(k));
     },
     restore(id) {
-      const b = tree().blocks[id];
+      const b = tree.blocks[id];
       if (!b || b.state === "running") return;
       change((t) => {
-        const current = t.blocks[id];
+        const current = t.edit(id);
         if (current.rewrite) {
           delete current.rewrite;
           delete current.error;
@@ -325,7 +420,7 @@ export function createStore(
       });
     },
     rewrite(id, mode, quote, offset) {
-      const b = tree().blocks[id];
+      const b = tree.blocks[id];
       if (!b?.text || b.state) return;
       const start = quote ? (offset ?? b.text.indexOf(quote)) : 0;
       const end = start + (quote ?? b.text).length;
@@ -341,14 +436,15 @@ export function createStore(
         return;
       }
       if (
-        registry.get(draftAtom).trim() &&
+        fields.draft.trim() &&
         !ports.confirm("Discard your draft and edit this block?")
       )
         return;
-      Atom.batch(() => {
-        cancel();
-        activate(id);
-        registry.set(composerAtom, {
+      cancel();
+      activate(id);
+      set({
+        composer: {
+          key: crypto.randomUUID(),
           mode: "ask",
           target: id,
           quote,
@@ -359,133 +455,142 @@ export function createStore(
             source: b.text,
             passage: !!quote,
             instruction: "",
-            provider: registry.get(providerAtom),
-            model: registry.get(modelAtom),
+            provider: fields.provider,
+            model: modelOf(fields),
           },
-        });
-        if (mode === "summarize") {
-          actions.setDraft("Summarize");
-          actions.submit();
-        }
+        },
       });
+      if (mode === "summarize") {
+        actions.setDraft("Summarize");
+        actions.submit();
+      }
     },
     omitSnapshot() {
-      registry.update(composerAtom, (c) =>
-        c?.playground
-          ? { ...c, playground: { ...c.playground, values: [] } }
-          : c
-      );
+      const c = fields.composer;
+      if (c?.playground)
+        set({
+          composer: { ...c, playground: { ...c.playground, values: [] } },
+        });
     },
     ask(id, quote, playground) {
-      if (!tree().blocks[id]) return;
+      if (!tree.blocks[id]) return;
       if (
         playground &&
-        registry.get(draftAtom).trim() &&
+        fields.draft.trim() &&
         !ports.confirm("Discard your draft and ask about this playground?")
       )
         return;
       cancel();
       activate(id);
       change((t) => {
-        t.blocks[id].collapsed = false;
+        t.edit(id).collapsed = false;
       });
-      registry.set(composerAtom, {
-        mode: "ask",
-        target: id,
-        quote,
-        playground,
+      set({
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "ask",
+          target: id,
+          quote,
+          playground,
+        },
       });
     },
     newRoot() {
       cancel();
-      registry.set(composerAtom, { mode: "new", target: focus() });
+      set({
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "new",
+          target: fields.focus,
+        },
+      });
     },
     combine() {
-      if (!registry.get(selectedAtom).length) return;
+      if (!fields.selected.length) return;
       cancel();
-      registry.set(
-        draftAtom,
-        "Bring these ideas together. Where do they agree, and what should I explore next?"
-      );
-      registry.set(composerAtom, { mode: "combine", target: focus() });
+      set({
+        draft:
+          "Bring these ideas together. Where do they agree, and what should I explore next?",
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "combine",
+          target: fields.focus,
+        },
+      });
     },
     explore(id, activity, quote) {
-      if (!tree().blocks[id] || registry.get(editingAtom) === id) return;
+      if (!tree.blocks[id] || fields.editing === id) return;
       if (
-        registry.get(draftAtom).trim() &&
+        fields.draft.trim() &&
         !ports.confirm("Discard your draft and start this request?")
       )
         return;
-      Atom.batch(() => {
-        actions.ask(id, quote);
-        actions.setDraft(activities[activity].title);
-        actions.submit(activity);
-      });
+      actions.ask(id, quote);
+      actions.setDraft(activities[activity].title);
+      actions.submit(activity);
     },
-    submit: (activity) =>
-      Atom.batch(() => {
-        // Read everything first: zoom and cancel below reset the composer.
-        const composer = registry.get(composerAtom);
-        const draft = registry.get(draftAtom).trim();
-        if (!composer || !draft) return;
-        const selected = registry.get(selectedAtom);
-        // The selection can be cleared while the combine composer is open.
-        if (composer.mode === "combine" && !selected.length) return;
-        const settings = {
-          provider: registry.get(providerAtom),
-          model: registry.get(modelAtom).trim(),
-          write: registry.get(writeAtom),
-        };
-        if (composer.rewrite) {
-          const id = composer.target;
-          const b = tree().blocks[id];
-          if (!b || b.state || b.text !== composer.rewrite.source) {
-            ports.alert("The block changed or is busy. Select it again.");
-            return;
-          }
-          const rewrite = {
-            ...composer.rewrite,
-            instruction: draft,
-            provider: settings.provider,
-            model: settings.model,
-          };
-          change((t) => {
-            t.blocks[id].rewrite = rewrite;
-          });
-          cancel();
-          launch(id);
+    submit(activity) {
+      // Read everything first: zoom and cancel below reset the composer.
+      const { composer, selected } = fields;
+      const draft = fields.draft.trim();
+      if (!composer || !draft) return;
+      // The selection can be cleared while the combine composer is open.
+      if (composer.mode === "combine" && !selected.length) return;
+      const settings = {
+        provider: fields.provider,
+        model: modelOf(fields).trim(),
+        write: fields.write,
+      };
+      if (composer.rewrite) {
+        const id = composer.target;
+        const b = tree.blocks[id];
+        if (!b || b.state || b.text !== composer.rewrite.source) {
+          ports.alert("The block changed or is busy. Select it again.");
           return;
         }
-        const k = crypto.randomUUID();
-        const { parent, question } = composedQuestion({
-          composer,
-          id: k,
-          text: draft,
-          settings,
-          selected,
-          activity,
-        });
+        const rewrite = {
+          ...composer.rewrite,
+          instruction: draft,
+          provider: settings.provider,
+          model: settings.model,
+        };
         change((t) => {
-          Object.assign(insert(t, question.kind, draft, parent, k), question);
-          if (parent) {
-            const list = t.blocks[parent].children;
-            list.pop();
-            list.unshift(k);
-          }
+          t.edit(id).rewrite = rewrite;
         });
-        if (!parent) {
-          zoom(k);
-          registry.set(selectedAtom, []);
-        } else {
-          cancel();
-          if (registry.get(layoutAtom) === "Focus") zoom(k);
-          else cursor(k);
+        cancel();
+        launch(id);
+        return;
+      }
+      const k = crypto.randomUUID();
+      const { parent, question } = composedQuestion({
+        composer,
+        id: k,
+        text: draft,
+        settings,
+        selected,
+        activity,
+      });
+      change((t) => {
+        Object.assign(t.insert(question.kind, draft, parent, k), question);
+        if (parent) {
+          const list = t.edit(parent).children;
+          list.pop();
+          list.unshift(k);
         }
-        launch(k);
-      }),
+      });
+      if (!parent) {
+        zoom(k);
+        set({ selected: [] });
+      } else {
+        cancel();
+        if (fields.layout === "Focus") zoom(k);
+        else cursor(k);
+      }
+      launch(k);
+    },
     retry: launch,
     stop(id) {
-      const runId = tree().blocks[id]?.runId;
+      const runId = tree.blocks[id]?.runId;
       if (runId)
         Effect.runFork(
           ports
@@ -495,35 +600,82 @@ export function createStore(
             )
         );
     },
-    replaceTree(next) {
+    replaceTree(next, changed) {
       const has = (id: string) => !!next.blocks[id];
-      const view = settle(next, focus(), registry.get(activeAtom));
-      const composer = registry.get(composerAtom);
+      const settled = settle(next, fields.focus, fields.active);
+      const { composer } = fields;
       if (
         composer?.mode === "ask" &&
         !has(composer.target) &&
-        registry.get(draftAtom).trim()
+        fields.draft.trim()
       ) {
         // Keep unsent words, but never carry write access or detached context
         // into a new topic when another device removes the original target.
-        registry.set(writeAtom, false);
-        registry.set(composerAtom, {
+        const recovered: Composer = {
+          key: crypto.randomUUID(),
           mode: "new",
-          target: view.focus,
+          target: settled.focus,
           recovered: true,
-        });
+        };
+        set({ write: false, composer: recovered });
       }
       release((id) => !has(id));
-      registry.update(selectedAtom, (ids) =>
-        ids.every(has) ? ids : ids.filter(has)
-      );
+      if (!fields.selected.every(has))
+        set({ selected: fields.selected.filter(has) });
       // Blocks another device is still running stay running: they are not ours to fail.
-      Atom.batch(() => {
-        registry.set(treeAtom, next);
-        registry.set(focusAtom, view.focus);
-        registry.set(activeAtom, view.active);
-      });
+      // `next.blocks` may be updated in place later: keep our own dictionary.
+      const put: Block[] = [],
+        del: string[] = [];
+      for (const id of changed ??
+        new Set([...Object.keys(tree.blocks), ...Object.keys(next.blocks)]))
+        if (Object.hasOwn(next.blocks, id)) put.push(next.blocks[id]);
+        else del.push(id);
+      applyDelta(index, { put, del, roots: next.roots });
+      revision++;
+      touched(true);
+      set(settled);
     },
   };
-  return { project, registry, actions };
+  const actions = Object.fromEntries(
+    Object.entries(raw).map(([name, fn]) => [
+      name,
+      batch(fn as (...args: unknown[]) => void),
+    ])
+  ) as Actions;
+
+  const readView = () =>
+    (view ??= {
+      roots: tree.roots,
+      blocks: tree.blocks,
+      revision,
+      parent: index.parent,
+      runningIds: index.runningIds,
+      layout: fields.layout,
+      focus: fields.focus,
+      active: fields.active,
+      keyboard: fields.keyboard,
+      selected: fields.selected,
+      editing: fields.editing,
+      composer: fields.composer,
+    });
+  return {
+    project,
+    actions,
+    view: readView,
+    get: () => (state ??= { ...fields, ...readView() }),
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    subscribeCursor(id, listener) {
+      cursors.set(id, listener);
+      return () => {
+        if (cursors.get(id) === listener) cursors.delete(id);
+      };
+    },
+    changes(sink) {
+      sinks.add(sink);
+      return () => void sinks.delete(sink);
+    },
+  };
 }

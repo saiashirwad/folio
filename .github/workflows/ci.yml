@@ -31,6 +31,9 @@ jobs:
       - run: pnpm smoke:jobs
       - run: pnpm smoke:sync
       - run: pnpm smoke:cleanup
+      - run: pnpm smoke:chrome
+      - run: pnpm smoke:forms
+      - run: pnpm smoke:rich
       - run: pnpm smoke:stress
       - run: pnpm smoke:phone
       - run: pnpm smoke:connect

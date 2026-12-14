@@ -14,7 +14,7 @@ export default Stack(
     );
     const site = yield* Website.StaticSite("Connect", {
       name: "folio-connect",
-      domain: domain || undefined,
+      ...(domain ? { domain } : {}),
       command: "pnpm build:connect",
       outdir: "connect/dist",
       memo: false,

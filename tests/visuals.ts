@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import { copyFileSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const folio = await disposableFolio();
 try {
   mkdirSync(join(folio.project, "public"));

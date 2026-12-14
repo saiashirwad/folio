@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-
 import { workspace } from "../src/server/workspace.ts";
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const folio = await disposableFolio(
   `#!/bin/sh
 prompt=$(cat)
@@ -306,7 +305,10 @@ try {
   await fresh.setViewportSize({ width: 1200, height: 800 });
   await fresh.reload();
   const parent = fresh.locator('[data-block="' + source.id + '"]');
-  await parent.locator(".text p").evaluate((el) => {
+  // Bring the passage into view after reload before selecting its text.
+  const paragraph = parent.locator(".text p");
+  await paragraph.hover();
+  await paragraph.evaluate((el) => {
     const range = document.createRange();
     range.setStart(el.firstChild!, 5);
     range.setEnd(el.firstChild!, 21);

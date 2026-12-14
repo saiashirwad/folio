@@ -5,15 +5,16 @@ import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 
 import { diff } from "../src/domain/changes.ts";
 import type { Tree } from "../src/domain/tree.ts";
 import { http } from "../src/server/http.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
+import { launchBrowser } from "./browser.ts";
 import { bindLoopback, tempDir } from "./disposable.ts";
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 
 function session(id: string, text: string): Tree {
   return {
@@ -289,12 +290,12 @@ await test("a corrupt queued change is set aside and the rest still send", async
   });
   // Allow only the startup refresh, so the first render must already be current.
   let refreshes = 0;
-  await f.page.route("**/workspace?since=*", (r) =>
+  await f.page.route("**/changes?since=*", (r) =>
     refreshes++ ? r.abort() : r.continue()
   );
   await f.open();
   await row(f.page, "Queued earlier").waitFor();
-  await f.page.unroute("**/workspace?since=*");
+  await f.page.unroute("**/changes?since=*");
   await notice(f.page, /set aside/);
   assert.equal(f.text("s-a"), "Queued earlier");
   assert.equal((await storedKeys(f.page, f.keys.outbox)).length, 0);

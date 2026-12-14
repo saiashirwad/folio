@@ -3,13 +3,6 @@ import test from "node:test";
 
 import { Effect } from "effect";
 
-import {
-  composerAtom,
-  draftAtom,
-  editingAtom,
-  treeAtom,
-  writeAtom,
-} from "../src/client/state/atoms.ts";
 import { defaultModels } from "../src/client/state/session.ts";
 import { createStore } from "../src/client/state/store.ts";
 import {
@@ -56,30 +49,33 @@ test("deleting the composer's target or ancestor discards its draft", () => {
     ["b", "b"],
     ["a1", "a"],
   ]) {
-    const { registry, actions } = setup();
+    const store = setup();
+    const { actions } = store;
     actions.ask(target);
     actions.setDraft("Why?");
     actions.setWrite(true);
     actions.remove(removed);
-    assert.equal(registry.get(composerAtom), null);
-    assert.equal(registry.get(draftAtom), "");
-    assert.equal(registry.get(writeAtom), false);
+    assert.equal(store.get().composer, null);
+    assert.equal(store.get().draft, "");
+    assert.equal(store.get().write, false);
   }
 });
 
 test("deleting another block leaves the composer and editor alone", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   actions.ask("a1");
   actions.setDraft("Why?");
   actions.edit("a");
   actions.remove("b");
-  assert.equal(registry.get(composerAtom)?.target, "a1");
-  assert.equal(registry.get(draftAtom), "Why?");
-  assert.equal(registry.get(editingAtom), "a");
+  assert.equal(store.get().composer?.target, "a1");
+  assert.equal(store.get().draft, "Why?");
+  assert.equal(store.get().editing, "a");
 });
 
 test("a remote removal detaches an unsent draft without keeping write access", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   const without = (id: string) => {
     const next = sample();
     for (const b of Object.values(next.blocks))
@@ -91,9 +87,9 @@ test("a remote removal detaches an unsent draft without keeping write access", (
   actions.setDraft("Why?");
   actions.setWrite(true);
   actions.replaceTree(without("b"));
-  assert.equal(registry.get(composerAtom)?.mode, "new");
-  assert.equal(registry.get(draftAtom), "Why?");
-  assert.equal(registry.get(writeAtom), false);
+  assert.equal(store.get().composer?.mode, "new");
+  assert.equal(store.get().draft, "Why?");
+  assert.equal(store.get().write, false);
 
   // A new topic does not hang from the block it was opened on.
   actions.replaceTree(sample());
@@ -101,15 +97,16 @@ test("a remote removal detaches an unsent draft without keeping write access", (
   actions.newRoot();
   actions.setDraft("Something else");
   actions.replaceTree(without("b"));
-  assert.equal(registry.get(composerAtom)?.mode, "new");
-  assert.equal(registry.get(draftAtom), "Something else");
+  assert.equal(store.get().composer?.mode, "new");
+  assert.equal(store.get().draft, "Something else");
 });
 
 test("a manual edit marks a heading only when it is the whole block", () => {
-  const { registry, actions } = setup();
+  const store = setup();
+  const { actions } = store;
   const edit = (text: string) => {
     actions.edit("a", text);
-    const { heading, text: stored } = registry.get(treeAtom).blocks.a;
+    const { heading, text: stored } = store.get().blocks.a;
     return { heading, text: stored };
   };
   assert.deepEqual(edit("## Title"), { heading: 2, text: "Title" });

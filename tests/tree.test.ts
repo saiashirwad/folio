@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { playgroundLinksOf } from "../src/client/state/model.ts";
+import { indexTree } from "../src/domain/indexed.ts";
 import { initialTree } from "../src/domain/initial.ts";
 import { importAnswer } from "../src/domain/markdown.ts";
 import { promptFor } from "../src/domain/prompt.ts";
 import {
-  playgroundLinks,
-  adjacentBlocks,
+  siblingIds,
   insert,
   move,
   visible,
@@ -169,12 +170,12 @@ test("playgrounds branch through headings without mixing versions into the next 
   const a = addVersion(start.id, "First change");
   const b = addVersion(start.id, "Second change");
   const c = addVersion(a, "Nested change");
-  const links = playgroundLinks(tree);
+  const view = { ...tree, parent: indexTree(tree).parent };
   assert.deepEqual(
-    links.get(start.id)?.children.map((item) => item.key),
+    playgroundLinksOf(view, start.id)?.children.map((item) => item.key),
     [a, b]
   );
-  assert.equal(links.get(c)?.parent, a);
+  assert.equal(playgroundLinksOf(view, c)?.parent, a);
   const prompt = promptFor(tree, tree.blocks[a].children[0]);
   assert.match(prompt, /<button>First change/);
   assert.doesNotMatch(prompt, /Original source|Second change/);
@@ -182,26 +183,13 @@ test("playgrounds branch through headings without mixing versions into the next 
 
 test("focused headings and questions stay among peers under the same parent", () => {
   const t = fixture();
-  assert.deepEqual(adjacentBlocks(t, "root", "a"), {
-    previous: undefined,
-    next: "b",
-  });
+  assert.deepEqual(siblingIds(t, "root", "a"), ["a", "b"]);
   const first = insert(t, "answer", "First section", "b");
   first.heading = 2;
   insert(t, "answer", "Loose paragraph", "b");
   const last = insert(t, "answer", "Last section", "b");
   last.heading = 2;
   const question = insert(t, "question", "What else?", "b");
-  assert.deepEqual(adjacentBlocks(t, "b", first.id), {
-    previous: undefined,
-    next: last.id,
-  });
-  assert.deepEqual(adjacentBlocks(t, "b", last.id), {
-    previous: first.id,
-    next: undefined,
-  });
-  assert.deepEqual(adjacentBlocks(t, "b", question.id), {
-    previous: "q",
-    next: undefined,
-  });
+  assert.deepEqual(siblingIds(t, "b", first.id), [first.id, last.id]);
+  assert.deepEqual(siblingIds(t, "b", question.id), ["q", question.id]);
 });

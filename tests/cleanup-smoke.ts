@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const cleanups: (() => Promise<void>)[] = [];
 
 function sample() {
@@ -39,7 +40,7 @@ async function open(tree: Tree, { malformed = false, height = 850 } = {}) {
   // A corrupt snapshot cannot be saved through the host's graph validation.
   if (malformed)
     await page.route("**/workspace*", (r) =>
-      r.fulfill({ json: { tree, revision: 1 } })
+      r.fulfill({ json: { epoch: "mock", tree, revision: 1 } })
     );
   await page.goto(origin);
   return {
@@ -74,6 +75,74 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "drag selection crosses nested code in either direction"() {
+    const tree = sample();
+    tree.blocks.nested.text = "```js\nconst alpha = 12;\nreturn alpha;\n```";
+    const { page, errors } = await open(tree);
+    const code = row(page, "nested").locator("pre code");
+    await code.locator(".hljs-keyword").first().waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const point = (id: string, selector: string, end: boolean) =>
+      row(page, id)
+        .locator(selector)
+        .evaluate((el, atEnd) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const rects = [...range.getClientRects()];
+          const r = atEnd ? rects.at(-1)! : rects[0];
+          return {
+            x: atEnd ? r.right - 1 : r.left + 1,
+            y: r.top + r.height / 2,
+          };
+        }, end);
+    const top = await point("second", ".text p", false);
+    const bottom = await point("nested", "pre code", true);
+    const selected = () =>
+      page.evaluate(() => getSelection()?.toString().trim());
+    for (const [from, to] of [
+      [bottom, top],
+      [top, bottom],
+    ] as const) {
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(from.x + (to.x - from.x) * 0.55, from.y, {
+        steps: 6,
+      });
+      assert.ok(await selected());
+      assert.equal(await page.locator(".pick").count(), 0);
+      await page.mouse.move(to.x, to.y, { steps: 12 });
+      await page.mouse.up();
+      const ask = page.locator('[data-action="ask-quote"]');
+      await ask.waitFor();
+      const expected = "Second paragraph\n\nconst alpha = 12;\nreturn alpha;";
+      assert.equal(await selected(), expected);
+      if (from === bottom) {
+        await page.keyboard.press("e");
+        assert.equal(await selected(), expected);
+        assert.equal(await page.getByLabel("Edit block").count(), 0);
+        await page.keyboard.press("Escape");
+        await ask.waitFor({ state: "hidden" });
+        assert.equal(await selected(), "");
+      } else {
+        await ask.click();
+        const quote = page.locator(".composer .quote");
+        await quote.waitFor();
+        assert.equal(await quote.textContent(), expected);
+      }
+    }
+    await page.keyboard.press("Escape");
+    await page.locator(".composer").waitFor({ state: "hidden" });
+    await page.mouse.move(bottom.x, bottom.y);
+    await page.mouse.down();
+    await page.mouse.move(top.x, top.y, { steps: 10 });
+    await page.mouse.up();
+    await page.locator(".pick .ask-options").click();
+    const menu = page.locator(".pick .ask-menu");
+    await menu.waitFor();
+    assert.match(await menu.innerText(), /Make a playground/);
+    assert.doesNotMatch(await menu.innerText(), /Rewrite|Summarize/);
+    assert.deepEqual(errors, []);
+  },
   async "focused buttons and links keep Enter, Space and Tab"() {
     const { page, tree } = await open(sample());
     await row(page, "second").click();
