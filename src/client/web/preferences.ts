@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 
 import { defaults, Preferences } from "../../domain/preferences.ts";
-import { layoutAtom, storageFullAtom } from "../state/atoms.ts";
+import { layoutAtom } from "../state/atoms.ts";
 import type { Store } from "../state/store.ts";
 import {
   paletteAtom,
@@ -36,15 +36,14 @@ export function bindPreferences({ registry }: Store) {
       root.style.setProperty("--reading-width", p.width + "px");
       root.style.setProperty("--reading-size", p.size + "px");
       root.dataset.wrap = String(p.wrap);
+      // A failed write costs only the preference, so it raises no data warning.
       Effect.runSync(
-        Effect.try(() => {
-          const value = JSON.stringify(p);
-          if (localStorage.getItem(key) !== value)
-            localStorage.setItem(key, value);
-        }).pipe(
-          Effect.catch(() =>
-            Effect.sync(() => registry.set(storageFullAtom, true))
-          )
+        Effect.ignore(
+          Effect.try(() => {
+            const value = JSON.stringify(p);
+            if (localStorage.getItem(key) !== value)
+              localStorage.setItem(key, value);
+          })
         )
       );
     },

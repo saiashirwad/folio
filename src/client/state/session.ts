@@ -4,17 +4,12 @@ import {
   restorePresentation,
   repairTables,
 } from "../../domain/initial.ts";
+import type { Navigation } from "../../domain/preferences.ts";
 import type { Tree } from "../../domain/tree.ts";
 
 export type Provider = RequestData["provider"];
-// What survives a reload. Storage adapters persist exactly this.
-export type Session = {
-  tree: Tree;
-  focus: string;
-  active: string;
-  provider: Provider;
-  models: Record<Provider, string>;
-};
+// What survives a reload. A server-backed tab persists only the navigation.
+export type Session = { tree: Tree } & Navigation;
 // Raw stored JSON per storage version, newest first. v1 is only read, never rewritten.
 export type Stored = {
   v3: string | null;

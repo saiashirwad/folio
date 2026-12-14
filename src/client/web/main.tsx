@@ -4,15 +4,20 @@ import { createRoot } from "react-dom/client";
 
 import type { Tree } from "../../domain/tree.ts";
 import { StoreContext, useAtomValue } from "../react.ts";
-import { sessionAtom, storageFullAtom, treeAtom } from "../state/atoms.ts";
-import { restoreSession, settle } from "../state/session.ts";
+import {
+  navigationAtom,
+  sessionAtom,
+  storageFullAtom,
+  treeAtom,
+} from "../state/atoms.ts";
+import { settle } from "../state/session.ts";
 import { createStore } from "../state/store.ts";
 import { bindKeys } from "./keys.ts";
 import Outline from "./Outline.tsx";
 import { browserPorts } from "./ports.ts";
 import { bindPreferences } from "./preferences.ts";
 import { bindRouter } from "./router.ts";
-import { readStored, saveSession } from "./storage.ts";
+import { readStored, saveNavigation, saveSession } from "./storage.ts";
 import { connectWorkspace } from "./sync.ts";
 
 import "./style.css";
@@ -25,12 +30,8 @@ if (Exit.isFailure(saved)) {
     "Couldn’t open your saved folio. Check browser storage access and reload.";
   throw Error("Storage unavailable");
 }
-const local = restoreSession(saved.value);
-const connection = await connectWorkspace(
-  project,
-  local.tree,
-  Boolean(saved.value.v1 || saved.value.v2 || saved.value.v3)
-);
+const { session: local, damaged } = saved.value;
+const connection = await connectWorkspace(project, saved.value);
 if (connection) mount(connection);
 
 function mount(
@@ -57,15 +58,23 @@ function mount(
 
   bindPreferences(store);
   bindRouter(store);
-  registry.subscribe(
-    sessionAtom,
-    (session) => {
-      Effect.runCallback(saveSession(project, session), {
-        onExit: (exit) => registry.set(storageFullAtom, Exit.isFailure(exit)),
-      });
-    },
-    { immediate: true }
-  );
+  if (sync.managed)
+    registry.subscribe(
+      navigationAtom,
+      (navigation) =>
+        Effect.runSync(Effect.ignore(saveNavigation(project, navigation))),
+      { immediate: true }
+    );
+  else if (!damaged)
+    registry.subscribe(
+      sessionAtom,
+      (session) => {
+        Effect.runCallback(saveSession(project, session), {
+          onExit: (exit) => registry.set(storageFullAtom, Exit.isFailure(exit)),
+        });
+      },
+      { immediate: true }
+    );
   registry.subscribe(treeAtom, (tree) => sync.save(tree));
   sync.listen((tree: Tree) => actions.replaceTree(tree));
   bindKeys(store);

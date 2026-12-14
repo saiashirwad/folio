@@ -1,5 +1,6 @@
 import { Atom } from "effect/reactivity";
 
+import type { Navigation } from "../../domain/preferences.ts";
 import { formatPrompt, rewritePrompt } from "../../domain/prompt.ts";
 import { playgroundLinks, type Tree } from "../../domain/tree.ts";
 import type { Playground, Rewrite } from "../../domain/workspace.ts";
@@ -35,12 +36,15 @@ export const storageFullAtom = state(false);
 
 export const modelAtom = Atom.make((get) => get(modelsAtom)[get(providerAtom)]);
 
-export const sessionAtom = Atom.make((get): Session => ({
-  tree: get(treeAtom),
+export const navigationAtom = Atom.make((get): Navigation => ({
   focus: get(focusAtom),
   active: get(activeAtom),
   provider: get(providerAtom),
   models: get(modelsAtom),
+}));
+export const sessionAtom = Atom.make((get): Session => ({
+  tree: get(treeAtom),
+  ...get(navigationAtom),
 }));
 
 // Only computed while the preview is open.

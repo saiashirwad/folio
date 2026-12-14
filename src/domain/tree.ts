@@ -76,6 +76,38 @@ export function visible(
   visit(focus);
   return list;
 }
+// The shared tree plus the sessions only this device has. Returns `shared`
+// itself when there are none.
+export function adopt(shared: Tree, local: Tree): Tree {
+  const merged: Tree = {
+    roots: [...shared.roots],
+    blocks: { ...shared.blocks },
+  };
+  const added: string[] = [];
+  for (const root of local.roots) {
+    const ids = visible(local, root, true);
+    if (ids.some((id) => Object.hasOwn(shared.blocks, id))) continue;
+    merged.roots.push(root);
+    for (const id of ids) {
+      const b = { ...local.blocks[id] };
+      if (b.state === "running") {
+        delete b.runId;
+        b.state = "error";
+        b.error =
+          "Interrupted before migration. Check any worktree before retrying.";
+      }
+      merged.blocks[id] = b;
+      added.push(id);
+    }
+  }
+  if (!added.length) return shared;
+  for (const id of added) {
+    const b = merged.blocks[id];
+    if (b.sources)
+      b.sources = b.sources.filter((k) => Object.hasOwn(merged.blocks, k));
+  }
+  return merged;
+}
 export function move(tree: Tree, focus: string, id: string, dir: Direction) {
   if (id === focus) return;
   const parent = parents(tree),
