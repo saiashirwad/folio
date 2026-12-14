@@ -30,6 +30,25 @@ export function parents(tree: Tree) {
     for (const id of b.children) map.set(id, b.id);
   return map;
 }
+// Every block hangs exactly once below a root, and every reference resolves.
+export function intact(tree: Tree) {
+  const pending = [...tree.roots],
+    seen = new Set<string>();
+  while (pending.length) {
+    const id = pending.pop()!;
+    const b = tree.blocks[id];
+    if (
+      seen.has(id) ||
+      !Object.hasOwn(tree.blocks, id) ||
+      b.id !== id ||
+      b.sources?.some((s) => !Object.hasOwn(tree.blocks, s))
+    )
+      return false;
+    seen.add(id);
+    for (const child of b.children) pending.push(child);
+  }
+  return seen.size === Object.keys(tree.blocks).length;
+}
 export function path(tree: Tree, id: string) {
   const parent = parents(tree),
     ids = [id];

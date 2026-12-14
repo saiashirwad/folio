@@ -27,14 +27,22 @@ export function fencedCode(info: string, source: string) {
 }
 
 // The opening prompt stays intact for follow-ups, search and retries.
-export function finishAnswer(tree: Tree, id: string, answer: string) {
+export function finishAnswer(
+  tree: Tree,
+  id: string,
+  answer: string,
+  runId: string
+) {
   const block = tree.blocks[id];
+  const stale = block.staleRun === runId;
+  delete block.staleRun;
   const edit = block.rewrite;
   if (edit) {
     const { source, start, end, passage, mode } = edit;
     const replacement = answer.trim();
     if (
       !replacement ||
+      stale ||
       source !== block.text ||
       start < 0 ||
       end <= start ||
@@ -42,7 +50,7 @@ export function finishAnswer(tree: Tree, id: string, answer: string) {
     ) {
       block.state = "error";
       block.error = replacement
-        ? "Block changed. Dismiss and select again."
+        ? (stale ? "Branch" : "Block") + " changed. Dismiss and select again."
         : "Empty replacement.";
       return;
     }

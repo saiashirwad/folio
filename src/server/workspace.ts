@@ -6,11 +6,17 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Result, Schema } from "effect";
 
-import { Change, applyChange, Conflict } from "../domain/changes.ts";
+import {
+  Change,
+  applyChange,
+  Conflict,
+  dropStaleSummaries,
+  equal,
+} from "../domain/changes.ts";
 import { resolveModel, Start, type Answer } from "../domain/contract.ts";
 import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
-import { runSettings, type Tree } from "../domain/tree.ts";
+import { intact, runSettings, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 export class InvalidTree extends Error {}
 export class InvalidStoredWorkspace extends Error {
@@ -21,23 +27,7 @@ export class InvalidStoredWorkspace extends Error {
 // Reject broken references, duplicate parents and cycles before replacing the saved tree.
 function validate(value: unknown): { tree: Tree; revision: number } {
   const { tree, revision } = Schema.decodeUnknownSync(Workspace.save)(value);
-  const pending = [...tree.roots],
-    seen = new Set<string>();
-  while (pending.length) {
-    const id = pending.pop()!;
-    const b = tree.blocks[id];
-    if (
-      seen.has(id) ||
-      !Object.hasOwn(tree.blocks, id) ||
-      b.id !== id ||
-      b.sources?.some((s) => !Object.hasOwn(tree.blocks, s))
-    )
-      throw new InvalidTree("Invalid tree");
-    seen.add(id);
-    for (const child of b.children) pending.push(child);
-  }
-  if (seen.size !== Object.keys(tree.blocks).length)
-    throw new InvalidTree("Detached blocks");
+  if (!intact(tree)) throw new InvalidTree("Invalid tree");
   return { revision, tree };
 }
 export function workspace(
@@ -56,11 +46,30 @@ export function workspace(
     CREATE TABLE IF NOT EXISTS changes(id TEXT PRIMARY KEY, revision INTEGER NOT NULL);
     CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, block TEXT NOT NULL, request TEXT, owner INTEGER, status TEXT NOT NULL);
   `);
-  function transaction<A>(fn: () => A) {
+  let cache: { tree: Tree | null; revision: number } = {
+    tree: null,
+    revision: 0,
+  };
+  // The read cache takes a write only once SQLite has committed it.
+  function transaction<A>(
+    fn: (write: (tree: Tree, version: number) => number) => A
+  ) {
+    let written: typeof cache | undefined;
+    function write(tree: Tree, version: number) {
+      // Validate exactly what is stored, which is what a fresh read would decode.
+      const json = JSON.stringify(tree);
+      written = validate({ revision: version, tree: JSON.parse(json) });
+      db.prepare("INSERT OR REPLACE INTO workspace VALUES(1,?,?)").run(
+        version,
+        json
+      );
+      return version;
+    }
     db.exec("BEGIN IMMEDIATE");
     try {
-      const result = fn();
+      const result = fn(write);
       db.exec("COMMIT");
+      cache = written ?? cache;
       return result;
     } catch (e) {
       db.exec("ROLLBACK");
@@ -69,10 +78,6 @@ export function workspace(
   }
   const revision = () =>
     Number(db.prepare("SELECT revision FROM workspace").get()?.revision ?? 0);
-  let cache: { tree: Tree | null; revision: number } = {
-    tree: null,
-    revision: 0,
-  };
   function read() {
     if (cache.revision !== revision()) {
       const row = db.prepare("SELECT revision, tree FROM workspace").get()!;
@@ -87,16 +92,9 @@ export function workspace(
     }
     return cache;
   }
-  function write(tree: Tree, version: number) {
-    db.prepare("INSERT OR REPLACE INTO workspace VALUES(1,?,?)").run(
-      version,
-      JSON.stringify(tree)
-    );
-    return version;
-  }
   function save(value: unknown) {
     const input = validate(value);
-    return transaction(() => {
+    return transaction((write) => {
       if (revision() !== input.revision) return false;
       if (
         db
@@ -121,7 +119,7 @@ export function workspace(
   }
   function apply(value: unknown) {
     const change = Schema.decodeUnknownSync(Change)(value);
-    return transaction(() => {
+    return transaction((write) => {
       const prior = db
         .prepare("SELECT revision FROM changes WHERE id=?")
         .get(change.id);
@@ -129,16 +127,12 @@ export function workspace(
       const state = read();
       if (!state.tree) throw new Conflict();
       const tree = applyChange(state.tree, change);
-      validate({ revision: state.revision, tree });
       for (const [, b] of change.blocks) {
         if (!b) continue;
         const old = state.tree.blocks[b.id],
           next = tree.blocks[b.id];
         if (old?.runId && old.runId !== next.runId) throw new Conflict();
-        if (
-          old?.runId &&
-          JSON.stringify(next.rewrite) !== JSON.stringify(old.rewrite)
-        )
+        if (old?.runId && !equal(next.rewrite, old.rewrite))
           throw new Conflict();
         if (!next.runId || next.runId === old?.runId) continue;
         const settings = runSettings(next);
@@ -174,7 +168,7 @@ export function workspace(
     });
   }
   function finish(id: string, result: Answer | { error: string }) {
-    transaction(() => {
+    transaction((write) => {
       const job = db
         .prepare("SELECT block FROM jobs WHERE id=? AND status='running'")
         .get(id);
@@ -193,7 +187,8 @@ export function workspace(
           delete b.state;
           delete b.error;
           if (!b.rewrite) b.worktree = result.worktree;
-          finishAnswer(tree, b.id, result.text);
+          finishAnswer(tree, b.id, result.text, id);
+          dropStaleSummaries(state.tree!, tree);
         }
         write(tree, state.revision + 1);
       }
