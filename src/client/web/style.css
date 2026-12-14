@@ -499,8 +499,8 @@ main {
 }
 .kids.top {
   padding-left: 0;
-  --paper: color-mix(in oklab, var(--accent) 3%, var(--bg));
-  --next-paper: color-mix(in oklab, var(--accent) 8%, var(--bg));
+  --paper: var(--bg);
+  --next-paper: color-mix(in oklab, var(--accent) 2%, var(--bg));
 }
 /* Only a new exchange switches paper. Headings and lists stay on the same sheet. */
 .kids.top,
