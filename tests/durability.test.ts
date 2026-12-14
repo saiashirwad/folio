@@ -110,3 +110,40 @@ test("legacy JSON imports once and conflicting edits cannot silently overwrite t
   assert.equal(reopened.read().tree!.blocks.r.text, "From desktop");
   reopened.close();
 });
+
+test("a rewrite cannot overwrite newer text or inherit write access", (t) => {
+  const { tree, dir } = setup(t);
+  const db = workspace("rewrite", dir);
+  t.after(() => db.close());
+  const b = insert(tree, "answer", "A repeated repeated word", "r", "a");
+  b.settings = { provider: "codex", model: "", write: true };
+  insert(tree, "note", "unrelated child", "a");
+  db.save({ tree, revision: 0 });
+  const running = structuredClone(tree);
+  const edit = running.blocks.a;
+  edit.rewrite = {
+    mode: "rewrite",
+    source: b.text,
+    start: 11,
+    end: 19,
+    passage: true,
+    instruction: "Shorten",
+    provider: "go",
+    model: "",
+  };
+  edit.state = "running";
+  edit.runId = crypto.randomUUID();
+  db.apply(diff(tree, running));
+  const [request] = db.claim();
+  assert.equal(request.write, false);
+  assert.equal(request.provider, "go");
+  assert.doesNotMatch(request.prompt, /unrelated child/);
+  const newer = structuredClone(running);
+  newer.blocks.a.text = "My newer text";
+  db.apply(diff(running, newer));
+  db.finish(edit.runId, { text: "replacement" });
+  const saved = db.read().tree!.blocks.a;
+  assert.equal(saved.text, "My newer text");
+  assert.equal(saved.state, "error");
+  assert.match(saved.error!, /Block changed/);
+});

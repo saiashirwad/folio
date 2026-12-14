@@ -238,7 +238,7 @@ export default function Outline() {
                   >
                     Ask
                   </button>
-                  {v.editing !== focus && <AskOptions id={focus} />}
+                  {v.editing !== focus && <AskOptions block={f} />}
                   <button
                     aria-label="Add block"
                     title="Add block"
@@ -248,7 +248,19 @@ export default function Outline() {
                   </button>
                 </div>
               </header>
-              <Kids id={focus} v={v} composing={asking} top />
+              {f.summary && f.collapsed && !asking ? (
+                <div className="branch-summary">
+                  <Prose id={focus} text={f.summary} />
+                  <button
+                    className="word"
+                    onClick={() => actions.toggle(focus)}
+                  >
+                    Show full branch
+                  </button>
+                </div>
+              ) : (
+                <Kids id={focus} v={v} composing={asking} top />
+              )}
               <button className="more" onClick={() => actions.add(focus, true)}>
                 <Plus />
                 {f.children.length ? "New block" : "Empty. Add the first block"}
@@ -301,7 +313,20 @@ export default function Outline() {
             <ArrowUp />
             Ask
           </button>
-          <AskOptions id={pick.id} quote={pick.quote} />
+          {blocks[pick.id] && (
+            <AskOptions
+              block={blocks[pick.id]}
+              quote={pick.quote}
+              offset={
+                blocks[pick.id].text.slice(
+                  pick.offset,
+                  (pick.offset ?? 0) + pick.quote.length
+                ) === pick.quote
+                  ? pick.offset
+                  : undefined
+              }
+            />
+          )}
           <button
             data-action="outline-quote"
             onClick={() => {

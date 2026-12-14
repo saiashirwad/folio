@@ -4,6 +4,11 @@ export type Block = Mutable<typeof BlockSchema.Type>;
 export type Tree = Omit<typeof TreeSchema.Type, "blocks"> & {
   blocks: Record<string, Block>;
 };
+export function runSettings(b: Block) {
+  return b.rewrite
+    ? { provider: b.rewrite.provider, model: b.rewrite.model, write: false }
+    : b.settings;
+}
 export type Direction = "up" | "down" | "in" | "out";
 // A submitted question's answer blocks are its children. state, settings, worktree live on question / root.
 export function insert(
@@ -42,7 +47,7 @@ export function visible(
     list.push(id);
     const b = tree.blocks[id];
     if (single && id !== focus && b.kind === "question") return;
-    if (includeFolded || !b.collapsed || id === focus)
+    if (includeFolded || !b.collapsed || (id === focus && !b.summary))
       b.children.forEach(visit);
   }
   visit(focus);

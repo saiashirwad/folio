@@ -9,12 +9,13 @@ import {
   insert,
   move,
   parents,
+  runSettings,
   path,
   visible,
   type Direction,
   type Tree,
 } from "../../domain/tree.ts";
-import type { Playground } from "../../domain/workspace.ts";
+import type { Playground, Rewrite } from "../../domain/workspace.ts";
 import {
   layoutAtom,
   type Layout,
@@ -61,6 +62,13 @@ export type Actions = {
   move(id: string, dir: Direction): void;
   remove(id: string): void;
   ask(id: string, quote?: string, playground?: Playground): void;
+  rewrite(
+    id: string,
+    mode: Rewrite["mode"],
+    quote?: string,
+    offset?: number
+  ): void;
+  restore(id: string): void;
   omitSnapshot(): void;
   explore(id: string, activity: Activity, quote?: string): void;
   submit(activity?: Activity): void;
@@ -143,12 +151,12 @@ export function createStore(
             const cause = Cause.squash(exit.cause);
             q.state = "error";
             q.error = cause instanceof Error ? cause.message : String(cause);
-            if (q.settings?.write && q.error === "Stopped.")
+            if (!q.rewrite && q.settings?.write && q.error === "Stopped.")
               q.error += " Check ~/.folio/worktrees for partial edits.";
             return;
           }
           q.state = undefined;
-          q.worktree = exit.value.worktree;
+          if (!q.rewrite) q.worktree = exit.value.worktree;
           finishAnswer(t, id, exit.value.text);
         });
       },
@@ -157,7 +165,7 @@ export function createStore(
   function launch(id: string) {
     const q = tree().blocks[id];
     if (!q || q.state === "running") return;
-    const settings = q.settings || {
+    const settings = runSettings(q) || {
       provider: registry.get(providerAtom),
       model: registry.get(modelAtom),
       write: false,
@@ -169,8 +177,7 @@ export function createStore(
         state: "running",
         runId,
         error: undefined,
-        settings,
-        collapsed: false,
+        ...(q.rewrite ? {} : { settings, collapsed: false }),
       })
     );
     observe(id, runId, { ...settings, prompt });
@@ -229,7 +236,7 @@ export function createStore(
       }));
     },
     toggle(id) {
-      if (id === focus()) return;
+      if (id === focus() && !tree().blocks[id]?.summary) return;
       if (path(tree(), registry.get(activeAtom)).includes(id)) activate(id);
       change((t) => {
         t.blocks[id].collapsed = !t.blocks[id].collapsed;
@@ -254,6 +261,8 @@ export function createStore(
             if (text.trim()) b.title = text.trim().replace(/\s+/g, " ");
             return;
           }
+          delete b.previous;
+          delete b.summary;
           const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
           if (heading) {
             b.heading = heading[1].length;
@@ -317,6 +326,70 @@ export function createStore(
       );
       activate(p);
       registry.set(editingAtom, null);
+    },
+    restore(id) {
+      const b = tree().blocks[id];
+      if (!b || b.state === "running") return;
+      change((t) => {
+        const current = t.blocks[id];
+        if (current.rewrite) {
+          delete current.rewrite;
+          delete current.error;
+          delete current.state;
+        } else if (current.summary) {
+          delete current.summary;
+          current.collapsed = false;
+        } else if (current.previous) {
+          current.text = current.previous.text;
+          current.heading = current.previous.heading;
+          delete current.previous;
+        }
+      });
+    },
+    rewrite(id, mode, quote, offset) {
+      const b = tree().blocks[id];
+      if (!b?.text || b.state) return;
+      const start = quote ? (offset ?? b.text.indexOf(quote)) : 0;
+      const end = start + (quote ?? b.text).length;
+      if (
+        quote &&
+        (start < 0 ||
+          b.text.slice(start, end) !== quote ||
+          (offset === undefined && b.text.lastIndexOf(quote) !== start))
+      ) {
+        ports.alert(
+          "Select a continuous stretch of plain text or rewrite the whole block."
+        );
+        return;
+      }
+      if (
+        registry.get(draftAtom).trim() &&
+        !ports.confirm("Discard your draft and edit this block?")
+      )
+        return;
+      Atom.batch(() => {
+        cancel();
+        activate(id);
+        registry.set(composerAtom, {
+          mode: "ask",
+          target: id,
+          quote,
+          rewrite: {
+            mode,
+            start,
+            end,
+            source: b.text,
+            passage: !!quote,
+            instruction: "",
+            provider: registry.get(providerAtom),
+            model: registry.get(modelAtom),
+          },
+        });
+        if (mode === "summarize") {
+          actions.setDraft("Summarize");
+          actions.submit();
+        }
+      });
     },
     omitSnapshot() {
       registry.update(composerAtom, (c) =>
@@ -385,6 +458,26 @@ export function createStore(
           model: registry.get(modelAtom).trim(),
           write: registry.get(writeAtom),
         };
+        if (composer.rewrite) {
+          const id = composer.target;
+          const b = tree().blocks[id];
+          if (!b || b.state || b.text !== composer.rewrite.source) {
+            ports.alert("The block changed or is busy. Select it again.");
+            return;
+          }
+          const rewrite = {
+            ...composer.rewrite,
+            instruction: draft,
+            provider: settings.provider,
+            model: settings.model,
+          };
+          change((t) => {
+            t.blocks[id].rewrite = rewrite;
+          });
+          cancel();
+          launch(id);
+          return;
+        }
         const parent = composer.mode === "ask" ? composer.target : undefined;
         const k = crypto.randomUUID();
         change((t) => {

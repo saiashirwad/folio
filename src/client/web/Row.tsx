@@ -28,6 +28,8 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
   const link =
     v.layout === "Focus" &&
     b.kind === "question" &&
+    !b.summary &&
+    !b.rewrite &&
     !composing &&
     v.editing !== id;
   const open = (!b.collapsed || composing) && !link;
@@ -36,6 +38,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
   const canHide =
     b.kind === "question" &&
     open &&
+    !b.summary &&
     !b.state &&
     !b.worktree &&
     !composing &&
@@ -137,7 +140,11 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
             </button>
           )}
           {b.quote && <blockquote className="quote">{b.quote}</blockquote>}
-          {link ? (
+          {b.summary && !open && v.editing !== id ? (
+            <div className="branch-summary">
+              <Prose id={id} text={b.summary} />
+            </div>
+          ) : link ? (
             <button className="enter-branch" onClick={() => actions.zoom(id)}>
               {b.text}
               <ChevronRight />
@@ -176,7 +183,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
           >
             Ask
           </button>
-          {v.editing !== id && <AskOptions id={id} />}
+          {v.editing !== id && <AskOptions block={b} />}
           {b.kind === "answer" && !isPlayground(b) && (
             <button
               title="Edit (E)"

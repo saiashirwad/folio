@@ -10,7 +10,7 @@ import { Change, applyChange, Conflict } from "../domain/changes.ts";
 import { Start, type Answer } from "../domain/contract.ts";
 import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
-import type { Tree } from "../domain/tree.ts";
+import { runSettings, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 // Reject broken references, duplicate parents and cycles before replacing the saved tree.
 function validate(value: unknown): { tree: Tree; revision: number } {
@@ -125,15 +125,21 @@ export function workspace(
         const old = state.tree.blocks[b.id],
           next = tree.blocks[b.id];
         if (old?.runId && old.runId !== next.runId) throw new Conflict();
+        if (
+          old?.runId &&
+          JSON.stringify(next.rewrite) !== JSON.stringify(old.rewrite)
+        )
+          throw new Conflict();
         if (!next.runId || next.runId === old?.runId) continue;
+        const settings = runSettings(next);
         if (
           next.state !== "running" ||
-          !next.settings ||
-          !["root", "question"].includes(next.kind)
+          !settings ||
+          (!next.rewrite && !["root", "question"].includes(next.kind))
         )
           throw new Conflict();
         const input = Schema.decodeSync(Start)({
-          ...next.settings,
+          ...settings,
           runId: next.runId,
           prompt: promptFor(tree, b.id),
         });
@@ -173,12 +179,12 @@ export function workspace(
         if ("error" in result) {
           b.state = "error";
           b.error = result.error;
-          if (b.settings?.write)
+          if (!b.rewrite && b.settings?.write)
             b.error += " Check ~/.folio/worktrees for partial edits.";
         } else {
           delete b.state;
           delete b.error;
-          b.worktree = result.worktree;
+          if (!b.rewrite) b.worktree = result.worktree;
           finishAnswer(tree, b.id, result.text);
         }
         write(tree, state.revision + 1);

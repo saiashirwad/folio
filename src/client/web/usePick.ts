@@ -5,6 +5,7 @@ export function usePick() {
   const [pick, setPick] = useState<null | {
     id: string;
     quote: string;
+    offset?: number;
     x: number;
     y: number;
   }>(null);
@@ -20,7 +21,15 @@ export function usePick() {
       const quote = s.toString().trim();
       if (!a || a !== owner(s.focusNode) || !quote) return setPick(null);
       const r = s.getRangeAt(0).getBoundingClientRect();
+      const range = s.getRangeAt(0);
+      const before = range.cloneRange();
+      before.selectNodeContents(a.querySelector(".text")!);
+      before.setEnd(range.startContainer, range.startOffset);
+      const prefix = before.toString();
       setPick({
+        offset:
+          prefix.length +
+          (s.toString().length - s.toString().trimStart().length),
         id: (a.dataset.block || a.dataset.focus)!,
         quote,
         x: Math.min(Math.max(r.left + r.width / 2, 122), innerWidth - 122),

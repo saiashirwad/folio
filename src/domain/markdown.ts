@@ -25,6 +25,39 @@ export function fencedCode(info: string, source: string) {
 // The opening prompt stays intact for follow-ups, search and retries.
 export function finishAnswer(tree: Tree, id: string, answer: string) {
   const block = tree.blocks[id];
+  const edit = block.rewrite;
+  if (edit) {
+    const { source, start, end, passage, mode } = edit;
+    const replacement = answer.trim();
+    if (
+      !replacement ||
+      source !== block.text ||
+      start < 0 ||
+      end <= start ||
+      end > source.length
+    ) {
+      block.state = "error";
+      block.error = replacement
+        ? "Block changed. Dismiss and select again."
+        : "Empty replacement.";
+      return;
+    }
+    delete block.rewrite;
+    if (mode === "summarize" && !passage && block.children.length) {
+      block.summary = replacement;
+      block.collapsed = true;
+      return;
+    }
+    block.previous = { text: source, heading: block.heading };
+    block.text = source.slice(0, start) + replacement + source.slice(end);
+    if (
+      !passage &&
+      (mode === "summarize" || /^(?:```|~~~|#|\|)/.test(replacement))
+    )
+      delete block.heading;
+    delete block.summary;
+    return;
+  }
   if (block.kind === "root") {
     const title = /^Folio title:[ \t]*([^\r\n]{1,100})\r?\n+/i.exec(
       answer.trimStart()

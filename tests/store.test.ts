@@ -168,3 +168,19 @@ test("session titles stay separate from the prompt, including after rename", asy
   );
   assert.equal(registry.get(treeAtom).blocks[root.id].title, "Gradients");
 });
+
+test("rewrite is scoped to the selected occurrence and undo restores the whole block", async () => {
+  const { registry, actions } = setup(() => Effect.succeed({ text: "two" }));
+  actions.edit("a", "one one one");
+  actions.rewrite("a", "rewrite", "one");
+  assert.equal(registry.get(composerAtom), null);
+  actions.rewrite("a", "rewrite", "one", 4);
+  actions.setDraft("Use two");
+  actions.submit();
+  await new Promise((resolve) => {
+    setTimeout(resolve);
+  });
+  assert.equal(registry.get(treeAtom).blocks.a.text, "one two one");
+  actions.restore("a");
+  assert.equal(registry.get(treeAtom).blocks.a.text, "one one one");
+});

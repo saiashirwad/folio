@@ -1,13 +1,14 @@
 import { Atom } from "effect/reactivity";
 
-import { formatPrompt } from "../../domain/prompt.ts";
+import { formatPrompt, rewritePrompt } from "../../domain/prompt.ts";
 import { playgroundLinks, type Tree } from "../../domain/tree.ts";
-import type { Playground } from "../../domain/workspace.ts";
+import type { Playground, Rewrite } from "../../domain/workspace.ts";
 import { defaultModels, type Provider, type Session } from "./session.ts";
 
 export type Composer = {
   target: string;
   quote?: string;
+  rewrite?: Rewrite;
   playground?: Playground;
   mode: "ask" | "new" | "combine";
 };
@@ -45,6 +46,12 @@ export const sessionAtom = Atom.make((get): Session => ({
 // Only computed while the preview is open.
 export const promptPreviewAtom = Atom.make((get) => {
   const composer = get(composerAtom);
+  if (composer?.rewrite)
+    return rewritePrompt(get(treeAtom), composer.target, {
+      ...composer.rewrite,
+      provider: get(providerAtom),
+      instruction: get(draftAtom).trim(),
+    });
   return formatPrompt(
     get(treeAtom),
     get(draftAtom).trim(),

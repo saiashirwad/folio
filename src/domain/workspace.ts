@@ -11,9 +11,25 @@ export const Playground = Schema.Struct({
 });
 export type Playground = typeof Playground.Type;
 
+export const Rewrite = Schema.Struct({
+  mode: Schema.Literals(["rewrite", "summarize"]),
+  source: Schema.String,
+  instruction: Schema.String,
+  start: Schema.Int,
+  end: Schema.Int,
+  passage: Schema.Boolean,
+  provider: Ask.input.fields.provider,
+  model: Schema.String,
+});
+export type Rewrite = typeof Rewrite.Type;
 export const BlockSchema = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
+  rewrite: Schema.optional(Rewrite),
+  previous: Schema.optional(
+    Schema.Struct({ text: Schema.String, heading: Schema.optional(Schema.Int) })
+  ),
+  summary: Schema.optional(Schema.String),
   title: Schema.optional(Schema.String),
   kind: Schema.Literals(["root", "note", "question", "answer"]),
   children: Schema.mutable(Schema.Array(Schema.String)),

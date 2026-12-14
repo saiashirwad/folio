@@ -25,8 +25,43 @@ export const activities = {
   },
 } satisfies Record<Activity, { title: string; instruction: string }>;
 
+export function rewritePrompt(
+  tree: Tree,
+  id: string,
+  edit: NonNullable<Block["rewrite"]>
+) {
+  const summary = edit.mode === "summarize";
+  const target = edit.passage
+    ? "selected passage only"
+    : summary
+      ? "block and its descendants"
+      : "block only";
+  const request = [
+    "Edit the " +
+      target +
+      " in place. Return only the replacement Markdown. No preamble, explanations of edits, or surrounding quotes.",
+    summary
+      ? "Write a short self-contained summary in one to three sentences. Preserve the crucial insight and any unresolved decision."
+      : edit.passage
+        ? "Match the surrounding syntax. Do not repeat the rest of the block."
+        : "Keep the original format unless asked to change it. For a diagram or playground return just the complete mermaid or html-live fence. Preserve behavior unrelated to the request.",
+    edit.instruction,
+  ].join("\n");
+  return formatPrompt(
+    tree,
+    request,
+    edit.passage ? edit.source.slice(edit.start, edit.end) : undefined,
+    [id],
+    undefined,
+    { provider: edit.provider, write: false },
+    undefined,
+    false,
+    !summary || edit.passage
+  );
+}
 export function promptFor(tree: Tree, id: string) {
   const q = tree.blocks[id];
+  if (q.rewrite) return rewritePrompt(tree, id, q.rewrite);
   const parent = parents(tree).get(id);
   return formatPrompt(
     tree,
@@ -47,7 +82,8 @@ export function formatPrompt(
   exclude?: string,
   settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">,
   playground?: Block["playground"],
-  nameSession = false
+  nameSession = false,
+  blockOnly = false
 ) {
   const format = (b: Block) => ({
     text: b.text,
@@ -70,7 +106,7 @@ export function formatPrompt(
       .slice(0, -1)
       .filter((i) => !playground || !isPlayground(tree.blocks[i]))
       .map((i) => format(tree.blocks[i])),
-    branch: playground ? format(tree.blocks[k]) : branch(k),
+    branch: playground || blockOnly ? format(tree.blocks[k]) : branch(k),
   }));
   const activity =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;

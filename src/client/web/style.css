@@ -1645,3 +1645,18 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.branch-summary {
+  font-size: var(--reading-size, 16px);
+  line-height: 1.55;
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.branch-summary p {
+  margin: 0;
+}
+.page > .branch-summary {
+  padding-left: var(--rail);
+}
+.branch-summary .word {
+  margin-top: 6px;
+}

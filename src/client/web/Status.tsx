@@ -8,14 +8,36 @@ import { line } from "./helpers.ts";
 // Run state, settings and worktree live on the question (or a root made from a prompt).
 export function Status({ b, v }: { b: Block; v: ViewProps }) {
   const s = b.settings;
-  if (!b.state && !b.worktree && !s && !b.sources?.length) return null;
+  if (
+    !b.previous &&
+    !b.summary &&
+    !b.state &&
+    !b.worktree &&
+    !s &&
+    !b.sources?.length
+  )
+    return null;
   return (
     <div className="status">
       {b.state === "running" && (
         <span className="working">
           <i />
-          working
+          {b.rewrite?.mode === "summarize"
+            ? "summarizing"
+            : b.rewrite
+              ? "rewriting"
+              : "working"}
         </span>
+      )}
+      {!b.state && (b.previous || b.summary) && (
+        <button className="act" onClick={() => v.actions.restore(b.id)}>
+          {b.summary ? "Remove summary" : "Undo rewrite"}
+        </button>
+      )}
+      {b.state === "error" && b.rewrite && (
+        <button className="act" onClick={() => v.actions.restore(b.id)}>
+          Dismiss
+        </button>
       )}
       {b.playground && (
         <span>
@@ -58,10 +80,12 @@ export function Status({ b, v }: { b: Block; v: ViewProps }) {
       {b.state === "error" && (
         <>
           <span className="bad">{b.error || "Failed"}</span>
-          <button className="act" onClick={() => v.actions.retry(b.id)}>
-            <RotateCw />
-            Retry
-          </button>
+          {(!b.rewrite || b.rewrite.source === b.text) && (
+            <button className="act" onClick={() => v.actions.retry(b.id)}>
+              <RotateCw />
+              Retry
+            </button>
+          )}
         </>
       )}
     </div>

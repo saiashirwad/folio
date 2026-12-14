@@ -20,15 +20,19 @@ export function Composer({ v }: { v: ViewProps }) {
   const ref = useGrow(draft);
   useEffect(() => ref.current?.focus(), [c.mode, c.target, ref]);
   const revise = c.playground?.mode === "revise";
-  const label = c.playground
-    ? revise
-      ? "Revise playground"
-      : "Ask about this state"
-    : c.mode === "ask"
-      ? "Ask about this branch"
-      : c.mode === "new"
-        ? "New topic"
-        : `Combine ${v.selected.length} blocks`;
+  const label = c.rewrite
+    ? c.quote
+      ? "Rewrite selection"
+      : "Rewrite block"
+    : c.playground
+      ? revise
+        ? "Revise playground"
+        : "Ask about this state"
+      : c.mode === "ask"
+        ? "Ask about this branch"
+        : c.mode === "new"
+          ? "New topic"
+          : `Combine ${v.selected.length} blocks`;
   return (
     <form
       className={"composer " + c.mode}
@@ -47,7 +51,7 @@ export function Composer({ v }: { v: ViewProps }) {
         <i />
       </span>
       <div className="body">
-        {(c.mode !== "ask" || c.playground) && (
+        {(c.mode !== "ask" || c.playground || c.rewrite) && (
           <div className="label">{label}</div>
         )}
         {c.playground &&
@@ -87,15 +91,17 @@ export function Composer({ v }: { v: ViewProps }) {
           value={draft}
           aria-label={label}
           placeholder={
-            revise
-              ? "What should change in the new version?"
-              : c.playground
-                ? "What would you like to understand?"
-                : c.mode === "ask"
-                  ? "Ask a follow-up about this branch…"
-                  : c.mode === "new"
-                    ? "What do you want to explore?"
-                    : "What should the agent make of these?"
+            c.rewrite
+              ? "What should change?"
+              : revise
+                ? "What should change in the new version?"
+                : c.playground
+                  ? "What would you like to understand?"
+                  : c.mode === "ask"
+                    ? "Ask a follow-up about this branch…"
+                    : c.mode === "new"
+                      ? "What do you want to explore?"
+                      : "What should the agent make of these?"
           }
           onChange={(e) => actions.setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -129,22 +135,24 @@ export function Composer({ v }: { v: ViewProps }) {
             style={{ width: Math.max(7, model.length + 1) + "ch" }}
             onChange={(e) => actions.setModel(e.target.value)}
           />
-          <label
-            className="write"
-            title={
-              provider === "go"
-                ? "OpenCode Go is read-only"
-                : "Writes happen in an isolated worktree from HEAD"
-            }
-          >
-            <input
-              type="checkbox"
-              disabled={provider === "go"}
-              checked={write}
-              onChange={(e) => actions.setWrite(e.target.checked)}
-            />
-            {write ? "new worktree" : "read-only"}
-          </label>
+          {!c.rewrite && (
+            <label
+              className="write"
+              title={
+                provider === "go"
+                  ? "OpenCode Go is read-only"
+                  : "Writes happen in an isolated worktree from HEAD"
+              }
+            >
+              <input
+                type="checkbox"
+                disabled={provider === "go"}
+                checked={write}
+                onChange={(e) => actions.setWrite(e.target.checked)}
+              />
+              {write ? "new worktree" : "read-only"}
+            </label>
+          )}
           <span className="grow" />
           <button
             type="button"
@@ -160,13 +168,15 @@ export function Composer({ v }: { v: ViewProps }) {
             }
             className="send"
           >
-            {revise
-              ? "Revise"
-              : c.mode === "combine"
-                ? "Combine"
-                : c.mode === "new"
-                  ? "Create"
-                  : "Ask"}
+            {c.rewrite
+              ? "Rewrite"
+              : revise
+                ? "Revise"
+                : c.mode === "combine"
+                  ? "Combine"
+                  : c.mode === "new"
+                    ? "Create"
+                    : "Ask"}
             <kbd>↵</kbd>
           </button>
         </div>

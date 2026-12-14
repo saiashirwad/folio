@@ -1,6 +1,8 @@
 import {
   ChevronDown,
   Lightbulb,
+  PenLine,
+  AlignLeft,
   MessageCircleQuestion,
   SlidersHorizontal,
 } from "lucide-react";
@@ -8,6 +10,7 @@ import React, { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { activities } from "../../domain/prompt.ts";
+import type { Block } from "../../domain/tree.ts";
 import { useStore } from "../react.ts";
 
 const choices = [
@@ -16,7 +19,23 @@ const choices = [
   ["brainstorm", Lightbulb, "Consider a trade-off or assumption"],
 ] as const;
 
-export function AskOptions({ id, quote }: { id: string; quote?: string }) {
+export function AskOptions({
+  block,
+  quote,
+  offset,
+}: {
+  block: Block;
+  quote?: string;
+  offset?: number;
+}) {
+  const { id } = block;
+  const editable = block.kind === "answer" || block.kind === "note";
+  const branch = !quote && block.children.length > 0;
+  function edit(mode: "rewrite" | "summarize") {
+    menu.current?.hidePopover();
+    actions.rewrite(id, mode, quote, offset);
+    if (quote) getSelection()?.removeAllRanges();
+  }
   const [anchor, setAnchor] = useState<HTMLButtonElement | null>(null);
   const menu = useRef<HTMLDivElement>(null);
   const { actions } = useStore();
@@ -103,6 +122,40 @@ export function AskOptions({ id, quote }: { id: string; quote?: string }) {
                 </span>
               </button>
             ))}
+            {!block.state &&
+              block.text &&
+              !(block.summary && block.collapsed) && (
+                <>
+                  {editable && (
+                    <button onClick={() => edit("rewrite")}>
+                      <PenLine />
+                      <span>
+                        Rewrite…
+                        <small>
+                          {quote
+                            ? "Edit the selection in place"
+                            : "Describe how to change this block"}
+                        </small>
+                      </span>
+                    </button>
+                  )}
+                  {(editable || branch) && (
+                    <button onClick={() => edit("summarize")}>
+                      <AlignLeft />
+                      <span>
+                        Summarize
+                        <small>
+                          {branch
+                            ? "Condense this branch and fold its children"
+                            : quote
+                              ? "Shorten the selection"
+                              : "Shorten this block"}
+                        </small>
+                      </span>
+                    </button>
+                  )}
+                </>
+              )}
           </div>,
           document.body
         )}

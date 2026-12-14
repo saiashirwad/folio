@@ -29,6 +29,18 @@ try {
 prompt=$(cat)
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"Hidden progress"}}'
 case "$prompt" in
+  *"Edit the selected passage only"*)
+    echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"a clearer answer"}}'
+    exit 0 ;;
+  *"Edit the block and its descendants"*)
+    echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"A condensed branch."}}'
+    exit 0 ;;
+  *"Edit the block only"*)
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~mermaid\\nflowchart LR\\nA --> B\\n~~~"}}'
+    exit 0 ;;
+  *"NameThisSession"*)
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Folio title: The mechanics of attention\\n\\nAn explanation."}}'
+    exit 0 ;;
   *"Revise the selected playground"*)
     printf '%s' "$prompt" > revision
     printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"## Updated\\n\\n~~~html-live\\n<button>Changed</button>\\n~~~"}}'
@@ -300,6 +312,61 @@ echo '{"type":"turn.completed"}'
   await row.locator(".ask-options").tap();
   await phone.locator(".ask-menu").waitFor();
   await phone.close();
+  await fresh.setViewportSize({ width: 1200, height: 800 });
+  await fresh.reload();
+  const parent = fresh.locator('[data-block="' + source.id + '"]');
+  await parent.locator(".text p").evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 5);
+    range.setEnd(el.firstChild!, 21);
+    getSelection()!.removeAllRanges();
+    getSelection()!.addRange(range);
+  });
+  await fresh.locator(".pick .ask-options").click();
+  await fresh.getByRole("button", { name: /Rewrite…/ }).click();
+  await fresh.getByLabel("Rewrite selection").fill("Simplify");
+  await fresh.getByLabel("Rewrite selection").press("Enter");
+  await fresh.getByText("Only a clearer answer.", { exact: true }).waitFor();
+  await fresh.reload();
+  await fresh.getByRole("button", { name: "Undo rewrite" }).click();
+  await fresh
+    .getByText("Only the final answer.", { exact: true })
+    .first()
+    .waitFor();
+
+  await parent.hover();
+  await parent.locator(".ask-options").click();
+  await fresh.getByRole("button", { name: /Summarize/ }).click();
+  await parent.getByText("A condensed branch.").waitFor();
+  assert.equal(await fresh.locator("iframe").count(), 0);
+  await parent.getByRole("button", { name: "Unfold", exact: true }).click();
+  await original.getByRole("button", { name: "Try" }).waitFor();
+  await parent.getByRole("button", { name: "Remove summary" }).click();
+  await parent.hover();
+  await parent.locator(".ask-options").click();
+  await fresh.getByRole("button", { name: /Rewrite…/ }).click();
+  await fresh.getByLabel("Rewrite block").fill("Turn this into Mermaid");
+  await fresh.getByLabel("Rewrite block").press("Enter");
+  await parent.locator("img.mermaid").waitFor();
+  await parent.getByRole("button", { name: "Undo rewrite" }).click();
+  await fresh.locator(".bar .new").click();
+  await fresh
+    .locator(".composer textarea")
+    .fill("NameThisSession " + "long prompt ".repeat(200));
+  await fresh.locator(".composer textarea").press("Enter");
+  await fresh
+    .getByRole("heading", { name: "The mechanics of attention" })
+    .waitFor();
+  await fresh.reload();
+  assert.equal(await fresh.locator(".opening > div").isVisible(), false);
+  await fresh.locator(".opening summary").click();
+  assert.match(
+    await fresh.locator(".opening > div").innerText(),
+    /^NameThisSession/
+  );
+  console.log(
+    "Durable selection rewrite, undo, folded summaries, Mermaid and session naming passed"
+  );
   console.log(
     "Passage playground, SQLite reload, quiz reply and brainstorming passed"
   );
