@@ -8,12 +8,13 @@ export function cache<V>(limit: number, size: (value: V) => number) {
     if (value === undefined) return;
     entries.delete(key);
     used -= key.length + size(value);
-    return value;
   }
   function set(key: string, value: V) {
     remove(key);
+    const cost = key.length + size(value);
+    if (cost > limit) return value;
     entries.set(key, value);
-    used += key.length + size(value);
+    used += cost;
     for (const oldest of entries.keys()) {
       if (used <= limit) break;
       remove(oldest);
@@ -23,8 +24,12 @@ export function cache<V>(limit: number, size: (value: V) => number) {
   return {
     set,
     get(key: string) {
-      const value = remove(key);
-      return value === undefined ? undefined : set(key, value);
+      const value = entries.get(key);
+      if (value !== undefined) {
+        entries.delete(key);
+        entries.set(key, value);
+      }
+      return value;
     },
   };
 }

@@ -2,17 +2,11 @@
 // UI's test host. Element mounts and real DOM behavior are in chrome-smoke.ts.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { Component } from "@effect/ui";
-import { Html } from "@effect/ui/html";
-import {
-  HtmlLocator,
-  HtmlPlay,
-  TestMediaQueries,
-} from "@effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
-import { Effect, Layer, Queue, Schema, Stream, type Scope } from "effect";
+import { Effect, Layer, type Scope } from "effect";
 import { TestClock } from "effect/testing";
 
 import {
@@ -22,12 +16,7 @@ import {
 } from "../src/client/web/chrome/bar.ts";
 import { Breadcrumbs } from "../src/client/web/chrome/breadcrumbs.ts";
 import {
-  ApplyAppearance,
   backLevel,
-  ChromeEvents,
-  ChromeNoDeps,
-  ChromeProps,
-  dark,
   JumpToSection,
   projectBar,
   projectSidebar,
@@ -35,39 +24,10 @@ import {
   SettingsEvents,
   Sidebar,
   SidebarEvents,
-  StoredPreferences,
-  wide,
 } from "../src/client/web/chrome/index.ts";
 import { indexTree } from "../src/domain/indexed.ts";
 import { defaults, type Preferences } from "../src/domain/preferences.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
-
-// A slotted component cannot be a root. This stands in for the app.
-const Host = Html.component({
-  name: "Host",
-  props: ChromeProps,
-  model: Schema.Struct({}),
-  message: ChromeEvents,
-  events: ChromeEvents,
-}).make({
-  init: () => ({}),
-  update: ($, event) => $.emit(event),
-  view: (h) =>
-    ChromeNoDeps(h, {
-      props: h.props,
-      slots: { page: h.div.class("page").children("The page") },
-      onEmit: {
-        RequestedZoom: (e) => ChromeEvents.RequestedZoom(e),
-        RequestedNewTopic: () => ChromeEvents.RequestedNewTopic(),
-        RequestedArchive: (e) => ChromeEvents.RequestedArchive(e),
-        RequestedExample: (e) => ChromeEvents.RequestedExample(e),
-        RequestedLayout: (e) => ChromeEvents.RequestedLayout(e),
-        RequestedProvider: (e) => ChromeEvents.RequestedProvider(e),
-        RequestedModel: (e) => ChromeEvents.RequestedModel(e),
-        ChangedAppearance: (e) => ChromeEvents.ChangedAppearance(e),
-      },
-    }),
-});
 
 function fixture() {
   const tree: Tree = { roots: [], blocks: {} };
@@ -404,101 +364,4 @@ test("bar navigation, the Focus round trip and the copied-link notice", () => {
     }),
     TestHost.layer().pipe(Layer.provideMerge(TestClock.layer()))
   );
-});
-
-test("the frame closes its mobile overlay, hosts settings and applies themes", () => {
-  const applied: [string, string][] = [];
-  return Effect.gen(function* () {
-    const stored = yield* Queue.unbounded<Preferences>();
-    yield* Effect.gen(function* () {
-      yield* TestMediaQueries.set(dark, true);
-      const host = Host.pipe(
-        Component.provide(
-          Layer.mergeAll(
-            barLayer([]),
-            ApplyAppearance.toLayer(({ preferences, scheme }) =>
-              Effect.sync(() => {
-                applied.push([preferences.dark, scheme]);
-              })
-            )
-          )
-        )
-      );
-      const play = yield* HtmlPlay.make(host, {
-        sidebar: sidebar(),
-        bar: bar("details"),
-        provider: "codex",
-        model: "gpt-6.3-astra",
-        initialPreferences: defaults,
-        initialDark: false,
-        initialWide: false,
-      });
-      const toggle = button("Toggle outlines");
-      const open = () =>
-        play.expect(toggle).toHaveAttribute("aria-expanded", "true");
-      const closed = () =>
-        play.expect(toggle).toHaveAttribute("aria-expanded", "false");
-      assert.deepEqual(applied, [["T3 Code", "dark"]]);
-      yield* closed();
-
-      // Narrow: going somewhere from the overlay puts it away.
-      for (const name of ["Second session", "New topic", "Queues"]) {
-        yield* play.click(toggle);
-        yield* open();
-        yield* play.click(
-          Locator.inside(Locator.className("side"), button(name))
-        );
-        yield* closed();
-      }
-      yield* play.click(toggle);
-      yield* play.click(button("Close outlines"));
-      yield* closed();
-
-      // Wide: it starts open and stays open.
-      yield* TestMediaQueries.set(wide, true);
-      yield* open();
-      yield* play.click(button("Second session"));
-      yield* play.expect(Locator.className("side-open")).toExist();
-
-      yield* play.click(button("Settings"));
-      yield* play.expect(Locator.tag("dialog")).toExist();
-      yield* play.click(button("Ocean"));
-      assert.deepEqual(applied.at(-1), ["Ocean", "dark"]);
-      yield* play.click(button("Close settings"));
-
-      Queue.offerUnsafe(stored, { ...defaults, mode: "light" });
-      yield* TestHost.settle;
-      // The stream resumes a macrotask after the offer.
-      yield* Effect.promise(() => sleep(0));
-      yield* TestHost.settle;
-      assert.deepEqual(applied.at(-1), ["T3 Code", "light"]);
-      assert.deepEqual(
-        play.root.emitted.filter((e) => e._tag === "ChangedAppearance").at(-1),
-        ChromeEvents.ChangedAppearance({
-          preferences: { ...defaults, mode: "light" },
-          scheme: "light",
-        })
-      );
-      assert.deepEqual(
-        play.root.emitted
-          .filter((e) => e._tag !== "ChangedAppearance")
-          .map((e) => e._tag),
-        [
-          "RequestedZoom",
-          "RequestedNewTopic",
-          "RequestedExample",
-          "RequestedZoom",
-        ]
-      );
-    }).pipe(
-      Effect.scoped,
-      Effect.provide(
-        Layer.mergeAll(
-          TestHost.layer(),
-          TestMediaQueries.layer,
-          Layer.succeed(StoredPreferences, Stream.fromQueue(stored))
-        )
-      )
-    );
-  }).pipe(Effect.runPromise);
 });

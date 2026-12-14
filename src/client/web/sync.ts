@@ -1,7 +1,7 @@
 import { Data, Effect, Schedule, Schema } from "effect";
 import { get, set } from "idb-keyval";
 
-import { Change, diff, equal } from "../../domain/changes.ts";
+import { Change, diff, equal, mergeOrder } from "../../domain/changes.ts";
 import { adopt, type Block, type Tree } from "../../domain/tree.ts";
 import { Workspace } from "../../domain/workspace.ts";
 import { jsonHeaders } from "./ports.ts";
@@ -17,26 +17,6 @@ class SaveError extends Data.TaggedError("SaveError")<{ message: string }> {}
 
 const blockIds = (change: Change) =>
   change.blocks.map(([a, b]) => (b ?? a)!.id);
-// What an edit added to or removed from one list, applied to `current`.
-function relist(
-  before: readonly string[],
-  after: readonly string[],
-  current: string[]
-) {
-  if (equal(before, current)) return [...after];
-  const known = new Set(before),
-    kept = new Set(after);
-  const result = current.filter((id) => !known.has(id) || kept.has(id));
-  const present = new Set(result);
-  for (let i = 0; i < after.length; i++) {
-    const id = after[i];
-    if (known.has(id) || present.has(id)) continue;
-    const anchor = after.slice(0, i).findLast((k) => present.has(k));
-    result.splice(anchor ? result.indexOf(anchor) + 1 : 0, 0, id);
-    present.add(id);
-  }
-  return result;
-}
 // Shows a change on a tree it may not have been planned against. Display only:
 // the queued bytes go to the host as written, and only the host merges or rejects
 // them. Writes `tree.blocks` and returns the tree over them.
@@ -55,7 +35,7 @@ function show(tree: Tree, { blocks, roots }: Change): Tree {
     if (!current) continue;
     const next: Block = {
       ...current,
-      children: relist(a.children, b.children, current.children),
+      children: mergeOrder(a.children, b.children, current.children, "preview"),
     };
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<
       keyof Block
@@ -67,7 +47,7 @@ function show(tree: Tree, { blocks, roots }: Change): Tree {
     tree.blocks[b.id] = next;
   }
   return {
-    roots: roots ? relist(...roots, tree.roots) : tree.roots,
+    roots: roots ? mergeOrder(...roots, tree.roots, "preview") : tree.roots,
     blocks: tree.blocks,
   };
 }

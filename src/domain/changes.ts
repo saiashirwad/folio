@@ -38,10 +38,11 @@ export function diff(before: Tree, after: Tree): Change {
 export { Conflict, equal };
 // Three-way merge of one ordered list. Inserts and removals from both editors
 // combine. Never silently overwrite or reorder another editor's work.
-function order(
+export function mergeOrder(
   before: readonly string[],
   after: readonly string[],
-  current: string[]
+  current: string[],
+  mode: "preview" | "merge" = "merge"
 ): string[] {
   if (equal(before, current) || equal(after, current)) return [...after];
   if (equal(before, after)) return current;
@@ -57,7 +58,7 @@ function order(
   // A removal (delete, indent, outdent) cannot be told apart from part of a move
   // once the other editor has reordered the list.
   const removes = before.some((id) => !kept.has(id));
-  if (reordered(after)) {
+  if (mode === "merge" && reordered(after)) {
     // If the other change only inserted siblings, anchor those insertions
     // in the reordered list, regardless of which device saved first.
     if (
@@ -66,17 +67,31 @@ function order(
         before
       )
     )
-      return order(before, current, [...after]);
+      return mergeOrder(before, current, [...after]);
     throw new Conflict();
   }
-  if (removes && reordered(current)) throw new Conflict();
-  const result = current.filter((id) => !known.has(id) || kept.has(id));
-  for (let i = 0; i < after.length; i++) {
-    const id = after[i];
-    if (known.has(id) || result.includes(id)) continue;
-    // Follow the nearest preceding block the other editor left in this list.
-    const anchor = after.slice(0, i).findLast((k) => result.includes(k));
-    result.splice(anchor ? result.indexOf(anchor) + 1 : 0, 0, id);
+  if (mode === "merge" && removes && reordered(current)) throw new Conflict();
+  // Group inserts after their nearest surviving predecessor. The preview
+  // keeps the host order on a conflicting move until the server adjudicates.
+  const surviving = new Set(
+    current.filter((id) => !known.has(id) || kept.has(id))
+  );
+  const inserts = new Map<string | undefined, string[]>();
+  let anchor: string | undefined;
+  for (const id of after) {
+    if (surviving.has(id)) anchor = id;
+    else if (!known.has(id)) {
+      const group = inserts.get(anchor);
+      if (group) group.push(id);
+      else inserts.set(anchor, [id]);
+      known.add(id);
+    }
+  }
+  const result = inserts.get(undefined) ?? [];
+  for (const id of surviving) {
+    result.push(id);
+    const group = inserts.get(id);
+    if (group) for (const added of group) result.push(added);
   }
   return result;
 }
@@ -86,7 +101,7 @@ function order(
 export function merge(staged: Stage, change: Change) {
   if (change.roots) {
     const current = staged.roots(),
-      next = order(...change.roots, current);
+      next = mergeOrder(...change.roots, current);
     if (!equal(next, current)) staged.setRoots(next);
   }
   // A concurrent branch deletion may already have removed some of these
@@ -116,7 +131,7 @@ export function merge(staged: Stage, change: Change) {
     }
     const merged = {
       ...current,
-      children: order(a.children, b.children, current.children),
+      children: mergeOrder(a.children, b.children, current.children),
     };
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<
       keyof Block

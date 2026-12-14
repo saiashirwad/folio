@@ -61,20 +61,28 @@ function main(sync: NonNullable<typeof connection>) {
       sync.listen((tree, touched) => store.actions.replaceTree(tree, touched)),
     () => bindKeys(store),
     () => {
-      let navigation = "";
-      let title = "";
+      let previous: ReturnType<typeof store.get> | undefined;
       const follow = () => {
         const state = store.get();
-        const next = JSON.stringify(navigationOf(state));
-        if (next !== navigation) {
-          navigation = next;
+        if (
+          previous?.focus !== state.focus ||
+          previous.active !== state.active ||
+          previous.models !== state.models ||
+          previous.provider !== state.provider
+        ) {
           Effect.runSync(
             Effect.ignore(saveNavigation(project, navigationOf(state)))
           );
         }
-        const f = state.blocks[state.focus];
-        const name = f ? line(f, 60) + " · Folio" : "Folio";
-        if (name !== title) document.title = title = name;
+        if (
+          previous?.focus !== state.focus ||
+          previous.revision !== state.revision
+        ) {
+          const f = state.blocks[state.focus];
+          const name = f ? line(f, 60) + " · Folio" : "Folio";
+          if (name !== document.title) document.title = name;
+        }
+        previous = state;
       };
       follow();
       return store.subscribe(follow);

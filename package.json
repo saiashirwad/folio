@@ -14,7 +14,6 @@
     "folio": "node cli.ts",
     "phone": "vite build && node server.ts --phone",
     "smoke": "node tests/smoke.ts",
-    "smoke:shell": "node tests/shell-smoke.ts",
     "smoke:jobs": "node tests/jobs-smoke.ts",
     "smoke:sync": "node tests/sync-smoke.ts",
     "smoke:stress": "node tests/stress.ts",

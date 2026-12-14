@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { Story } from "@effect/ui/testing";
+import { HtmlLocator, HtmlPlay } from "@effect/ui/html/testing";
+import { Locator, Story, TestHost } from "@effect/ui/testing";
 import { Effect, type Scope } from "effect";
 import { toHtml } from "hast-util-to-html";
 
+import { themes } from "../src/client/web/chrome/themes.ts";
 import { cache } from "../src/client/web/rich/cache.ts";
 import { RichEvents } from "../src/client/web/rich/contract.ts";
-import {
-  imageSource,
-  ImageMessage,
-  InlineImage,
-} from "../src/client/web/rich/image.ts";
+import { Highlight, ObservePaper } from "../src/client/web/rich/dom.ts";
+import { imageSource } from "../src/client/web/rich/image.ts";
 import { parse, safeUrl } from "../src/client/web/rich/markdown.ts";
 import {
   Playground,
@@ -20,24 +19,23 @@ import {
 } from "../src/client/web/rich/playground.ts";
 import { Rich, RichMessage } from "../src/client/web/rich/rich.ts";
 
-const run = (story: Effect.Effect<void, never, Scope.Scope>) =>
-  Effect.runPromise(Effect.scoped(story));
+const run = <E>(
+  story: Effect.Effect<void, E, Scope.Scope | TestHost.TestHost>
+) =>
+  story.pipe(
+    Effect.scoped,
+    Effect.provide(TestHost.layer()),
+    Effect.runPromise
+  );
 
-const palette = {
-  bg: "#fff",
-  side: "#eee",
-  ink: "#111",
-  dim: "#777",
-  line: "#ddd",
-  accent: "#14d",
-  onAccent: "#fff",
-  agent: "#14d",
-  you: "#b50",
-  bad: "#c00",
-  surface: "#fff",
-  code: "#fff",
-};
-const theme = { palette, scheme: "light" as const };
+const theme = { palette: themes["T3 Code"].light, scheme: "light" as const };
+const render = (text: string) =>
+  HtmlPlay.make(Rich, {
+    id: "block",
+    class: "text",
+    text,
+    theme,
+  });
 
 test("the cache drops the least recently used entries past its limit", () => {
   const held = cache<string>(8, (value) => value.length);
@@ -50,6 +48,7 @@ test("the cache drops the least recently used entries past its limit", () => {
   assert.equal(held.get("c"), "333");
   held.set("d", "too long to keep at all");
   assert.equal(held.get("d"), undefined);
+  assert.equal(held.get("c"), "333");
 });
 
 test("only relative and web addresses survive", () => {
@@ -87,6 +86,13 @@ test("Markdown keeps raw HTML as text and removes unsafe destinations", () => {
   assert.doesNotMatch(html, /javascript:|data:image|href=/);
   assert.match(html, /<a>a<\/a>/);
   assert.match(html, /&#x3C;img src=x onerror=alert\(1\)>/);
+});
+
+test("only footnotes need separate cached trees per block", () => {
+  assert.equal(parse("a", "Hello **world**"), parse("b", "Hello **world**"));
+  const text = "See[^ref].\n\n[^ref]: Note";
+  for (const id of ["a", "b"])
+    assert.ok(toHtml(parse(id, text)).includes(`href="#folio-${id}-fn-ref"`));
 });
 
 test("footnotes are scoped to their block and math is trusted markup only", () => {
@@ -127,19 +133,84 @@ test("project paths load through the host and remote images wait", () => {
     assert.equal(imageSource(src), undefined);
 });
 
-test("consent and failure belong to one image address", () =>
+test("linked remote images require consent and report a failed load", () =>
   run(
     Effect.gen(function* () {
-      const src = "https://example.org/a.png";
-      const s = yield* Story.make(InlineImage, {
-        src,
-        alt: "A",
-        title: undefined,
+      const play = yield* render(
+        "[![Remote](https://example.org/a.png)](https://example.org/doc)"
+      );
+      const img = Locator.tag("img");
+      yield* play.expect(img).toBeAbsent();
+      yield* play.click(
+        HtmlLocator.role("button", { name: /Load from example.org/ })
+      );
+      yield* play.expect(img).toHaveAttributes({
+        src: "https://example.org/a.png",
+        referrerpolicy: "no-referrer",
+        alt: "Remote",
       });
-      s.send(ImageMessage.ClickedLoad());
-      assert.deepEqual(s.model, { allowed: src, failed: "" });
-      s.send(ImageMessage.FailedLoad());
-      assert.deepEqual(s.model, { allowed: src, failed: src });
+      yield* play.fire(img, "error");
+      yield* play.expect(img).toBeAbsent();
+      yield* play
+        .expect(Locator.className("image"))
+        .toHaveText("Remote (image unavailable)");
+    })
+  ));
+
+test("Rich renders inert HTML, scoped footnotes, GFM and safe links", () =>
+  run(
+    Effect.gen(function* () {
+      const play = yield* render(
+        [
+          "Estimate[^cost].",
+          "[^cost]: Excludes shipping.",
+          "Literal <b>not bold</b> and [unsafe](javascript:alert(1)) but [safe](https://example.org/doc).",
+          "| Left | Right |\n| :--- | ----: |\n| a | b |",
+          "- [x] Done",
+        ].join("\n\n")
+      );
+      yield* play
+        .expect(Locator.className("text"))
+        .toHaveText(/<b>not bold<\/b>/);
+      yield* play.expect(Locator.tag("b")).toBeAbsent();
+      yield* play
+        .expect(HtmlLocator.role("link", { name: "unsafe" }))
+        .toBeAbsent();
+      yield* play
+        .expect(HtmlLocator.role("link", { name: "safe" }))
+        .toHaveAttributes({
+          href: "https://example.org/doc",
+          target: "_blank",
+          rel: "noreferrer",
+        });
+      yield* play.expect(Locator.attr("data-footnote-ref")).toHaveAttributes({
+        href: "#folio-block-fn-cost",
+        "aria-label": "Footnote 1",
+        target: false,
+      });
+      yield* play.expect(Locator.tag("h2")).toBeAbsent();
+      yield* play
+        .expect(Locator.attr("style", "text-align:right"))
+        .toHaveCount(2);
+      const task = play.expect(HtmlLocator.role("checkbox"));
+      yield* task.toBeChecked();
+      yield* task.toBeDisabled();
+    })
+  ));
+
+test("SVG source toggles between the original fence and an isolated image", () =>
+  run(
+    Effect.gen(function* () {
+      const source = '<svg xmlns="http://www.w3.org/2000/svg"/>';
+      const play = yield* render("~~~svg\n" + source + "\n~~~");
+      yield* play.mounted(ObservePaper, theme.palette.bg);
+      const img = Locator.tag("img");
+      yield* play.expect(img).toHaveAttribute("src", /^data:image\/svg/);
+      yield* play.click("Source");
+      yield* play.expect(img).toBeAbsent();
+      yield* play.expectMount(Highlight({ language: "svg", source }));
+      yield* play.click("Preview");
+      yield* play.expect(img).toHaveAttribute("alt", "SVG illustration");
     })
   ));
 

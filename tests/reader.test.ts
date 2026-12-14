@@ -8,7 +8,7 @@ import {
   TestMediaQueries,
 } from "@effect/ui/html/testing";
 import { Locator, TestHost } from "@effect/ui/testing";
-import { Effect, Layer, type Scope } from "effect";
+import { Effect, Layer, Stream, type Scope } from "effect";
 
 import { defaultModels } from "../src/client/state/session.ts";
 import { createStore, type Store } from "../src/client/state/store.ts";
@@ -18,6 +18,8 @@ import {
   dark,
   FindReadingAnchor,
   JumpToSection,
+  StoredPreferences,
+  wide,
 } from "../src/client/web/chrome/index.ts";
 import { Folio } from "../src/client/web/folio.ts";
 import { AppNoDeps, Perform } from "../src/client/web/Outline.ts";
@@ -58,6 +60,8 @@ function setup(grow?: (tree: Tree) => void) {
 const row = (id: string) => Locator.attr("data-block", id);
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const field = (name: string) => HtmlLocator.role("textbox", { name });
+const side = (name: string) =>
+  Locator.inside(Locator.className("side"), button(name));
 
 const example: Example = {
   title: "A worked example",
@@ -243,6 +247,10 @@ test("typing keeps the article untouched and preview follows the draft", () => {
           return nested;
         },
       });
+      let writes = 0;
+      const stop = store.changes(() => {
+        writes++;
+      });
       const topic = field("New topic");
       yield* play.type(topic, "First draft");
       assert.equal(reads, 0);
@@ -258,6 +266,8 @@ test("typing keeps the article untouched and preview follows the draft", () => {
       yield* play.expect(Locator.tag("pre")).toHaveText(/First draft/);
       yield* play.type(topic, "Updated draft");
       yield* play.expect(Locator.tag("pre")).toHaveText(/Updated draft/);
+      stop();
+      assert.equal(writes, 0);
       assert.equal(reads, 0);
     })
   );
@@ -280,8 +290,6 @@ test("the frame, the forms and the theme are wired to the store", () => {
     store,
     Effect.gen(function* () {
       const { play, applied } = yield* mount(store, "qa");
-      const side = (name: string) =>
-        Locator.inside(Locator.className("side"), button(name));
       const head = Locator.className("head");
 
       // Sidebar: sessions, examples and the archive.
@@ -383,6 +391,94 @@ test("the frame, the forms and the theme are wired to the store", () => {
       yield* play.click(button("Agents"));
       yield* play.type(field("Model"), "another-model");
       assert.equal(state().models.codex, "another-model");
+    })
+  );
+});
+
+test("sidebar choices dismiss the overlay, desktop navigation keeps it open", () => {
+  const store = setup((tree) => {
+    insert(tree, "root", "Other", undefined, "other");
+  });
+  return run(
+    store,
+    Effect.gen(function* () {
+      const { play } = yield* mount(store);
+      const toggle = button("Toggle outlines");
+      const closed = () =>
+        play.expect(toggle).toHaveAttribute("aria-expanded", "false");
+      yield* closed();
+      const choose = (target: Locator.Locator) =>
+        Effect.gen(function* () {
+          yield* play.click(toggle);
+          yield* play.expect(toggle).toHaveAttribute("aria-expanded", "true");
+          yield* play.click(target);
+          yield* closed();
+        });
+
+      yield* choose(button("Close outlines"));
+      yield* choose(side("Other"));
+      assert.equal(store.get().focus, "other");
+      yield* choose(side("New topic"));
+      yield* play.expect(field("New topic")).toExist();
+      yield* play.click(button("Cancel"));
+      yield* choose(side(example.title));
+      assert.equal(
+        store.get().blocks[store.get().focus].example,
+        example.title
+      );
+      yield* TestMediaQueries.set(wide, true);
+      yield* play.click(side("Topic"));
+      yield* play.expect(toggle).toHaveAttribute("aria-expanded", "true");
+      yield* play.click(side("Settings"));
+      yield* TestMediaQueries.set(wide, false);
+      yield* play.expect(Locator.className("side-open")).toBeAbsent();
+      yield* play.expect(Locator.tag("dialog")).toExist();
+    })
+  );
+});
+
+test("stored preferences override the system scheme in the mounted reader", () => {
+  const store = setup();
+  return run(
+    store,
+    Effect.gen(function* () {
+      yield* TestMediaQueries.set(dark, true);
+      const { play, applied } = yield* mount(store);
+      yield* play.click(button("Settings"));
+      yield* play
+        .expect(button("Light"))
+        .toHaveAttribute("aria-pressed", "true");
+      assert.equal(applied.at(-1), "light");
+    }).pipe(
+      Effect.provideService(
+        StoredPreferences,
+        Stream.make({ ...defaults, mode: "light" })
+      )
+    )
+  );
+});
+
+test("cancelling Combine keeps the selection and writes no new session", () => {
+  const store = setup();
+  return run(
+    store,
+    Effect.gen(function* () {
+      const { play } = yield* mount(store);
+      store.actions.select("a");
+      yield* play.expect(button("Combine")).toBeDisabled();
+      store.actions.select("b");
+      yield* play.click(button("Combine"));
+      const draft = field("Combine 2 blocks");
+      assert.match(store.get().draft, /Bring these ideas together/);
+      yield* play.expect(draft).toHaveValue(store.get().draft);
+      yield* play.keydown(draft, "Escape");
+      yield* play.expect(draft).toBeAbsent();
+      yield* play
+        .expect(Locator.className("selection"))
+        .toHaveText(/2 selected/);
+      assert.deepEqual(store.get().roots, ["root"]);
+      store.actions.clearSelection();
+      yield* play.expect(Locator.className("selection")).toBeAbsent();
     })
   );
 });

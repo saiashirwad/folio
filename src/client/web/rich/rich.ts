@@ -116,7 +116,7 @@ function renderer(h: H, theme: Theme, links: PlaygroundLinks | undefined) {
       return h[tagName].attrs(attributes(node));
     if (tagName === "input")
       return h.input
-        .attrs(attributes({ ...node, properties: { type: "checkbox" } }))
+        .attr("type", "checkbox")
         .attr("disabled", "")
         .checked(properties.checked === true);
 

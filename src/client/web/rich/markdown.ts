@@ -62,19 +62,28 @@ const parsed = cache<{ size: number; tree: Root }>(
   (entry) => entry.size
 );
 
-// Callers share the returned tree and must not change it.
-export function parse(id: string, text: string): Root {
-  const key = JSON.stringify([id, text]);
-  const hit = parsed.get(key);
-  if (hit) return hit.tree;
-  const processor = unified()
+// Only footnotes need a block-specific ID prefix. Share the compiled
+// plugins and cached result for ordinary Markdown across the outline.
+function pipeline(id: string) {
+  return unified()
     .use(remarkParse)
     .use(markdownPlugins)
     .use(remarkRehype, {
       allowDangerousHtml: true,
       clobberPrefix: "folio-" + id + "-",
     })
-    .use(katex, { trust: false, maxSize: 20 });
+    .use(katex, { trust: false, maxSize: 20 })
+    .freeze();
+}
+const shared = pipeline("");
+
+// Callers share the returned tree and must not change it.
+export function parse(id: string, text: string): Root {
+  const scoped = text.includes("[^");
+  const key = scoped ? JSON.stringify([id, text]) : ":" + text;
+  const hit = parsed.get(key);
+  if (hit) return hit.tree;
+  const processor = scoped ? pipeline(id) : shared;
   const root = processor.runSync(
     processor.parse(prepareMarkdown(text))
   ) as Root;

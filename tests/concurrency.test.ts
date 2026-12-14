@@ -10,7 +10,7 @@ import { Effect } from "effect";
 
 import { defaultModels } from "../src/client/state/session.ts";
 import { createStore } from "../src/client/state/store.ts";
-import { Conflict, diff } from "../src/domain/changes.ts";
+import { Conflict, diff, mergeOrder } from "../src/domain/changes.ts";
 import { insert, move, type Block, type Tree } from "../src/domain/tree.ts";
 import { workspace } from "../src/server/workspace.ts";
 
@@ -471,4 +471,21 @@ test("the client store drops its own stale summaries, pending and shown", (t) =>
   actions.edit("b", "newest");
   assert.equal(p().summary, undefined);
   assert.equal(p().collapsed, false);
+});
+
+test("concurrent insert groups retain their order across deleted anchors", () => {
+  const before = ["a", "b", "c"];
+  const after = ["first", "a", "x", "b", "y", "z", "c"];
+  const current = ["a", "remote", "c"];
+  for (const mode of ["preview", "merge"] as const) {
+    assert.deepEqual(mergeOrder(before, after, current, mode), [
+      "first",
+      "a",
+      "x",
+      "y",
+      "z",
+      "remote",
+      "c",
+    ]);
+  }
 });

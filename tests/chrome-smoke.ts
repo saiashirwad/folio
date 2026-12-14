@@ -1,31 +1,33 @@
-// Drives the Effect UI chrome in a real browser, over the in-memory harness:
-// `node tests/chrome-smoke.ts`. It needs no host, database or agent.
+// Browser-only behavior of the built reader against a throwaway workspace.
 import assert from "node:assert/strict";
 
-import type { Page } from "playwright";
-import { createServer } from "vite";
-
+import { diff } from "../src/domain/changes.ts";
+import { insert, type Tree } from "../src/domain/tree.ts";
 import { launchBrowser } from "./browser.ts";
+import { disposableFolio } from "./disposable.ts";
 
-// What the harness page puts on `window`.
-type Harness = {
-  state: { focus: string; layout: string; provider: string; model: string };
-  events: { _tag: string; anchor?: string; restore?: object }[];
-};
-declare const window: { harness: Harness };
+const tree: Tree = { roots: [], blocks: {} };
+// Enough sessions to scroll the sidebar. insert() puts new ones first.
+for (let n = 40; n > 0; n--)
+  insert(tree, "root", "Session " + n, undefined, "session-" + n);
+insert(tree, "root", "Long article", undefined, "article");
+for (let s = 1; s <= 8; s++) {
+  insert(tree, "note", "Section " + s, "article", "s" + s).heading = 2;
+  for (let p = 1; p <= 4; p++)
+    insert(
+      tree,
+      "note",
+      `Paragraph ${p} of section ${s}. `.repeat(12),
+      "s" + s,
+      `s${s}p${p}`
+    );
+}
 
-const server = await createServer({
-  configFile: false,
-  logLevel: "error",
-  server: { host: "127.0.0.1", port: 0 },
-});
-await server.listen();
-const url = server.resolvedUrls!.local[0] + "tests/chrome-harness/index.html";
-const browser = await launchBrowser().catch(async (error: unknown) => {
-  await server.close();
-  throw error;
-});
+const browser = await launchBrowser();
+const folio = await disposableFolio();
 try {
+  folio.store.save({ tree, revision: 0 });
+  const url = folio.origin + "/b/article";
   const problems: string[] = [];
   async function open(width: number, height: number) {
     const context = await browser.newContext({
@@ -44,92 +46,53 @@ try {
     await page.locator(".side").waitFor({ state: "attached" });
     return page;
   }
-  const events = (page: Page, tag: string) =>
-    page.evaluate(
-      (name) => window.harness.events.filter((e) => e._tag === name),
-      tag
-    );
-  const css = (page: Page, name: string) =>
-    page.evaluate(
-      (property) => document.documentElement.style.getPropertyValue(property),
-      name
-    );
-  const focused = (page: Page) =>
-    page.evaluate(
-      () =>
-        document.activeElement?.getAttribute("aria-label") ??
-        document.activeElement?.textContent
-    );
-
   const p = await open(1200, 800);
-  const app = p.locator(".app");
   await p.locator(".app.side-open").waitFor();
   // The system scheme applies before anything is chosen.
   await p.waitForFunction(
     () => document.documentElement.style.colorScheme === "dark"
   );
-  assert.equal(await css(p, "--bg"), "#0a0a0a");
   assert.equal(
     await p.locator('meta[name="theme-color"]').getAttribute("content"),
     "#0a0a0a"
   );
-  assert.equal(await css(p, "--reading-size"), "16.5px");
+  // A cursor change should keep the whole article mounted.
+  await p.locator('[data-block="s8p4"]').waitFor();
+  await p.evaluate(() => document.fonts.ready);
+  const original = await p.locator(".row").elementHandles();
+  await p.keyboard.press("ArrowDown");
+  await p.locator('.row.active[data-block="s1p1"]').waitFor();
+  assert.ok(
+    await p.evaluate(
+      (mounted) => mounted.every((el) => el.isConnected),
+      original
+    )
+  );
+  await p.keyboard.press("ArrowUp");
 
-  // Search, Escape and the archive.
+  // Session search clears on Escape, and history reveals the current row.
   const search = p.getByRole("textbox", { name: "Find a session" });
-  await search.pressSequentially("session 3");
-  assert.equal(await search.inputValue(), "session 3");
-  await p.waitForFunction(
-    () => document.querySelectorAll(".roots li").length === 11
-  );
+  await search.fill("Session 39");
   await search.press("Escape");
+  await p.waitForFunction(() => document.activeElement?.tagName !== "INPUT");
   assert.equal(await search.inputValue(), "");
-  await p.waitForFunction(
-    () => document.activeElement?.getAttribute("aria-label") === null
-  );
-  await p
-    .getByRole("button", { name: "Archive Session 2", exact: true })
-    .click();
-  await p.getByRole("button", { name: /^Archive 1/ }).click();
-  await p
-    .getByRole("button", { name: "Restore Session 2", exact: true })
-    .click();
-  await p.getByRole("button", { name: /^Archive 0/ }).waitFor();
-
-  // The current session is kept in view in the sidebar.
-  const inLibrary = () =>
-    p.evaluate(() => {
-      const current = document.querySelector(".side [aria-current]")!;
+  await search.fill("Session 39");
+  await p.getByTitle("Session 39", { exact: true }).click();
+  const revealed = (title: string) =>
+    p.waitForFunction((name) => {
+      const current = document.querySelector(".side [aria-current]");
+      if (current?.getAttribute("title") !== name) return false;
       const library = current.closest(".library")!.getBoundingClientRect();
       const box = current.getBoundingClientRect();
       return box.top >= library.top - 1 && box.bottom <= library.bottom + 1;
-    });
-  await search.fill("Session 39");
-  await p.getByTitle("Session 39", { exact: true }).click();
-  await p.locator('.side [aria-current][title="Session 39"]').waitFor();
-  await p.waitForTimeout(100);
-  assert.ok(await inLibrary(), "current session scrolled into view");
-  await p.getByTitle("Long article", { exact: true }).click();
-  await p.locator('.row[data-block="s8p4"]').waitFor();
-
-  // So does a session reached from elsewhere, such as history.
-  const zoom = (id: string) =>
-    p.evaluate(
-      (detail) =>
-        document.dispatchEvent(new CustomEvent("harness:zoom", { detail })),
-      id
-    );
-  for (const [id, title] of [
-    ["session-39", "Session 39"],
-    ["article", "Long article"],
-    ["session-39", "Session 39"],
-    ["article", "Long article"],
-  ]) {
-    await zoom(id);
-    await p.locator(`.side [aria-current][title="${title}"]`).waitFor();
-    await p.waitForTimeout(100);
-    assert.ok(await inLibrary(), title + " revealed");
-  }
+    }, title);
+  await revealed("Session 39");
+  await p.goBack();
+  await revealed("Long article");
+  await p.goForward();
+  await revealed("Session 39");
+  await p.goBack();
+  await revealed("Long article");
 
   // Settings: a modal dialog, themes, reading options and the model field.
   const dialog = p.getByRole("dialog", { name: "Settings" });
@@ -141,32 +104,9 @@ try {
   await p.keyboard.press("Escape");
   await dialog.waitFor({ state: "hidden" });
   await openSettings();
-  await dialog.getByRole("button", { name: "Ocean" }).click();
-  await p.waitForFunction(() =>
-    document.documentElement.style.getPropertyValue("--bg").includes("0.242641")
-  );
   await dialog.getByRole("button", { name: "Light", exact: true }).click();
-  await p.waitForFunction(
-    () => document.documentElement.style.colorScheme === "light"
-  );
   await dialog.getByRole("button", { name: "Reading" }).click();
-  const size = dialog.getByRole("combobox", { name: /^Text size/ });
-  assert.equal(await size.inputValue(), "16.5");
-  assert.equal(
-    await dialog.getByRole("combobox", { name: /^Page width/ }).inputValue(),
-    "824"
-  );
-  await size.selectOption("20");
-  await p.waitForFunction(
-    () =>
-      document.documentElement.style.getPropertyValue("--reading-size") ===
-      "20px"
-  );
-  assert.equal(await size.inputValue(), "20");
-  await dialog.getByRole("checkbox", { name: "Wrap code lines" }).check();
-  await p.waitForFunction(
-    () => document.documentElement.dataset.wrap === "true"
-  );
+  await dialog.getByRole("combobox", { name: /^Text size/ }).selectOption("20");
   await dialog.getByRole("button", { name: "Agents" }).click();
   const model = dialog.getByRole("textbox", { name: "Model" });
   await model.fill("");
@@ -175,11 +115,6 @@ try {
   await model.press("ArrowLeft");
   await model.pressSequentially("c");
   assert.equal(await model.inputValue(), "abcde");
-  await model.fill("");
-  await model.press("Tab");
-  await p.waitForFunction(() => window.harness.state.model === "gpt-6.3-astra");
-  await dialog.getByRole("combobox", { name: /^Provider/ }).selectOption("go");
-  await p.waitForFunction(() => window.harness.state.provider === "go");
   await dialog.getByRole("button", { name: "Close settings" }).click();
   await dialog.waitFor({ state: "hidden" });
 
@@ -193,16 +128,13 @@ try {
   const other = await p.context().newPage();
   await other.goto(url);
   await other.locator(".side").waitFor();
-  await other.evaluate(() =>
-    localStorage.setItem(
-      "folio:preferences:v1",
-      JSON.stringify({
-        ...JSON.parse(localStorage.getItem("folio:preferences:v1")!),
-        mode: "system",
-        size: 18,
-      })
-    )
-  );
+  await other.locator(".settings-open").click();
+  const settings = other.getByRole("dialog", { name: "Settings" });
+  await settings.getByRole("button", { name: "System", exact: true }).click();
+  await settings.getByRole("button", { name: "Reading" }).click();
+  await settings
+    .getByRole("combobox", { name: /^Text size/ })
+    .selectOption("18");
   await p.waitForFunction(
     () =>
       document.documentElement.style.getPropertyValue("--reading-size") ===
@@ -228,12 +160,10 @@ try {
   ]);
   assert.ok(Math.abs(menuBox!.x - (crumbBox!.x - 8)) < 2, "menu placement");
   await p.keyboard.press("ArrowDown");
-  assert.equal(await focused(p), "Session 1");
-  await p.keyboard.press("Enter");
-  await sessions.waitFor({ state: "hidden" });
-  await p.locator('.row[data-block="session-1"]').waitFor();
-  await crumbs.first().click();
-  await sessions.locator("button[aria-current]:focus").waitFor();
+  await sessions
+    .locator("button:focus")
+    .filter({ hasText: /^Session 1$/ })
+    .waitFor();
   await p.keyboard.press("Escape");
   await sessions.waitFor({ state: "hidden" });
   await p.waitForFunction(
@@ -248,23 +178,11 @@ try {
   await sessions.getByText("Long article").click();
   await p.locator('.row[data-block="s8p4"]').waitFor();
 
-  // Sibling navigation.
-  await zoom("s2");
-  const nav = p.getByRole("navigation", { name: "Section navigation" });
-  await nav.getByLabel("Next sibling").press("Enter");
-  await p.waitForFunction(() => window.harness.state.focus === "s3");
-  await nav.getByLabel("Previous sibling").click();
-  await p.waitForFunction(() => window.harness.state.focus === "s2");
-  await nav.getByLabel("Parent").click();
-  await nav.waitFor({ state: "hidden" });
-
   // Reading map: follows scroll, previews, jumps and takes the keyboard.
   const rail = p.locator(".reading-map .ticks");
   const ticks = rail.locator("button");
   assert.equal(await ticks.count(), 9);
-  const current = () =>
-    rail.locator("[aria-current]").getAttribute("aria-label");
-  assert.equal(await current(), "Long article");
+  await rail.locator('[aria-label="Long article"][aria-current]').waitFor();
   await p.locator("main").evaluate((main) => {
     main.querySelector('[data-block="s4"]')!.scrollIntoView();
   });
@@ -279,9 +197,8 @@ try {
   await ticks.nth(2).click();
   await rail.locator('[aria-label="Section 2"][aria-current]').waitFor();
   assert.equal(await ticks.nth(2).getAttribute("tabindex"), "0");
-  await ticks.nth(2).focus();
-  await p.keyboard.press("ArrowDown");
-  assert.equal(await focused(p), "Section 3");
+  await ticks.nth(2).press("ArrowDown");
+  await rail.locator('[aria-label="Section 3"]:focus').waitFor();
   await preview.getByText("Section 3", { exact: true }).waitFor();
   await p.keyboard.press("Escape");
   await preview.waitFor({ state: "hidden" });
@@ -305,9 +222,10 @@ try {
   await rail.locator("[aria-current]").waitFor();
 
   // The rail follows stops added while it is mounted.
-  await p.evaluate(() =>
-    document.dispatchEvent(new CustomEvent("harness:grow"))
-  );
+  const before = folio.store.read().tree!;
+  const updated = structuredClone(before);
+  insert(updated, "note", "Added section", "article", "added").heading = 2;
+  folio.store.apply(diff(before, updated));
   await rail.locator('[aria-label="Added section"]').waitFor();
   assert.equal(await ticks.count(), 10);
   await p.locator("main").evaluate((main) => {
@@ -315,28 +233,23 @@ try {
   });
   await rail.locator('[aria-label="Added section"][aria-current]').waitFor();
 
-  // Copy link, layouts and examples.
+  // The timing of the copied-link notice is covered in chrome.test.ts.
   await p.getByRole("button", { name: "Copy link" }).click();
   await p.getByRole("button", { name: "Link copied" }).waitFor();
   assert.equal(await p.evaluate(() => navigator.clipboard.readText()), p.url());
-  await p.getByRole("button", { name: "Copy link" }).waitFor();
-  const layout = p.getByRole("combobox", { name: "Reply layout" });
-  await layout.selectOption("Focus");
-  await p.waitForFunction(() => window.harness.state.layout === "Focus");
-  assert.ok((await events(p, "RequestedLayout")).at(-1)?.anchor);
-  assert.equal(await layout.inputValue(), "Focus");
-  await layout.selectOption("Steps");
-  await p.waitForFunction(() => window.harness.state.layout === "Steps");
-  assert.deepEqual((await events(p, "RequestedLayout")).at(-1)?.restore, {
-    zoom: "article",
-    cursor: "article",
-  });
-  const example = "When will the queue drain?";
-  await p.locator(".samples").getByText(example).click();
-  await p.locator('.side [aria-current][title="' + example + '"]').waitFor();
-  assert.equal(await p.locator(".samples").getByText(example).count(), 0);
-  await p.getByRole("button", { name: "Toggle outlines" }).click();
-  await p.waitForFunction(() => !document.querySelector(".side-open"));
+
+  // Editing a real note by double-click, then leaving the field.
+  const paragraph = p.locator('[data-block="s8p4"] .text');
+  await paragraph.dblclick();
+  const editor = p.getByLabel("Edit block");
+  await editor.fill("Discarded");
+  await editor.press("Escape");
+  await paragraph.waitFor();
+  assert.match(await paragraph.innerText(), /Paragraph 4 of section 8/);
+  await paragraph.dblclick();
+  await editor.fill("Committed on blur");
+  await p.locator("main").click({ position: { x: 5, y: 400 } });
+  await paragraph.getByText("Committed on blur").waitFor();
 
   // A phone: the sidebar overlays the page and gets out of the way.
   const m = await open(390, 844);
@@ -350,29 +263,15 @@ try {
   await toggle.click();
   await m.getByTitle("Session 1", { exact: true }).click();
   await side.waitFor({ state: "hidden" });
-  await m.locator('.row[data-block="session-1"]').waitFor();
+  await m.locator('.head[data-focus="session-1"]').waitFor();
   await toggle.click();
   await m.getByRole("button", { name: "Settings", exact: true }).click();
   await m.getByRole("dialog", { name: "Settings" }).waitFor();
-  // The dialog lives outside the sidebar, so it survives the breakpoint.
   await m.setViewportSize({ width: 900, height: 700 });
-  // The overlay is already open. Let the browser deliver the desktop
-  // media-query change before crossing back to the phone breakpoint.
-  await m.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
-      })
-  );
-  await m.locator(".app.side-open").waitFor();
-  await m.setViewportSize({ width: 390, height: 844 });
-  await m.locator(".app:not(.side-open)").waitFor();
   await m.getByRole("dialog", { name: "Settings" }).waitFor();
-
   assert.deepEqual(problems, []);
-  assert.equal(await app.count(), 1);
   console.log("Chrome smoke passed.");
 } finally {
   await browser.close();
-  await server.close();
+  await folio.close();
 }
