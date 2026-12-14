@@ -6,7 +6,12 @@ const list = document.querySelector("ul")!;
 const error = document.querySelector<HTMLElement>("#error")!;
 const address = document.querySelector<HTMLInputElement>("#address")!;
 const remember = document.querySelector<HTMLInputElement>("#remember")!;
-const hosts = new Set<string>();
+const ports = document.querySelector<HTMLElement>("#ports")!;
+address.oninput = () => {
+  ports.hidden = true;
+  error.hidden = true;
+};
+let hosts = new Set<string>();
 try {
   const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
   if (Array.isArray(saved))
@@ -18,9 +23,9 @@ try {
   remember.disabled = true;
 }
 
-function save() {
+function save(next: Set<string>) {
   try {
-    localStorage.setItem(key, JSON.stringify([...hosts]));
+    localStorage.setItem(key, JSON.stringify([...next]));
     return true;
   } catch {
     error.textContent =
@@ -30,10 +35,15 @@ function save() {
   }
 }
 
+function choosePort(host: string) {
+  address.value = host;
+  error.hidden = true;
+  ports.hidden = false;
+  ports.querySelector("button")!.focus();
+}
+
 function connect(host: string) {
-  location.assign(
-    "https://" + (host.includes(":") ? host : host + ":8443") + "/open"
-  );
+  location.assign("https://" + host + "/open");
 }
 function render() {
   recent.hidden = hosts.size === 0;
@@ -42,13 +52,22 @@ function render() {
     const row = document.createElement("li");
     const open = document.createElement("button");
     open.textContent = host;
-    open.onclick = () => connect(host);
+    open.onclick = () => {
+      if (host.includes(":")) return connect(host);
+      remember.checked = true;
+      choosePort(host);
+    };
     const forget = document.createElement("button");
     forget.textContent = "Forget";
     forget.setAttribute("aria-label", "Forget " + host);
     forget.onclick = () => {
       hosts.delete(host);
-      if (!save()) hosts.add(host);
+      if (!save(hosts)) hosts.add(host);
+      else if (address.value === host) {
+        ports.hidden = true;
+        remember.checked = false;
+        address.value = "";
+      }
       render();
     };
     row.append(open, forget);
@@ -58,7 +77,9 @@ function render() {
 render();
 document.querySelector("form")!.onsubmit = (event) => {
   event.preventDefault();
-  const host = tailnetHost(address.value);
+  const port =
+    event.submitter instanceof HTMLButtonElement && event.submitter.value;
+  const host = tailnetHost(port ? address.value + ":" + port : address.value);
   if (!host) {
     error.textContent =
       "Enter only the device address, such as mac.tailnet.ts.net or its HTTPS URL on port 8443 or 10000.";
@@ -67,12 +88,15 @@ document.querySelector("form")!.onsubmit = (event) => {
     return;
   }
   error.hidden = true;
+  if (!host.includes(":")) return choosePort(host);
   if (remember.checked) {
-    hosts.add(host);
-    if (!save()) {
-      hosts.delete(host);
-      return;
-    }
+    const next = new Set(hosts);
+    next.delete(host.split(":")[0]);
+    next.add(host);
+    if (!save(next)) return;
+    hosts = next;
+    ports.hidden = true;
+    address.value = host;
     render();
   }
   connect(host);

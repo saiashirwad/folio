@@ -44,11 +44,21 @@
             inputmode="url"
             autocapitalize="off"
             spellcheck="false"
-            placeholder="mac.tailnet.ts.net"
+            placeholder="mac.tailnet.ts.net:8443"
             required
           /><button type="submit">
             Open <span aria-hidden="true">→</span>
           </button>
+        </div>
+        <div id="ports" hidden>
+          <p>
+            This address needs a port. Choose the number shown by
+            <code>folio pair</code> on your computer.
+          </p>
+          <div class="entry">
+            <button type="submit" value="8443">Open on 8443</button>
+            <button type="submit" value="10000">Open on 10000</button>
+          </div>
         </div>
         <p id="error" role="alert" hidden></p>
         <label class="remember"

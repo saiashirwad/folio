@@ -55,9 +55,35 @@ try {
   assert.equal(page.url(), site);
   await address.fill(host);
   await address.press("Enter");
+  await page.getByRole("button", { name: "Open on 8443" }).click();
   await page.waitForURL(destination);
   await page.goto(site);
   assert.equal(await page.locator("#recent").isVisible(), false);
+  await page.evaluate(
+    (name) => localStorage.setItem("folio:servers", JSON.stringify([name])),
+    host
+  );
+  await page.reload();
+  await page.getByRole("button", { name: host, exact: true }).click();
+  await page.getByRole("button", { name: "Open on 10000" }).click();
+  await page.waitForURL(alternate);
+  await page.goto(site);
+  assert.equal(await page.locator("li").count(), 1);
+  await page
+    .getByRole("button", { name: host + ":10000", exact: true })
+    .click();
+  await page.waitForURL(alternate);
+  await page.goto(site);
+  await page.getByRole("button", { name: /Forget/ }).click();
+  await address.fill(host + ":8443");
+  await page.getByRole("checkbox").check();
+  await address.press("Enter");
+  await page.waitForURL(destination);
+  await page.goto(site);
+  await page.getByRole("button", { name: host + ":8443", exact: true }).click();
+  await page.waitForURL(destination);
+  await page.goto(site);
+  await page.getByRole("button", { name: /Forget/ }).click();
   await address.fill("https://" + host + ":10000/");
   await page.getByRole("checkbox").check();
   await address.press("Enter");
@@ -77,7 +103,15 @@ try {
   assert.equal(await page.locator("#recent").isVisible(), false);
   assert.deepEqual(
     requests.filter((r) => !r.startsWith("GET " + site) || r.includes(host)),
-    [destination, alternate, alternate].map((url) => "GET " + url)
+    [
+      destination,
+      alternate,
+      alternate,
+      destination,
+      destination,
+      alternate,
+      alternate,
+    ].map((url) => "GET " + url)
   );
   console.log(
     "Private navigation, validation, opt-in address storage and removal passed"

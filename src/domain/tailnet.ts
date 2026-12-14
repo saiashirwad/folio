@@ -6,5 +6,5 @@ export function tailnetHost(input: string) {
       input.trim()
     );
   if (!match) return;
-  return match[1].toLowerCase() + (match[2] === "10000" ? ":10000" : "");
+  return match[1].toLowerCase() + (match[2] ? ":" + match[2] : "");
 }

@@ -131,6 +131,18 @@ li button:first-child {
   overflow-wrap: anywhere;
   color: var(--accent);
 }
+#ports {
+  font-size: 14px;
+}
+#ports button {
+  padding: 10px;
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--accent);
+}
+#ports button:hover {
+  border-color: currentColor;
+}
 #error {
   color: light-dark(#b41219, #ff9595);
   font-size: 14px;
