@@ -40,3 +40,24 @@ test("fenced diagrams and nested code move as a unit even with Markdown-looking 
   assert.equal(root.children[0], diagram);
   assert.match(t.blocks[diagram].text, /mermaid\nflowchart LR\n  a --> b/);
 });
+test("nested tables and quotes lose their list indentation, and reference links keep their targets", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Example");
+  importAnswer(
+    t,
+    root.id,
+    "10. Costs, see [the sheet][s]\n\n    | a | b |\n    |---|---|\n    | 1 | 2 |\n\n    > one\n    > two\n\n[s]: https://example.com/sheet\n\n##\n\nPlain [brackets] stay.",
+  );
+  const [item, empty] = root.children.map((id) => t.blocks[id]);
+  assert.equal(root.children.length, 2);
+  assert.equal(
+    item.text,
+    "Costs, see [the sheet][s]\n\n[s]: https://example.com/sheet",
+  );
+  assert.deepEqual(
+    item.children.map((id) => t.blocks[id].text),
+    ["| a | b |\n|---|---|\n| 1 | 2 |", "> one\n> two"],
+  );
+  assert.deepEqual([empty.text, empty.heading], ["", 2]);
+  assert.equal(t.blocks[empty.children[0]].text, "Plain [brackets] stay.");
+});

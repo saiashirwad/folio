@@ -1,34 +1,35 @@
 import React from "react";
-import Markdown from "react-markdown";
+import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
 import RichCode from "./RichCode.tsx";
 
+const plugins = [gfm];
+// Where a block's Markdown meets the app. Fenced code becomes a rich block, links open outside. Raw HTML stays text: there is no rehype-raw.
+const components: Components = {
+  pre: ({ node, children }) => {
+    const code = node?.children[0];
+    if (code?.type !== "element" || code.tagName !== "code")
+      return <pre>{children}</pre>;
+    const source = code.children
+      .map((child) => (child.type === "text" ? child.value : ""))
+      .join("")
+      .replace(/\n$/, "");
+    const language =
+      String(code.properties.className || "")
+        .match(/language-([^ ,]+)/)?.[1]
+        ?.toLowerCase() || "";
+    return <RichCode language={language} source={source} />;
+  },
+  img: ({ alt }) => <em>{alt}</em>,
+  a: ({ href, children }) => (
+    <a href={href} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ),
+};
+
 export const Prose = React.memo(({ text }: { text: string }) => (
-  <Markdown
-    remarkPlugins={[gfm]}
-    components={{
-      pre: ({ node, children }) => {
-        const code = node?.children[0];
-        if (code?.type !== "element" || code.tagName !== "code")
-          return <pre>{children}</pre>;
-        const source = code.children
-          .map((child) => (child.type === "text" ? child.value : ""))
-          .join("")
-          .replace(/\n$/, "");
-        const language =
-          String(code.properties.className || "")
-            .match(/language-([^ ,]+)/)?.[1]
-            ?.toLowerCase() || "";
-        return <RichCode language={language} source={source} />;
-      },
-      img: ({ alt }) => <em>{alt}</em>,
-      a: ({ href, children }) => (
-        <a href={href} target="_blank" rel="noreferrer">
-          {children}
-        </a>
-      ),
-    }}
-  >
+  <Markdown remarkPlugins={plugins} components={components}>
     {text}
   </Markdown>
 ));

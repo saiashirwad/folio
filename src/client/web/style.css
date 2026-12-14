@@ -515,12 +515,17 @@ li.running > .kids > .guide::before {
   font-weight: 400;
 }
 .text table {
+  display: block;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-wrap: normal;
   border-collapse: collapse;
-  font-size: 13.5px;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
 }
 .text th,
 .text td {
-  padding: 3px 12px 3px 0;
+  padding: 7px 24px 7px 0;
   border-bottom: 1px solid var(--line);
   text-align: left;
 }
@@ -1087,15 +1092,6 @@ li[data-kind="question"] > .kids {
 li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   margin-top: 6px;
 }
-.text table {
-  display: block;
-  overflow-x: auto;
-  font-size: 15px;
-}
-.text td,
-.text th {
-  padding: 7px 24px 7px 0;
-}
 .pick button {
   color: inherit;
   padding: 4px 8px;
@@ -1132,6 +1128,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 }
 .rich figcaption {
   display: flex;
+  user-select: none;
   align-items: center;
   padding: 5px 10px 5px 14px;
   border-bottom: 1px solid var(--line);
@@ -1193,12 +1190,4 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .hljs-comment {
   color: var(--dim);
   font-style: italic;
-}
-.text table {
-  max-width: 100%;
-  overflow-wrap: normal;
-  font-variant-numeric: tabular-nums;
-}
-.text table :is(td, th)[align="right"] {
-  text-align: right;
 }
