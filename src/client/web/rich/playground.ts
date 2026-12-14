@@ -1,13 +1,11 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import { Command, Mount, Renderer, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Effect, Option, Queue, Schema, Stream } from "effect";
-import { RotateCcw } from "lucide";
 
 import { Playground as Ask } from "../../../domain/workspace.ts";
+import { icon } from "../icons.ts";
 import { PlaygroundLinks, Theme } from "./contract.ts";
-import { icon, ObservePaper } from "./dom.ts";
+import { ObservePaper } from "./dom.ts";
 
 const isValues = Schema.is(Ask.fields.values);
 const isSize = Schema.is(Schema.Struct({ folioHeight: Schema.Finite }));
@@ -251,7 +249,7 @@ export const Playground = Html.component({
           .attr("aria-label", "Reset")
           .attr("title", "Reset playground")
           .on("click", PlaygroundMessage.ClickedReset())
-          .children(icon(h, "rotate-ccw", RotateCcw))
+          .children(icon(h, "rotate-ccw"))
       ),
       failed &&
         h.small

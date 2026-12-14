@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off -- @effect/ui is experimental.
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";

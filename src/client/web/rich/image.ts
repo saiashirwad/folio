@@ -1,12 +1,9 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
-import { ImageDown, ImageOff } from "lucide";
 
 import { imagePath } from "../../../domain/markdown.ts";
-import { icon } from "./dom.ts";
+import { icon } from "../icons.ts";
 
 // A project path loads through the host. An HTTPS address waits for the reader. Nothing else loads.
 export function imageSource(src: string) {
@@ -49,7 +46,7 @@ export const InlineImage = Html.component({
         .class("image")
         .attr("title", src || undefined)
         .children(
-          icon(h, "image-off", ImageOff),
+          icon(h, "image-off"),
           alt ? alt + " (image unavailable)" : "Image unavailable"
         );
     if (image.host && model.allowed !== src)
@@ -61,7 +58,7 @@ export const InlineImage = Html.component({
           // A linked image must not follow its link when the reader asks to see it.
           .on("click", ImageMessage.ClickedLoad(), { preventDefault: true })
           .children(
-            icon(h, "image-down", ImageDown),
+            icon(h, "image-down"),
             alt || "Image",
             h.small("Load from " + image.host)
           )

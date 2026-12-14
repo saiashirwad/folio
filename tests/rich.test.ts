@@ -1,5 +1,3 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

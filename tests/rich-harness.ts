@@ -1,5 +1,3 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 // A two-row parent for `rich-smoke.ts`. The test drives it with "drive" events.
 import { Subscription, UiSchema } from "@effect/ui";
 import { BrowserHost, Html } from "@effect/ui/html";

@@ -1,5 +1,3 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import { UiSchema, type View } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Hash, Schema } from "effect";

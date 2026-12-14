@@ -1,14 +1,12 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import { Mount, Subscription, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Effect, Schema, Stream } from "effect";
-import { ChartNoAxesCombined, Code2 } from "lucide";
 
 import { themeSvg } from "../../../domain/svg.ts";
+import { icon } from "../icons.ts";
 import { cache } from "./cache.ts";
 import { Palette } from "./contract.ts";
-import { Highlight, icon, ObservePaper } from "./dom.ts";
+import { Highlight, ObservePaper } from "./dom.ts";
 
 const drawings = cache<string>(4_000_000, (svg) => svg.length);
 
@@ -120,9 +118,7 @@ export const RichCode = Html.component({
           .attr("type", "button")
           .on("click", CodeMessage.ClickedToggle())
           .children(
-            model.raw
-              ? icon(h, "chart-no-axes-combined", ChartNoAxesCombined)
-              : icon(h, "code-xml", Code2),
+            model.raw ? icon(h, "chart-no-axes-combined") : icon(h, "code-xml"),
             model.raw
               ? language === "mermaid"
                 ? "Diagram"

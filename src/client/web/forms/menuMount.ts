@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off -- @effect/ui is experimental.
 import { Mount } from "@effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
 

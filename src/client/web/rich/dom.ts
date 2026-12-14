@@ -1,9 +1,5 @@
-// Effect UI marks its whole API experimental.
-// @effect-diagnostics experimentalApiUsage:off
 import { Component, Mount } from "@effect/ui";
-import type { Html } from "@effect/ui/html";
 import { Effect, Queue, Schema, Stream } from "effect";
-import type { IconNode } from "lucide";
 
 import { cache } from "./cache.ts";
 
@@ -83,22 +79,3 @@ export const ObservePaper = Mount.makeStream(
       )
     )
 );
-
-export function icon<M>(h: Html.H<M>, name: string, shapes: IconNode) {
-  return h.svg
-    .attr("class", "lucide lucide-" + name)
-    .attr("viewBox", "0 0 24 24")
-    .attr("width", "24")
-    .attr("height", "24")
-    .attr("fill", "none")
-    .attr("stroke", "currentColor")
-    .attr("stroke-width", "2")
-    .attr("stroke-linecap", "round")
-    .attr("stroke-linejoin", "round")
-    .attr("aria-hidden", "true")
-    .children(
-      shapes.map(([tag, attributes]) =>
-        h[tag as "path"].attrs(attributes as Record<string, string>)
-      )
-    );
-}

@@ -1,11 +1,10 @@
-// @effect-diagnostics experimentalApiUsage:off -- @effect/ui is experimental.
 import { Component, Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { Ask, providers } from "../../../domain/contract.ts";
 import { Playground, Rewrite } from "../../../domain/workspace.ts";
-import { icon } from "./icons.ts";
+import { icon } from "../icons.ts";
 import { PromptPreview } from "./PromptPreview.ts";
 import { AttachTextField } from "./textField.ts";
 

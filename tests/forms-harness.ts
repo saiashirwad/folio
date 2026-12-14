@@ -1,4 +1,3 @@
-// @effect-diagnostics experimentalApiUsage:off -- @effect/ui is experimental.
 // The parent forms-smoke.ts mounts: it owns every controlled value the forms
 // ask for, as the app will, and records what they report.
 import "../src/client/web/style.css";

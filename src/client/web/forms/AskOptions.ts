@@ -1,11 +1,10 @@
-// @effect-diagnostics experimentalApiUsage:off -- @effect/ui is experimental.
 import { Mount, UiSchema } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { activities } from "../../../domain/prompt.ts";
 import { BlockSchema, Rewrite } from "../../../domain/workspace.ts";
-import { icon } from "./icons.ts";
+import { icon } from "../icons.ts";
 import { AttachMenu } from "./menuMount.ts";
 
 const choices = [

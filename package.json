@@ -18,6 +18,7 @@
     "smoke:sync": "node tests/sync-smoke.ts",
     "smoke:stress": "node tests/stress.ts",
     "smoke:phone": "node tests/phone-smoke.ts",
+    "smoke:chrome": "node tests/chrome-smoke.ts",
     "smoke:forms": "node tests/forms-smoke.ts",
     "smoke:rich": "node tests/rich-smoke.ts",
     "smoke:cleanup": "node tests/cleanup-smoke.ts",
