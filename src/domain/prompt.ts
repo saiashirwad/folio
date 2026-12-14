@@ -5,7 +5,7 @@ export const outlineInstruction =
 export const diagramInstruction =
   "Prefer Mermaid via render_mermaid (Pele) or one mermaid fence. Use flowchart LR for computations and dependencies, sequenceDiagram for messages, stateDiagram-v2 for lifecycles, erDiagram for schemas, classDiagram for types, mindmap for concepts, timeline for events, gantt for schedules, xychart-beta for trends and sankey-beta for quantities in motion. Use ASCII only when explicitly requested.";
 export const visualInstruction =
-  "Keep the outer background transparent. No card, page padding, toolbar or reset button. Folio supplies reset. Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
+  "Use Folio CSS tokens for UI and graphics. Use var(--ink) for text, --dim for labels, --line for guides, --surface for controls, --accent and --you for series, --onAccent on accent fills. Only add custom colors inside the drawing when needed to convey meaning. Keep the background transparent. For HTML use native controls, button.primary and inherited type. No outer card, page padding, toolbar or reset. Redraw canvas from computed tokens on foliothemechange. For simulations set window.folioState to flat public values for follow-ups.";
 export type Activity = NonNullable<Block["activity"]>;
 export const activities = {
   playground: {
@@ -123,7 +123,14 @@ export function formatPrompt(
       : "",
     diagramInstruction,
     "For interactive visuals use render_html or one html-live fence with self-contained CSS and JS, visible controls and initial results. No network or storage. Use html fences for HTML code and svg fences for static illustrations. Use show_image or Markdown for known project images or HTTPS URLs. Put each tool marker alone on an unfenced line.",
-    visualInstruction,
+    playground?.mode === "revise" ||
+    (exclude && tree.blocks[exclude]?.activity === "playground") ||
+    (blockOnly &&
+      /^(?:`{3,}|~{3,})(?:html-live|svg)\b/.test(
+        tree.blocks[sources[0]]?.text.trimStart() ?? ""
+      ))
+      ? visualInstruction
+      : "Before drawing custom HTML or SVG, call visual_style for Folio’s theme and controls.",
     settings?.provider === "go"
       ? "OpenCode tools: read project files and use websearch when available. No shell or edits."
       : "Codex tools: web_search and shell commands " +

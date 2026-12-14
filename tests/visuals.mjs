@@ -54,7 +54,8 @@ try {
     "~~~html-live",
     '<div id="slope" style="max-width:520px;margin:auto;background:var(--bg)"><label>Price <input type="range" min="1" max="20" value="12"></label>',
     "<style>output { background:var(--surface); color:var(--ink); }</style>",
-    '<output class="metric"></output></div>',
+    "<style>#slope input {accent-color:#108876} #slope button {background:#10685c;color:white}</style>",
+    '<button class="primary">Apply</button><button>Cancel</button><svg><circle fill="#10685c" r="3"/></svg><output class="metric"></output></div>',
     "<script>",
     'const price=document.querySelector("input"), result=document.querySelector("output");',
     'price.oninput=()=>{result.textContent="Margin "+(price.value-8)}; price.oninput();',
@@ -170,6 +171,29 @@ try {
         .evaluate((el) => getComputedStyle(el).backgroundColor),
       bg
     );
+    const colors = await frame.locator("#slope").evaluate((el) => {
+      const style = (selector) => getComputedStyle(el.querySelector(selector));
+      return [
+        style("input").accentColor,
+        style(".primary").backgroundColor,
+        style(".primary").color,
+        style("button:last-of-type").color,
+        style("circle").fill,
+      ];
+    });
+    const expected = await page.evaluate(() => {
+      const probe = document.createElement("span");
+      document.body.append(probe);
+      const values = ["--accent", "--accent", "--onAccent", "--ink"].map(
+        (name) => {
+          probe.style.color = "var(" + name + ")";
+          return getComputedStyle(probe).color;
+        }
+      );
+      probe.remove();
+      return values;
+    });
+    assert.deepEqual(colors, [...expected, "rgb(16, 104, 92)"]);
     assert.equal(await frame.locator("output").innerText(), "Margin 5");
     await page.waitForFunction(() => {
       const img = document.querySelector("img.mermaid");

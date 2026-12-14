@@ -4,7 +4,12 @@ import { test } from "node:test";
 import { Effect } from "effect";
 import { render } from "pele";
 
-import { diagramInstruction, formatPrompt } from "../src/domain/prompt.ts";
+import {
+  diagramInstruction,
+  formatPrompt,
+  promptFor,
+  visualInstruction,
+} from "../src/domain/prompt.ts";
 import { withTools } from "../src/server/tools.ts";
 
 async function connect(url: string) {
@@ -54,12 +59,14 @@ test("MCP discovers read-only visuals and places validated results within just t
             const { tools } = await list();
             assert.deepEqual(
               tools.map((t: { name: string }) => t.name).sort(),
-              ["render_html", "render_mermaid", "show_image"]
+              ["render_html", "render_mermaid", "show_image", "visual_style"]
             );
             for (const tool of tools) {
               assert.equal(tool.annotations.readOnlyHint, true);
               assert.equal(tool.annotations.openWorldHint, false);
-              assert.ok(tool.description && tool.inputSchema.required.length);
+              assert.ok(tool.description);
+              if (tool.name !== "visual_style")
+                assert.ok(tool.inputSchema.required.length);
             }
             assert.equal(
               (await use("render_mermaid", { diagram: "invalid" })).isError,
@@ -70,6 +77,8 @@ test("MCP discovers read-only visuals and places validated results within just t
                 .isError,
               true
             );
+            const style = await use("visual_style", {});
+            assert.equal(style.content[0].text, visualInstruction);
             const first = await use("render_html", {
               html: "<button>" + label + "</button>\n<!-- ``` -->",
             });
@@ -105,7 +114,7 @@ test("the prompt describes only the current provider's command permissions", () 
       prompt(provider, false),
       /Prefer Mermaid.*render_mermaid.*mermaid fence.*ASCII only when explicitly requested/
     );
-    assert.match(prompt(provider, false), /--accent.*foliothemechange/);
+    assert.doesNotMatch(prompt(provider, false), /--accent|foliothemechange/);
   }
   assert.match(prompt("go", false), /websearch.*No shell/);
   assert.match(prompt("codex", false), /web_search.*read-only sandbox/);
@@ -130,5 +139,28 @@ test("each recommended Mermaid form renders with the installed Pele", () => {
   ]) {
     assert.ok(diagramInstruction.includes(kind));
     assert.match(render(kind + "\n" + example).svg, /^<svg/, kind);
+  }
+});
+
+test("playground generation and revision receive theme guidance directly, explanations stay lean", () => {
+  const q = { id: "q", kind: "root" as const, text: "Try this", children: [] };
+  const tree = { roots: ["q"], blocks: { q } };
+  assert.ok(
+    promptFor(
+      { ...tree, blocks: { q: { ...q, activity: "playground" } } },
+      "q"
+    ).includes(visualInstruction)
+  );
+  for (const mode of ["revise", "explain"] as const) {
+    const prompt = formatPrompt(
+      tree,
+      "Try this",
+      undefined,
+      [],
+      undefined,
+      undefined,
+      { mode, values: [] }
+    );
+    assert.equal(prompt.includes(visualInstruction), mode === "revise");
   }
 });

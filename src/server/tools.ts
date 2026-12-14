@@ -12,10 +12,17 @@ import { diagramInstruction, visualInstruction } from "../domain/prompt.ts";
 
 const source = Schema.NonEmptyString.check(Schema.isMaxLength(150000));
 const visuals = Toolkit.make(
+  Tool.make("visual_style", {
+    description:
+      "Get Folio’s design guidance before creating HTML, canvas or SVG visuals.",
+    parameters: Tool.EmptyParams,
+    success: Schema.String,
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.OpenWorld, false),
   Tool.make("render_html", {
     description:
-      "Insert an interactive visual in the answer. Supply a responsive self-contained HTML fragment with inline CSS and JavaScript. No network, parent access or storage. " +
-      visualInstruction,
+      "Insert an interactive visual in the answer. Supply a responsive self-contained HTML fragment with inline CSS and JavaScript. No network, parent access or storage. Follow visual_style.",
     parameters: Schema.Struct({ html: source }),
     success: Schema.String,
   })
@@ -57,6 +64,7 @@ export function withTools<A extends { text: string }, E, R>(
       return `Place ${marker} on its own line in your final answer. Do not repeat the source.`;
     });
   const handlers = visuals.toLayer({
+    visual_style: () => Effect.succeed(visualInstruction),
     render_html: ({ html }) => insert(fencedCode("html-live", html)),
     render_mermaid: ({ diagram }) =>
       Effect.try({
