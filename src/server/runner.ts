@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { existsSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 
@@ -163,7 +164,13 @@ const exec = Effect.fn("Folio.exec")(function* (
   return output.trim();
 }, Effect.scoped);
 
-const addWorktree = Effect.fn("Folio.worktree")(function* (project: string) {
+// Reports the path of a new worktree before anything can write into it.
+type Keep = (worktree: string) => Effect.Effect<void, Error>;
+
+const addWorktree = Effect.fn("Folio.worktree")(function* (
+  project: string,
+  keep: Keep
+) {
   const repo = yield* exec("git", ["rev-parse", "--show-toplevel"], project);
   const path = join(
     homedir(),
@@ -173,13 +180,19 @@ const addWorktree = Effect.fn("Folio.worktree")(function* (project: string) {
   );
   if (!relative(repo, path).startsWith(".."))
     return yield* Effect.fail(Error("Worktree would be inside the repo"));
-  yield* exec("git", ["worktree", "add", "--detach", path, "HEAD"], project);
+  // A failed or stopped checkout can still leave a directory behind.
+  yield* exec(
+    "git",
+    ["worktree", "add", "--detach", path, "HEAD"],
+    project
+  ).pipe(Effect.onExit(() => (existsSync(path) ? keep(path) : Effect.void)));
   return path;
 });
 
 export function run(
   input: RequestData,
-  project = resolve(process.env.FOLIO_PROJECT || ".")
+  project = resolve(process.env.FOLIO_PROJECT || "."),
+  keep: Keep = () => Effect.void
 ): Effect.Effect<Answer, Error> {
   if (!input.prompt.trim()) return Effect.fail(Error("prompt is empty"));
   const resolved = resolveModel(input);
@@ -218,7 +231,9 @@ export function run(
           return yield* Effect.fail(Error("OpenCode returned no answer."));
         return { text };
       }
-      const worktree = input.write ? yield* addWorktree(project) : undefined;
+      const worktree = input.write
+        ? yield* addWorktree(project, keep)
+        : undefined;
       const cwd = worktree ?? project;
       const args = [
         "--search",
@@ -246,14 +261,8 @@ export function run(
         codexAnswer,
         env,
         input.prompt
-      ).pipe(
-        Effect.filterOrFail(Boolean, () => Error("Codex returned no answer.")),
-        Effect.mapError((e) =>
-          worktree
-            ? Error(e.message + " (worktree kept at " + worktree + ")")
-            : e
-        )
       );
+      if (!text) return yield* Effect.fail(Error("Codex returned no answer."));
       return { text, worktree };
     })
   ).pipe(Effect.provide(NodeServices.layer));

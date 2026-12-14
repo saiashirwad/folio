@@ -10,7 +10,7 @@ import { Change, applyChange, Conflict } from "../domain/changes.ts";
 import { resolveModel, Start, type Answer } from "../domain/contract.ts";
 import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
-import { runSettings, type Tree } from "../domain/tree.ts";
+import { runSettings, type Block, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 export class InvalidTree extends Error {}
 export class InvalidStoredWorkspace extends Error {
@@ -141,6 +141,8 @@ export function workspace(
         )
           throw new Conflict();
         if (!next.runId || next.runId === old?.runId) continue;
+        // A retry must not report the previous attempt's worktree as its own.
+        if (!next.rewrite) delete next.worktree;
         const settings = runSettings(next);
         if (
           next.state !== "running" ||
@@ -173,33 +175,78 @@ export function workspace(
       return version;
     });
   }
-  function finish(id: string, result: Answer | { error: string }) {
-    transaction(() => {
-      const job = db
-        .prepare("SELECT block FROM jobs WHERE id=? AND status='running'")
-        .get(id);
-      if (!job) return;
-      const state = read(),
-        tree = structuredClone(state.tree);
-      const b = tree?.blocks[String(job.block)];
-      if (tree && b?.runId === id) {
-        delete b.runId;
-        if ("error" in result) {
-          b.state = "error";
-          b.error = result.error;
-          if (!b.rewrite && b.settings?.write)
-            b.error += " Check ~/.folio/worktrees for partial edits.";
-        } else {
-          delete b.state;
-          delete b.error;
-          if (!b.rewrite) b.worktree = result.worktree;
-          finishAnswer(tree, b.id, result.text);
-        }
-        write(tree, state.revision + 1);
+  // Changes the block a job still owns. False once the job has left `status`.
+  function update(
+    id: string,
+    status: "queued" | "running",
+    change: (b: Block, tree: Tree) => void
+  ) {
+    const job = db
+      .prepare("SELECT block FROM jobs WHERE id=? AND status=?")
+      .get(id, status);
+    if (!job) return false;
+    const state = read(),
+      tree = structuredClone(state.tree);
+    const b = tree?.blocks[String(job.block)];
+    if (tree && b?.runId === id) {
+      change(b, tree);
+      write(tree, state.revision + 1);
+    }
+    return true;
+  }
+  function settle(
+    id: string,
+    status: "queued" | "running",
+    result: Answer | { error: string; worktree?: string }
+  ) {
+    const found = update(id, status, (b, tree) => {
+      delete b.runId;
+      if ("error" in result) {
+        b.state = "error";
+        b.error = result.error;
+        // A rewrite never writes, so any worktree on its block is older.
+        if (b.rewrite) return;
+        const worktree = result.worktree ?? b.worktree;
+        if (worktree) {
+          b.worktree = worktree;
+          b.error += " (worktree kept at " + worktree + ")";
+        } else if (status === "running" && b.settings?.write)
+          // The host can die between creating a worktree and recording it.
+          b.error += " Check ~/.folio/worktrees for partial edits.";
+      } else {
+        delete b.state;
+        delete b.error;
+        if (!b.rewrite) b.worktree = result.worktree;
+        finishAnswer(tree, b.id, result.text);
       }
+    });
+    if (found)
       db.prepare(
         "UPDATE jobs SET status=?,request=NULL,owner=NULL WHERE id=?"
       ).run("error" in result ? "error" : "done", id);
+  }
+  function finish(
+    id: string,
+    result: Answer | { error: string; worktree?: string }
+  ) {
+    transaction(() => settle(id, "running", result));
+  }
+  // Saved while the run is live, so a crash cannot lose the path.
+  function keep(id: string, worktree: string) {
+    transaction(() =>
+      update(id, "running", (b) => {
+        b.worktree = worktree;
+      })
+    );
+  }
+  // Stops a job that has no process yet. Returns the status it had.
+  function cancel(id: string) {
+    return transaction(() => {
+      const status = db
+        .prepare("SELECT status FROM jobs WHERE id=?")
+        .get(id)?.status;
+      if (status === "queued") settle(id, "queued", { error: "Stopped." });
+      return status;
     });
   }
   function recover() {
@@ -216,17 +263,28 @@ export function workspace(
       }
     }
   }
-  function claim() {
+  // Oldest first. A negative limit claims the whole queue.
+  function claim(limit = -1) {
     return transaction(() =>
       db
         .prepare(
-          "UPDATE jobs SET status='running', owner=? WHERE status='queued' RETURNING request"
+          "UPDATE jobs SET status='running', owner=? WHERE id IN (SELECT id FROM jobs WHERE status='queued' ORDER BY rowid LIMIT ?) RETURNING request"
         )
-        .all(process.pid)
+        .all(process.pid, limit)
         .map((row) =>
           Schema.decodeSync(Schema.fromJsonString(Start))(String(row.request))
         )
     );
   }
-  return { read, save, apply, claim, finish, recover, close: () => db.close() };
+  return {
+    read,
+    save,
+    apply,
+    claim,
+    keep,
+    cancel,
+    finish,
+    recover,
+    close: () => db.close(),
+  };
 }
