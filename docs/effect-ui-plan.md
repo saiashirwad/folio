@@ -4,7 +4,7 @@
 
 ## Freeze the comparison first
 
-Inspected main at `1d99b9ba10f067f1965863a2c85549ec4a2549bf`. The tree, store and concurrency suites passed (42 tests) in a disposable checkout. At implementation start resolve latest main again, record its full SHA in `docs/effect-ui-benchmarks.md` and capture production traces **before** changing code. Keep that baseline fixed. Reconcile later main changes before release and rerun affected cases.
+Inspected main at `1d99b9ba10f067f1965863a2c85549ec4a2549bf`. The tree, store and concurrency suites passed (42 tests) in a disposable checkout. At implementation start resolve latest main again, record its full SHA in `docs/benchmarks/` and capture production traces **before** changing code. Keep that baseline fixed. Reconcile later main changes before release and rerun affected cases.
 
 Trace these observed paths separately. Their relative costs are unmeasured.
 
@@ -25,11 +25,41 @@ Integration owns dependencies, config, benchmark harness, shared test fixtures a
 
 ## Fable owns domain, persistence and transport
 
-- In `src/domain/changes.ts` keep the existing schema `Change { id, roots?, blocks }` with before/after root order and nullable before/after block pairs. Child order lives on the parent. Add a tagged `Operation` for edit, insert, remove, move, fold, combine, rewrite, Ask, retry and server completion. Pass generated IDs and run IDs in explicitly. Export pure `plan(index, operation, changeId) -> Change | Conflict` and `rebase(index, change) -> Change | Conflict`. Preserve concurrent insertions and verify run ownership. Derive undo from accepted pairs with a fresh ID.
-- In `src/domain/tree.ts` build `Index` once from Tree with ID lookup, ordered roots and child-to-parent lookup. Copy only touched records and changed lists in planning. Apply validated pairs to owner-local maps after commit, updating parent links, source references and stale summaries along affected paths. Return touched IDs, changed order owners (null for roots) and old/new ancestors. Never spread the full record dictionary. Check cycles and references locally, reserve `intact` for snapshot boundaries and tests.
-- In `src/domain/workspace.ts` define `Delta { revision, change }`. Keep GET `/workspace` for bootstrap/export/recovery and POST `/changes` returning `{ revision }`. Add GET `/changes?since=N` returning contiguous canonical deltas, 204 when current or 410 on a retention gap. In `src/server/{http,workspace}.ts` transactionally write affected rows, root order when changed, increment revision, append canonical delta and retain change ID receipts beyond journal pruning. Duplicate POST returns original revision. Include server corrections and job transitions in the journal. Publish cache changes only after commit.
-- Keep job creation atomic with Ask and answer insertion atomic with settlement. Preserve prompt validation, worktree attribution, restart handling and independent job concurrency. Quarantine malformed jobs individually. Return specific Stop failures. Navigation has no authority to stop jobs.
-- In `src/client/web/sync.ts` supply a project-scoped Effect service with `events: Stream<Ready | Applied | Rejected | Connection>`, `submit(change): Effect<void, SaveError>` and `stop(runId): Effect<void, StopError>`. Ready carries snapshot and pending changes, Applied carries Delta, Rejected carries ID, reason and recoverable body. Resolve submit after durable local enqueue. Serialize dependent submissions, retry the same ID after disconnect, consume deltas in revision order and reconcile pending pairs over confirmed data. A POST receipt alone cannot advance the read cursor. On gaps recover then replay. Preserve IndexedDB and localStorage fallback, existing outbox, unsynced, settings and navigation keys. Surface storage failures and conflicts with retry/export and explicit set-aside.
+### Shared contract
+
+Freeze the existing Block and Change schemas, including nullable before/after pairs. A typed operation (edit, insert, remove, move, fold, combine, rewrite, Ask, retry or completion) carries every generated ID. Plan against an indexed view. Only the server merges the original pairs into the authoritative state. Undo issues a fresh change.
+
+```ts
+type Index = {
+  tree: Tree;
+  parent: Map<string, string>;
+  citedBy: Map<string, Set<string>>;
+};
+type Delta = {
+  revision: number;
+  put: Block[];
+  del: string[];
+  roots?: string[];
+};
+type Page = { epoch: string; head: number; deltas: Delta[] };
+type Receipt = { epoch: string; revision: number };
+```
+
+Keep the existing ID dictionary for direct lookup. In a write transaction, stage touched blocks, root order, parent and reverse citation changes in a sparse overlay. Later operations in that transaction read earlier writes. Check child existence, single ownership, reachability, cycles, surviving children and citations of removed blocks, and running block ownership. Walk old and new ancestor paths for summary invalidation. Use indexed paths for prompt construction too. After COMMIT publish the staged changes to the index. Reload on external revision mismatch. Test rollback after staged writes and settling two corrupt jobs in one claim.
+
+### Delivery
+
+- Bootstrap with GET /workspace returning the snapshot, revision and epoch. GET /changes?since=N&epoch=E returns contiguous after-images from N+1, 204 at head or 410 on epoch mismatch, ahead of head or missing history. Bound the journal and prune inside the transaction. Recover on 410 with a snapshot and pending replay.
+- POST /changes sends the immutable original body and a protocol version header. Keep the header on other mutating requests too. Reject stale clients with 426 before writing. Persist affected rows, ordering, canonical corrections, job transitions, revision, delta and receipt atomically. Keep receipts beyond journal retention. Duplicate IDs receive the original revision. Assign canonical after-images directly to confirmed state.
+- Keep the read cursor separate from receipts. Replay pending changes over confirmed state for display only. Retire a change after its receipt and a matching epoch cursor at or beyond that revision. On local conflict preserve the draft and the original queued bytes. A 409 keeps the queue recoverable for export, retry or explicit set-aside. Never send a rebased before-image.
+- Own sync in project scope across navigation. Keep existing storage keys and both browser stores. Seed monotonic ordering from restored entries, serialize dependent edits and tolerate duplicate replay from two tabs. Warn on storage failure and keep sending from memory. Stop waits for its Ask to reach the host and surfaces the specific failure. Keep independent jobs concurrent.
+
+### Acceptance fixtures
+
+1. Two clients edit T0 to T1 and T2. In either order the second POST gets 409 even after a poll. The original request remains exportable.
+2. Drop the response after a committed Ask, reload and replay the same bytes twice after journal pruning. Recover through 410. Expect one job, one answer, one receipt and no rollback of visible text.
+3. Invalid model on retry yields a delta with an error, cleared obsolete worktree and invalidated branch summary. A different session completing must preserve local focus, draft, selection, scroll and frame.
+4. Test storage exhaustion, immediate Stop, backwards clock between insert and edit, current cursor after restore, and concurrent child insertion during deletion. Count visits and bytes for a single edit, a many-source Ask and a wide sibling insertion separately.
 
 ## Sonnet owns Effect UI and browser behavior
 
@@ -41,7 +71,7 @@ Integration owns dependencies, config, benchmark harness, shared test fixtures a
 
 ## Migration and reversal
 
-Rehearse on an isolated copy with fake agents. Quiesce writers, save a consistent SQLite backup (including WAL contents), verify integrity and retain old assets, schema version and browser queues. In one transaction decode and validate `workspace.tree`, populate `blocks(id, json)`, root order and revision metadata, initialize the journal at that revision, preserve jobs and receipts, compare reconstructed snapshot and set user_version last. Test interruption, corrupt input, repeat open and old unsent changes. Invalidate stale service-worker assets and require old tabs to reload before writes.
+Rehearse on an isolated copy with fake agents. Quiesce writers, save a consistent SQLite backup (including WAL contents), verify integrity and retain old assets, schema version and browser queues. In one transaction decode and validate `workspace.tree`, populate `blocks(id, json)`, root order and revision metadata, initialize the journal at that revision, preserve jobs and receipts, compare reconstructed snapshot and set user_version last. Test interruption, corrupt input, repeat open and old unsent changes. Keep changes and jobs table layouts intact for positional legacy inserts. Put the journal in its own table. Replace the old workspace tree with a deliberately invalid tombstone at a positive revision so an old server fails closed. Test this with the baseline reader. Rotate the epoch on restore, including restores reusing revision numbers. Test reload handling for obsolete clients.
 
 Before reopening writes, rollback by restoring verified backup and matching client/server assets. After writes, freeze again and back up the new database. Materialize current records into the legacy workspace row at current revision in a copy, retaining current jobs and receipts. Validate with the old reader, compare IDs/order/content, reopen offline queues and check duplicate replay before switching. If validation fails, stay on the new copy and preserve both backups. Never rewind accepted edits or rerun completed jobs.
 
