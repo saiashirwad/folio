@@ -8,7 +8,7 @@ export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 const notRaster = "Not a PNG, JPEG, GIF or WebP image";
 const failure = (message: string) => Effect.fail(Error(message));
 const attempt = <A>(io: () => Promise<A>, message: string) =>
-  Effect.tryPromise({ try: io, catch: () => Error(message) });
+  Effect.tryPromise({ try: io, catch: (cause) => Error(message, { cause }) });
 const leaves = (path: string) =>
   isAbsolute(path) || path.split(sep)[0] === "..";
 
