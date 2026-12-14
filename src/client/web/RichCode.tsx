@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { Check, Copy, Code2, ChartNoAxesCombined } from "lucide-react";
+import { Code2, ChartNoAxesCombined } from "lucide-react";
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "../react.ts";
@@ -139,36 +139,14 @@ export default function RichCode({
   const diagram = language === "mermaid" || language === "svg";
   const { ref, paper } = usePaper(diagram || language === "html-live");
   const [raw, toggle] = useState(false);
-  const [copy, label] = useState("Copy");
   if (language === "html-live")
     return (
       <figure className="playground" ref={ref}>
         {paper && <Interactive key={source} source={source} paper={paper} />}
       </figure>
     );
-  async function copySource() {
-    try {
-      await navigator.clipboard.writeText(source);
-      label("Copied");
-    } catch {
-      label("Copy failed");
-    }
-    setTimeout(() => label("Copy"), 1600);
-  }
   return (
     <figure className={diagram && !raw ? "rich drawing" : "rich"} ref={ref}>
-      <figcaption>
-        {diagram && (
-          <button type="button" onClick={() => toggle(!raw)}>
-            {raw ? <ChartNoAxesCombined /> : <Code2 />}
-            {raw ? (language === "mermaid" ? "Diagram" : "Preview") : "Source"}
-          </button>
-        )}
-        <button type="button" onClick={() => void copySource()}>
-          {copy === "Copied" ? <Check /> : <Copy />}
-          {copy}
-        </button>
-      </figcaption>
       {diagram && !raw && paper && (
         <Diagram
           key={language + source}
@@ -179,6 +157,12 @@ export default function RichCode({
       )}
       {(raw || !diagram) && (
         <Syntax key={language + source} language={language} source={source} />
+      )}
+      {diagram && (
+        <button type="button" onClick={() => toggle(!raw)}>
+          {raw ? <ChartNoAxesCombined /> : <Code2 />}
+          {raw ? (language === "mermaid" ? "Diagram" : "Preview") : "Source"}
+        </button>
       )}
     </figure>
   );
