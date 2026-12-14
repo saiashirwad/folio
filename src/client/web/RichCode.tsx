@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { Effect } from "effect";
 import { Interactive } from "./Interactive.tsx";
 import {
   Check,
@@ -8,49 +9,30 @@ import {
   RotateCcw,
 } from "lucide-react";
 
-let diagrams: Promise<(typeof import("mermaid"))["default"]> | undefined;
-function engine() {
-  return (diagrams ??= import("mermaid").then(({ default: mermaid }) => {
-    mermaid.initialize({
-      startOnLoad: false,
-      securityLevel: "strict",
-      htmlLabels: false,
-      suppressErrorRendering: true,
-      theme: "neutral",
-      fontFamily: "system-ui",
-    });
-    return mermaid;
-  }));
-}
 function Diagram({ source, svg }: { source: string; svg: boolean }) {
   const [picture, setPicture] = useState<string>();
   const [failed, fail] = useState(false);
   useEffect(() => {
-    if (svg) {
-      setPicture(
-        "data:image/svg+xml;charset=utf-8," +
-          encodeURIComponent(source.toWellFormed()),
-      );
-      return;
-    }
-    let disposed = false;
-    void engine()
-      .then(async (m) => {
-        if (disposed) return;
-        const { svg } = await m.render("folio-" + crypto.randomUUID(), source);
-        // Keep generated SVG out of the app DOM.
-        if (!disposed)
+    // Keep both hand-authored and Pele-generated SVG outside the app DOM.
+    const drawing = svg
+      ? Effect.succeed(source)
+      : Effect.tryPromise(async () => {
+          const { render } = await import("pele");
+          return render(source).svg;
+        });
+    const controller = new AbortController();
+    Effect.runFork(
+      Effect.match(drawing, {
+        onFailure: () => fail(true),
+        onSuccess: (markup) =>
           setPicture(
-            "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg),
-          );
-      })
-      .catch((e) => {
-        console.warn("Mermaid render failed", e);
-        if (!disposed) fail(true);
-      });
-    return () => {
-      disposed = true;
-    };
+            "data:image/svg+xml;charset=utf-8," +
+              encodeURIComponent(markup.toWellFormed()),
+          ),
+      }),
+      { signal: controller.signal },
+    );
+    return () => controller.abort();
   }, [source, svg]);
   if (failed)
     return (
@@ -63,6 +45,7 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
     );
   return picture ? (
     <img
+      className={svg ? undefined : "mermaid"}
       alt={svg ? "SVG illustration" : "Mermaid diagram"}
       src={picture}
       onError={() => fail(true)}

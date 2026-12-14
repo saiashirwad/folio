@@ -75,6 +75,21 @@ try {
     });
     await row("Reply to " + question).waitFor();
   }
+  const paper = (label) =>
+    row(label).evaluate((el) => getComputedStyle(el).backgroundColor);
+  for (const colorScheme of ["light", "dark"]) {
+    await p.emulateMedia({ colorScheme });
+    assert.equal(await paper("Keep a history"), await paper("Deleting a word"));
+    assert.notEqual(
+      await paper("Keep a history"),
+      await paper("Reply to First question"),
+    );
+    assert.equal(
+      await paper("Reply to First question"),
+      await paper("A nested example"),
+    );
+  }
+  await p.emulateMedia({ colorScheme: "light" });
   const { blocks } = (await snapshot()).tree;
   for (const q of ["First question", "Second question"]) {
     const question = Object.values(blocks).find((b) => b.text === q);
@@ -204,6 +219,8 @@ try {
     undefined,
     { timeout: 12000 },
   );
+  const diagram = await p.locator(".rich img").getAttribute("src");
+  assert.match(decodeURIComponent(diagram), /class="pele pele-flowchart"/);
   assert.equal(await p.locator(".rich").count(), 3);
   await p.getByRole("button", { name: "Source", exact: true }).click();
   await p.getByText("flowchart LR", { exact: false }).waitFor();

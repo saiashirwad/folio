@@ -339,6 +339,22 @@ main {
 }
 .kids.top {
   padding-left: 0;
+  --paper: light-dark(#f6f8fb, #181b20);
+  --next-paper: light-dark(#eef3f9, #1e242d);
+}
+/* Only a new exchange switches paper. Headings and lists stay on the same sheet. */
+.kids.top,
+li[data-kind="question"] {
+  background: var(--paper);
+  border-radius: 6px;
+}
+.kids > ul {
+  --parent-paper: var(--paper);
+  --reply-paper: var(--next-paper);
+}
+li[data-kind="question"] {
+  --paper: var(--reply-paper);
+  --next-paper: var(--parent-paper);
 }
 .guide {
   position: absolute;
@@ -380,7 +396,7 @@ li.running > .kids > .guide::before {
   display: flex;
   align-items: flex-start;
   border-radius: 5px;
-  --row: var(--bg);
+  --row: var(--paper, var(--bg));
   background: var(--row);
 }
 .row.active {
@@ -1056,7 +1072,7 @@ li[data-list]:has(+ li:not([data-list])) {
   margin-bottom: 6px;
 }
 .row[data-kind="answer"]:not(.selected) {
-  --row: var(--bg);
+  --row: var(--paper, var(--bg));
 }
 .row[data-kind="answer"] > :is(.fold, .dot) {
   opacity: 0;
@@ -1127,6 +1143,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   background: var(--side);
 }
 .rich figcaption {
+  background: var(--side);
   display: flex;
   user-select: none;
   align-items: center;
@@ -1157,6 +1174,13 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   display: block;
   background: #fff;
   padding: 12px;
+}
+.rich:has(img.mermaid) {
+  background: white;
+}
+.rich img.mermaid {
+  width: auto;
+  margin-inline: auto;
 }
 .rich small {
   display: block;
