@@ -13,6 +13,8 @@ export type Composer = {
 const state = <A>(value: A) => Atom.keepAlive(Atom.make(value));
 
 export const treeAtom = state<Tree>({ blocks: {}, roots: [] });
+export type Layout = "Steps" | "Flat" | "Focus";
+export const layoutAtom = state<Layout>("Steps");
 export const focusAtom = state("");
 export const activeAtom = state("");
 export const editingAtom = state<string | null>(null);
@@ -53,6 +55,7 @@ export const promptPreviewAtom = Atom.make((get) => {
 
 // Composer-only atoms stay out of this snapshot so typing never invalidates every row.
 export type View = Tree & {
+  layout: Layout;
   focus: string;
   active: string;
   selected: string[];
@@ -61,6 +64,7 @@ export type View = Tree & {
 };
 export const viewAtom = Atom.make((get): View => ({
   ...get(treeAtom),
+  layout: get(layoutAtom),
   focus: get(focusAtom),
   active: get(activeAtom),
   selected: get(selectedAtom),

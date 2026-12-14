@@ -31,11 +31,17 @@ export function path(tree: Tree, id: string) {
   while (parent.has(ids[0])) ids.unshift(parent.get(ids[0])!);
   return ids;
 }
-export function visible(tree: Tree, focus: string, includeFolded = false) {
+export function visible(
+  tree: Tree,
+  focus: string,
+  includeFolded = false,
+  single = false,
+) {
   const list: string[] = [];
   function visit(id: string) {
     list.push(id);
     const b = tree.blocks[id];
+    if (single && id !== focus && b.kind === "question") return;
     if (includeFolded || !b.collapsed || id === focus)
       b.children.forEach(visit);
   }

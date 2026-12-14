@@ -115,7 +115,7 @@ try {
   await row("Shared insight").waitFor();
   await p.locator(".source").first().click();
   await p.getByRole("heading", { name: "First question" }).waitFor();
-  await p.locator(".roots button").last().click();
+  await p.locator(".roots li > button:first-child").last().click();
   await p.setViewportSize({ width: 390, height: 844 });
   await p.waitForFunction(() => !document.querySelector(".side-open"));
   if (process.env.MOBILE) await p.screenshot({ path: process.env.MOBILE });

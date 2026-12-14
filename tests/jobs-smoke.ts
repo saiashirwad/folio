@@ -70,12 +70,19 @@ echo '{"type":"turn.completed"}'
   await p.getByText("Stopped.", { exact: true }).waitFor();
   for (const pid of pids)
     assert.throws(() => process.kill(pid, 0), { code: "ESRCH" });
-  await p.locator(".roots button").filter({ hasText: "SlowNotebook" }).click();
+  await p
+    .locator(".roots li > button:first-child")
+    .filter({ hasText: "SlowNotebook" })
+    .click();
   const resume = p.waitForRequest("**/result");
   await p.reload();
   await resume;
   assert.equal(await p.getByText("Hidden progress").count(), 0);
-  await p.locator(".roots button").filter({ hasText: "undo" }).first().click();
+  await p
+    .locator(".roots li > button:first-child")
+    .filter({ hasText: "undo" })
+    .first()
+    .click();
   writeFileSync(join(tmp, "finish"), "");
   await p.waitForFunction(() =>
     localStorage
@@ -85,7 +92,10 @@ echo '{"type":"turn.completed"}'
       ?.includes("Only the final answer."),
   );
   assert.equal(await p.getByText("Only the final answer.").count(), 0);
-  await p.locator(".roots button").filter({ hasText: "SlowNotebook" }).click();
+  await p
+    .locator(".roots li > button:first-child")
+    .filter({ hasText: "SlowNotebook" })
+    .click();
   await p.getByText("Only the final answer.", { exact: true }).waitFor();
   assert.equal(await file("starts"), "started");
   console.log(

@@ -1,5 +1,6 @@
 import { parents, visible } from "../../domain/tree.ts";
 import {
+  layoutAtom,
   activeAtom,
   composerAtom,
   editingAtom,
@@ -18,6 +19,7 @@ export function bindKeys({ registry, actions }: Store) {
     const focus = registry.get(focusAtom);
     const active = registry.get(activeAtom);
     const busy = registry.get(composerAtom) || registry.get(editingAtom);
+    if ((e.target as HTMLElement)?.closest(".side,select")) return;
     if (e.key === "Escape") {
       if (busy) actions.cancel();
       else if (registry.get(selectedAtom).length) actions.clearSelection();
@@ -35,10 +37,22 @@ export function bindKeys({ registry, actions }: Store) {
     )
       return;
     if (mod && e.key !== "Enter" && e.key !== " ") return;
-    const list = visible(tree, focus),
+    const single = registry.get(layoutAtom) === "Focus";
+    const list = visible(tree, focus, false, single),
       i = list.indexOf(active),
       b = tree.blocks[active];
     if (!b) return;
+    if (
+      single &&
+      active !== focus &&
+      b.kind === "question" &&
+      ["ArrowRight", "Enter", " "].includes(e.key) &&
+      !mod
+    ) {
+      e.preventDefault();
+      actions.zoom(active);
+      return;
+    }
     switch (e.key) {
       case "ArrowUp":
       case "ArrowDown": {

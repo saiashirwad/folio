@@ -6,7 +6,7 @@ Folio is a personal reading and coding workspace. Answers read as prose. Select 
 
 Use Node 24.22+ or 26 and pnpm. Run `pnpm install`, then `pnpm dev` and visit http://127.0.0.1:4317. To inspect a different local checkout, start with `FOLIO_PROJECT=/absolute/path/to/repo pnpm dev`. The server serves a production build on loopback. Restart to pick up source changes.
 
-The default is a local SPA. Before sharing a project, outlines live only in browser storage for that origin and project. Use one tab. Clearing browser data loses unsynced work.
+The default is a local SPA. Before sharing a project, outlines live only in browser storage for that origin and project. Large folios move from localStorage to IndexedDB when the browser rejects a write for exceeding its quota. Use one tab. Clearing browser data loses unsynced work.
 
 ## Pair a phone
 
@@ -23,19 +23,23 @@ The devices share the tree, including folds. Cursor, focus and model choices are
 
 ## Reading and editing
 
+Open any sidebar **Example** to add an editable session. Try the queue simulator, a two-device editing conflict, or the service split discussion. The last example has 14 nested follow-ups under **When to split**. Search includes archived titles. Archiving keeps the full discussion and hides it from Active.
+
+Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
+
 Use **New topic** for a fresh request. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
 
-| Outside an editor | Action |
-| --- | --- |
-| ↑ / ↓ | Move between visible blocks |
-| Space | Fold or expand a branch |
-| ← / → | Fold or go to parent, expand or go to first child |
-| Enter / Shift+Enter | Insert sibling / child |
-| Tab / Shift+Tab | Indent / outdent with descendants |
-| Option+↑ / Option+↓ | Reorder siblings |
-| E / A | Edit / ask |
-| Cmd+Enter / Escape | Zoom into a branch / go up one level |
-| Shift+Space | Select or deselect for a combined request |
+| Outside an editor   | Action                                            |
+| ------------------- | ------------------------------------------------- |
+| ↑ / ↓               | Move between visible blocks                       |
+| Space               | Fold or expand a branch                           |
+| ← / →               | Fold or go to parent, expand or go to first child |
+| Enter / Shift+Enter | Insert sibling / child                            |
+| Tab / Shift+Tab     | Indent / outdent with descendants                 |
+| Option+↑ / Option+↓ | Reorder siblings                                  |
+| E / A               | Edit / ask                                        |
+| Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
+| Shift+Space         | Select or deselect for a combined request         |
 
 Type `## Heading` in a block to create a heading. Markdown tables, fenced code and diagrams are single blocks. Use a `mermaid` fence for diagrams rendered exclusively by [Pele](https://pele.run) or a `text` fence to preserve ASCII drawings. Use **Source** to inspect a diagram and **Copy** for raw code. Invalid diagrams show the source. Inside fenced code and pipe tables, Enter inserts a line. Cmd/Ctrl+Enter saves.
 
@@ -70,5 +74,7 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 - `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
 ## Checks
+
+Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of replies, storage recovery and the examples in a disposable workspace.
 
 Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and run `pnpm smoke:phone` and `pnpm smoke:jobs` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.

@@ -1,3 +1,4 @@
+import { addExample, type Example } from "../../domain/example.ts";
 import { Effect, Cause, Exit } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 import type { RequestData, Answer } from "../../domain/contract.ts";
@@ -13,6 +14,8 @@ import {
   type Tree,
 } from "../../domain/tree.ts";
 import {
+  layoutAtom,
+  type Layout,
   activeAtom,
   composerAtom,
   draftAtom,
@@ -41,6 +44,9 @@ export type Ports = {
 
 export type Actions = {
   zoom(id: string): void;
+  archive(id: string): void;
+  openExample(example: Example): void;
+  setLayout(layout: Layout): void;
   toggle(id: string): void;
   activate(id: string): void;
   // Activate and bring into view.
@@ -171,6 +177,38 @@ export function createStore(
 
   const actions: Actions = {
     zoom,
+    archive(id) {
+      if (!tree().roots.includes(id)) return;
+      const current = path(tree(), focus())[0] === id;
+      change((t) => {
+        t.blocks[id].archived = !t.blocks[id].archived;
+      });
+      if (current && tree().blocks[id].archived) {
+        const next = tree().roots.find((k) => !tree().blocks[k].archived);
+        if (next) zoom(next);
+      }
+    },
+    openExample(example) {
+      let id = tree().roots.find(
+        (k) => tree().blocks[k].example === example.title,
+      );
+      if (!id)
+        change((t) => {
+          id = addExample(t, example);
+        });
+      zoom(id!);
+    },
+    setLayout(layout) {
+      registry.set(layoutAtom, layout);
+      if (layout === "Focus") {
+        const active = registry.get(activeAtom);
+        const branch = path(tree(), active)
+          .slice(path(tree(), focus()).length)
+          .reverse()
+          .find((k) => tree().blocks[k].kind === "question");
+        if (branch) zoom(branch);
+      }
+    },
     activate,
     cursor,
     cancel,
@@ -322,7 +360,8 @@ export function createStore(
         registry.set(selectedAtom, []);
       } else {
         cancel();
-        cursor(k);
+        if (registry.get(layoutAtom) === "Focus") zoom(k);
+        else cursor(k);
       }
       launch(k);
     },

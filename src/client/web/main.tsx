@@ -1,3 +1,4 @@
+import { Effect, Exit } from "effect";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { connectWorkspace } from "./sync.ts";
@@ -14,7 +15,13 @@ import "./style.css";
 
 // Composition root: local session, then the shared workspace, then the UI.
 const project: string = (await (await fetch("/project")).json()).project;
-const local = restoreSession(readStored(project));
+const saved = await Effect.runPromiseExit(readStored(project));
+if (Exit.isFailure(saved)) {
+  document.getElementById("root")!.textContent =
+    "Couldn’t open your saved folio. Check browser storage access and reload.";
+  throw Error("Storage unavailable");
+}
+const local = restoreSession(saved.value);
 const sync = await connectWorkspace(project, local.tree);
 if (sync) mount(sync);
 
@@ -36,7 +43,9 @@ function mount(
   registry.subscribe(
     sessionAtom,
     (session) => {
-      if (!saveSession(project, session)) registry.set(storageFullAtom, true);
+      Effect.runCallback(saveSession(project, session), {
+        onExit: (exit) => registry.set(storageFullAtom, Exit.isFailure(exit)),
+      });
     },
     { immediate: true },
   );

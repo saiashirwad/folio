@@ -7,13 +7,18 @@ import { control, line } from "./helpers.ts";
 import { Prose } from "./Prose.tsx";
 import { Status } from "./Status.tsx";
 
-function Row({ id, v }: { id: string; v: ViewProps }) {
+function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
   const b = v.blocks[id];
   if (!b) return null;
   const { actions } = v;
   const composing = v.composer?.mode === "ask" && v.composer.target === id;
   const has = b.children.length > 0;
-  const open = !b.collapsed || composing;
+  const link =
+    v.layout === "Focus" &&
+    b.kind === "question" &&
+    !composing &&
+    v.editing !== id;
+  const open = (!b.collapsed || composing) && !link;
   const running = b.state === "running";
   const selected = v.selected.includes(id);
   const cls = [
@@ -29,6 +34,8 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
     <li
       data-kind={b.kind}
       data-heading={b.heading}
+      data-level={depth}
+      data-limit={depth > 3 || v.layout !== "Steps" ? true : undefined}
       data-list={b.marker}
       data-indented={b.indented || undefined}
       className={running ? "running" : undefined}
@@ -52,7 +59,7 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
           b.kind === "answer" || control(e) || actions.edit(id)
         }
       >
-        {has ? (
+        {has && !link ? (
           <button
             className="fold"
             aria-expanded={open}
@@ -75,8 +82,23 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
           <i />
         </button>
         <div className="body">
+          {b.kind === "question" && !link && (
+            <button
+              className="depth"
+              aria-label={"Focus level " + depth}
+              title="Focus this question"
+              onClick={() => actions.zoom(id)}
+            >
+              ↳ {depth}
+            </button>
+          )}
           {b.quote && <blockquote className="quote">{b.quote}</blockquote>}
-          {v.editing === id ? (
+          {link ? (
+            <button className="enter-branch" onClick={() => actions.zoom(id)}>
+              {b.text}
+              <ChevronRight />
+            </button>
+          ) : v.editing === id ? (
             <Editor id={id} v={v} />
           ) : (
             <div className="text">
@@ -151,7 +173,7 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
         </div>
       </div>
       {open && (has || composing || running) && (
-        <Kids id={id} v={v} composing={composing} />
+        <Kids id={id} v={v} composing={composing} depth={depth} />
       )}
     </li>
   );
@@ -162,7 +184,9 @@ export function Kids({
   v,
   composing,
   top,
+  depth = 0,
 }: {
+  depth?: number;
   id: string;
   v: ViewProps;
   composing: boolean;
@@ -177,9 +201,15 @@ export function Kids({
             <Composer v={v} />
           </li>
         )}
-        {b.children.map((c) => (
-          <Row key={c} id={c} v={v} />
-        ))}
+        {b.children.map((c) => {
+          const child = v.blocks[c];
+          const deeper =
+            child.kind === "question" ||
+            child.kind === "note" ||
+            child.indented ||
+            (b.marker && child.marker);
+          return <Row key={c} id={c} v={v} depth={depth + (deeper ? 1 : 0)} />;
+        })}
         {b.state === "running" && !b.children.length && (
           <li className="pending" aria-label="Working">
             <i />
@@ -188,7 +218,7 @@ export function Kids({
           </li>
         )}
       </ul>
-      {!top && b.kind !== "answer" && (
+      {!top && b.kind !== "answer" && depth < 3 && v.layout === "Steps" && (
         <button
           className="guide"
           tabIndex={-1}

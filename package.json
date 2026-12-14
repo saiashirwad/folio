@@ -11,6 +11,7 @@
     "phone": "vite build && node server.ts --phone",
     "smoke": "node tests/smoke.mjs",
     "smoke:jobs": "node tests/jobs-smoke.ts",
+    "smoke:stress": "node tests/stress.ts",
     "smoke:phone": "node tests/phone-smoke.ts",
     "smoke:visuals": "node tests/visuals.mjs"
   },
@@ -19,6 +20,7 @@
     "@fontsource-variable/dm-sans": "5.3.1",
     "effect": "4.2.1",
     "highlight.js": "11.12.0",
+    "idb-keyval": "6.3.0",
     "lucide-react": "1.91.0",
     "pele": "1.13.0",
     "react": "19.3.1",

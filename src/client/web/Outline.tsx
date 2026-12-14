@@ -1,3 +1,4 @@
+import { Sidebar } from "./Sidebar.tsx";
 import React, { useEffect, useRef, useState } from "react";
 import { ArrowUp, Combine, ListPlus, PanelLeft, Plus } from "lucide-react";
 import { path, type Block } from "../../domain/tree.ts";
@@ -32,6 +33,36 @@ export default function Outline() {
       ?.querySelector(`[data-block="${CSS.escape(v.active)}"]`)
       ?.scrollIntoView({ block: "nearest" });
   }, [v.active]);
+  const layoutOrigin = useRef<string | null>(null);
+  const switchLayout = (next: typeof v.layout) => {
+    if (next === "Focus") {
+      const rows = [
+        ...main.current!.querySelectorAll<HTMLElement>(".row[data-block]"),
+      ];
+      const anchor =
+        rows.find(
+          (row) =>
+            row.classList.contains("active") &&
+            row.getBoundingClientRect().top >= 44 &&
+            row.getBoundingClientRect().top < innerHeight,
+        ) ??
+        rows.find(
+          (row) => row.getBoundingClientRect().bottom > innerHeight * 0.35,
+        );
+      if (anchor) actions.activate(anchor.dataset.block!);
+      layoutOrigin.current = focus;
+    }
+    actions.setLayout(next);
+    if (
+      v.layout === "Focus" &&
+      layoutOrigin.current &&
+      trail.includes(layoutOrigin.current)
+    ) {
+      actions.zoom(layoutOrigin.current);
+      actions.cursor(focus);
+      layoutOrigin.current = null;
+    }
+  };
   const closeOverlay = () => {
     if (!matchMedia(wide).matches) setSide(false);
   };
@@ -47,45 +78,13 @@ export default function Outline() {
   const asking = composer?.mode === "ask" && composer.target === focus;
   return (
     <div className={side ? "app side-open" : "app"}>
-      <nav className="side" aria-label="Outlines">
-        <div className="brand">
-          <span>Folio</span>
-          <button aria-label="New topic" title="New topic" onClick={newTopic}>
-            <Plus />
-          </button>
-        </div>
-        <ul className="roots">
-          {roots.map((id) => (
-            <li key={id}>
-              <button
-                className={trail[0] === id ? "current" : undefined}
-                aria-current={trail[0] === id ? "page" : undefined}
-                onClick={() => go(id)}
-              >
-                <i className={blocks[id]?.state || undefined} />
-                <span>{line(blocks[id])}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <dl className="keys">
-          <dt>↵</dt>
-          <dd>sibling</dd>
-          <dt>⇥</dt>
-          <dd>indent</dd>
-          <dt>␣</dt>
-          <dd>fold</dd>
-          <dt>A</dt>
-          <dd>ask</dd>
-          <dt>E</dt>
-          <dd>edit</dd>
-          <dt>⌘↵</dt>
-          <dd>zoom</dd>
-        </dl>
-        <div className="project" title={v.project}>
-          <bdi>{v.project}</bdi>
-        </div>
-      </nav>
+      <Sidebar
+        v={v}
+        current={trail[0]}
+        go={go}
+        newTopic={newTopic}
+        close={closeOverlay}
+      />
       <button
         className="scrim"
         aria-label="Close outlines"
@@ -103,24 +102,53 @@ export default function Outline() {
             <PanelLeft />
           </button>
           <ol className="crumbs" aria-label="Path">
-            {trail.map((id, i) => (
-              <li key={id}>
-                {i < trail.length - 1 ? (
-                  <button onClick={() => actions.zoom(id)}>
-                    {line(blocks[id], 40)}
-                  </button>
-                ) : (
-                  <span aria-current="location">{line(blocks[id], 40)}</span>
-                )}
-              </li>
-            ))}
+            {trail
+              .filter((_, i) => i === 0 || i >= trail.length - 2)
+              .map((id) => (
+                <li key={id}>
+                  {id !== focus ? (
+                    <button onClick={() => actions.zoom(id)}>
+                      {line(blocks[id], 40)}
+                    </button>
+                  ) : (
+                    <span aria-current="location">{line(blocks[id], 40)}</span>
+                  )}
+                </li>
+              ))}
           </ol>
+          <select
+            className="layout"
+            aria-label="Reply layout"
+            title="Reply layout"
+            disabled={!!composer || !!v.editing}
+            value={v.layout}
+            onChange={(e) => switchLayout(e.target.value as typeof v.layout)}
+          >
+            <option>Steps</option>
+            <option>Flat</option>
+            <option>Focus</option>
+          </select>
           <button aria-label="New topic" className="new" onClick={newTopic}>
             <Plus />
             <span>New topic</span>
           </button>
         </div>
-        <div className="page">
+        <div className="page" data-layout={v.layout}>
+          {v.layout === "Focus" && trail.length > 1 && (
+            <button
+              className="back-level"
+              onClick={() =>
+                actions.zoom(
+                  trail
+                    .slice(0, -1)
+                    .reverse()
+                    .find((k) => blocks[k].kind === "question") ?? trail[0],
+                )
+              }
+            >
+              ← {line(blocks[trail.at(-2)!], 85)}
+            </button>
+          )}
           {standalone && <Composer v={v} />}
           {f ? (
             <>

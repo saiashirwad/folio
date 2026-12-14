@@ -14,6 +14,8 @@ export const BlockSchema = Schema.Struct({
   ),
   marker: Schema.optional(Schema.String),
   indented: Schema.optional(Schema.Boolean),
+  archived: Schema.optional(Schema.Boolean),
+  example: Schema.optional(Schema.String),
   collapsed: Schema.optional(Schema.Boolean),
   runId: Schema.optional(RunId),
   state: Schema.optional(Schema.Literals(["running", "error"])),
