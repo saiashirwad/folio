@@ -1,5 +1,5 @@
-import { visible } from "../../domain/tree.ts";
 import type { Store } from "../state/store.ts";
+import { blockRow } from "./helpers.ts";
 
 // The keys that act on the block under the cursor.
 const commands = new Set([
@@ -20,13 +20,14 @@ const commands = new Set([
 export function bindKeys(store: Store) {
   const { actions } = store;
   function keys(e: KeyboardEvent) {
-    if (e.defaultPrevented || e.isComposing) return;
+    if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element))
+      return;
     const mod = e.metaKey || e.ctrlKey;
     const tree = store.view();
     const { focus, active, parent } = tree;
     const busy = tree.composer || tree.editing;
     // A focused button or link owns the keys that press it or leave it.
-    const control = (e.target as HTMLElement)?.closest("a[href],button");
+    const control = e.target.closest("a[href],button");
     if (
       control &&
       ["Enter", " ", "Tab"].includes(e.key) &&
@@ -34,7 +35,7 @@ export function bindKeys(store: Store) {
     )
       return;
     if (
-      (e.target as HTMLElement)?.closest(
+      e.target.closest(
         ".crumbs,.reading-map,.side,dialog,select,summary,.status,.play-actions,.prompt-bubble,.snapshot,.ask-options,.ask-menu,.respond"
       )
     )
@@ -49,11 +50,9 @@ export function bindKeys(store: Store) {
       return;
     }
     if (
-      (e.target as HTMLElement)?.closest(".section-nav") ||
+      e.target.closest(".section-nav") ||
       busy ||
-      (e.target as HTMLElement)?.closest(
-        "textarea,input,select,[contenteditable=true]"
-      )
+      e.target.closest("textarea,input,select,[contenteditable=true]")
     )
       return;
     if (mod && e.key !== "Enter" && e.key !== " ") return;
@@ -62,12 +61,7 @@ export function bindKeys(store: Store) {
     if (!b || !commands.has(e.key)) return;
     // A compact prompt shows only its bubble. Open it before a key can act on it.
     const step = (e.key === "ArrowUp" || e.key === "ArrowDown") && !e.altKey;
-    if (
-      !step &&
-      document.querySelector(
-        `.compact-prompt[data-block="${CSS.escape(active)}"]`
-      )
-    ) {
+    if (!step && blockRow(active)?.classList.contains("compact-prompt")) {
       e.preventDefault();
       actions.keyboard(true);
       return;
@@ -88,20 +82,18 @@ export function bindKeys(store: Store) {
       case "ArrowDown": {
         const up = e.key === "ArrowUp";
         if (e.altKey) actions.move(active, up ? "up" : "down");
-        else {
-          const list = visible(tree, focus, false, single);
-          const i = list.indexOf(active);
-          actions.cursor(list[i + (up ? -1 : 1)] || active);
-        }
+        else actions.step(up);
         break;
       }
       case "ArrowLeft":
         if (active !== focus && b.children.length && !b.collapsed)
           actions.toggle(active);
-        else if (active !== focus) actions.cursor(parent.get(active)!);
         else {
           const p = parent.get(active);
-          if (p) actions.zoom(p);
+          if (p) {
+            if (active === focus) actions.zoom(p);
+            else actions.cursor(p);
+          }
         }
         break;
       case "ArrowRight": {

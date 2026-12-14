@@ -27,6 +27,8 @@ export const ChromeProps = Schema.Struct({
   model: Schema.String,
   // From restoreAppearance() at startup. The chrome owns them afterwards.
   initialPreferences: Preferences,
+  initialWide: Schema.Boolean,
+  initialDark: Schema.Boolean,
 });
 
 export const ChromeEvents = UiSchema.TaggedEnum({
@@ -95,17 +97,23 @@ const closeOverlay = ChromeDef.update(($) =>
 
 export const ChromeNoDeps = ChromeDef.make({
   init: ({ props }) => ({
-    side: false,
-    wide: false,
+    side: props.initialWide,
+    wide: props.initialWide,
     settings: false,
     preferences: props.initialPreferences,
-    systemDark: false,
+    systemDark: props.initialDark,
   }),
   update: {
-    ChangedViewport: ($, message) =>
-      $.evolve({ wide: message.wide, side: message.wide }),
-    ChangedColorScheme: ($, message) =>
-      $.combine((at) => at.evolve({ systemDark: message.dark }), appearance),
+    ChangedViewport: ($, { wide: matches }) =>
+      $.model.wide === matches
+        ? $.model
+        : $.evolve({ wide: matches, side: matches }),
+    ChangedColorScheme: ($, { dark: matches }) => {
+      if (matches === $.model.systemDark) return $.model;
+      if ($.model.preferences.mode !== "system")
+        return $.evolve({ systemDark: matches });
+      return $.combine((at) => at.evolve({ systemDark: matches }), appearance);
+    },
     ChangedPreferences: ($, { preferences }) =>
       $.combine((at) => at.evolve({ preferences }), appearance),
     ToggledSidebar: ($) => $.evolve({ side: !$.model.side }),

@@ -62,19 +62,23 @@ export class FindReadingAnchor extends Command.Service<FindReadingAnchor>()(
   static readonly layer = this.toLayer(
     Effect.succeed(() =>
       Effect.sync(() => {
-        const rows = [
-          ...document.querySelectorAll<HTMLElement>("main .row[data-block]"),
-        ];
-        const anchor =
-          rows.find(
-            (row) =>
-              row.classList.contains("active") &&
-              row.getBoundingClientRect().top >= 44 &&
-              row.getBoundingClientRect().top < innerHeight
-          ) ??
-          rows.find(
-            (row) => row.getBoundingClientRect().bottom > innerHeight * 0.35
-          );
+        const main = document.querySelector("main");
+        let anchor = main?.querySelector<HTMLElement>(".row.active");
+        const top = anchor?.getBoundingClientRect().top;
+        if (main && (top === undefined || top < 44 || top >= innerHeight)) {
+          // Rows follow document order. Only measure the rows needed to locate
+          // the reading position when the cursor is off screen.
+          const rows = main.getElementsByClassName("row");
+          let lo = 0,
+            hi = rows.length;
+          while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (rows[mid].getBoundingClientRect().bottom <= innerHeight * 0.35)
+              lo = mid + 1;
+            else hi = mid;
+          }
+          anchor = rows.item(lo) as HTMLElement | null;
+        }
         return BarMessage.FoundReadingAnchor({
           anchor: anchor?.dataset.block ?? null,
         });

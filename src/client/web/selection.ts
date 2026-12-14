@@ -65,11 +65,11 @@ function readPick(): Pick | null {
 // could not tell a press on the row from one on a control inside it, and the
 // text selection belongs to the document. Presses go straight to the store, so
 // a key pressed right after a click finds the click applied. Reports the
-// selected passage, and keeps the active row in view.
+// selected passage.
 export const TrackReader = Mount.makeStream(
   "TrackReader",
-  { args: { active: Schema.String } },
-  (node: HTMLElement, _args, changes) =>
+  {},
+  (node: HTMLElement) =>
     Stream.callback<Pick | null, never, Folio>(
       Effect.fnUntraced(function* (queue) {
         const store = yield* Folio;
@@ -77,7 +77,9 @@ export const TrackReader = Mount.makeStream(
         const modified = (e: MouseEvent) =>
           e.metaKey || e.ctrlKey || e.shiftKey;
         const row = (e: Event) =>
-          (e.target as HTMLElement).closest<HTMLElement>(".row[data-block]");
+          e.target instanceof Element
+            ? e.target.closest<HTMLElement>(".row[data-block]")
+            : null;
         const listen = <K extends keyof DocumentEventMap>(
           target: HTMLElement | Document | Window,
           type: K,
@@ -108,8 +110,8 @@ export const TrackReader = Mount.makeStream(
           else if (store.view().active !== id) actions.activate(id);
         });
         yield* listen(node, "dblclick", (e) => {
-          if (control(e.target)) return;
-          const target = e.target as HTMLElement;
+          const target = e.target;
+          if (!(target instanceof Element) || control(target)) return;
           const head = target.closest<HTMLElement>(".head[data-focus]");
           const id =
             head?.dataset.focus ??
@@ -126,15 +128,6 @@ export const TrackReader = Mount.makeStream(
         };
         yield* listen(document, "selectionchange", () => pick(readPick()));
         yield* listen(window, "scroll", () => pick(null), true);
-        yield* Stream.runForEach(changes, ({ active }) =>
-          Effect.sync(() =>
-            requestAnimationFrame(() =>
-              node
-                .querySelector(`[data-block="${CSS.escape(active)}"]`)
-                ?.scrollIntoView({ block: "nearest" })
-            )
-          )
-        ).pipe(Effect.forkScoped);
       })
     )
 );

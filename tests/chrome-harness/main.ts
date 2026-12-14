@@ -8,6 +8,8 @@ import { examples } from "../../src/client/web/chrome/examples.ts";
 import {
   Chrome,
   ChromeEvents,
+  wide,
+  dark,
   projectBar,
   projectSidebar,
   restoreAppearance,
@@ -39,6 +41,8 @@ for (let s = 1; s <= 8; s++) {
 }
 
 const initialPreferences = restoreAppearance();
+const initialWide = matchMedia(wide).matches;
+const initialDark = matchMedia(dark).matches;
 const state = {
   focus: "article",
   layout: initialPreferences.layout as Layout,
@@ -125,6 +129,8 @@ const App = Html.component({
           provider: state.provider,
           model: state.model,
           initialPreferences,
+          initialWide,
+          initialDark,
         },
         slots: {
           page: h.div
@@ -135,7 +141,7 @@ const App = Html.component({
                 h.div
                   .key(id)
                   .class("row", id === focus && "active")
-                  .attr("data-block", id)
+                  .attrs({ id: `folio-row-${id}`, "data-block": id })
                   .children(h.p(tree.blocks[id].text))
               )
             ),

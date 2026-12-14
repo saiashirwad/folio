@@ -27,6 +27,7 @@ export function equal(a: unknown, b: unknown): boolean {
 export type Index = {
   tree: Tree;
   parent: Map<string, string>;
+  position: Map<string, number>;
   citedBy: Map<string, Set<string>>;
   runningIds: Set<string>;
 };
@@ -49,8 +50,11 @@ export type Outline = {
 const own = (tree: Tree, id: string) =>
   Object.hasOwn(tree.blocks, id) ? tree.blocks[id] : undefined;
 
-function link({ parent, citedBy, runningIds }: Index, b: Block) {
-  for (const child of b.children) parent.set(child, b.id);
+function link({ parent, position, citedBy, runningIds }: Index, b: Block) {
+  for (const [at, child] of b.children.entries()) {
+    parent.set(child, b.id);
+    position.set(child, at);
+  }
   for (const source of b.sources ?? []) {
     const citing = citedBy.get(source);
     if (citing) citing.add(b.id);
@@ -58,9 +62,12 @@ function link({ parent, citedBy, runningIds }: Index, b: Block) {
   }
   if (b.state === "running") runningIds.add(b.id);
 }
-function unlink({ parent, citedBy, runningIds }: Index, b: Block) {
-  for (const child of b.children)
-    if (parent.get(child) === b.id) parent.delete(child);
+function unlink({ parent, position, citedBy, runningIds }: Index, b: Block) {
+  for (const child of b.children) {
+    if (parent.get(child) !== b.id) continue;
+    parent.delete(child);
+    position.delete(child);
+  }
   for (const source of b.sources ?? []) {
     const citing = citedBy.get(source);
     if (citing?.delete(b.id) && !citing.size) citedBy.delete(source);
@@ -71,6 +78,7 @@ export function indexTree(tree: Tree): Index {
   const index: Index = {
     tree,
     parent: new Map(),
+    position: new Map(),
     citedBy: new Map(),
     runningIds: new Set(),
   };
@@ -141,6 +149,7 @@ export function stage(index: Index) {
   // Citations added (true) and withdrawn (false), by cited block.
   const cited = new Map<string, Map<string, boolean>>();
   let roots: string[] | undefined;
+  let rootIds: Set<string> | undefined;
   // How things stood before the writes that `seal` has not yet checked.
   let prior = new Map<string, Block | undefined>();
   let priorRoots: string[] | undefined;
@@ -204,11 +213,14 @@ export function stage(index: Index) {
       }
     }
     const top = currentRoots();
-    // Built only for a change of structure, never for an edit of text.
-    let rootIds: Set<string> | undefined;
-    const isRoot = (id: string) => (rootIds ??= new Set(top)).has(id);
+    // Until the root list changes, the original parent index determines
+    // membership even for a block that has since moved or been deleted.
+    const isRoot = (id: string) =>
+      rootIds
+        ? rootIds.has(id)
+        : !index.parent.has(id) && Object.hasOwn(base.blocks, id);
     if (priorRoots) {
-      if (new Set(top).size !== top.length) throw new Conflict();
+      if (rootIds?.size !== top.length) throw new Conflict();
       for (const id of priorRoots) if (!isRoot(id)) moved.push(id);
       const had = new Set(priorRoots);
       for (const id of top) if (!had.has(id)) moved.push(id);
@@ -267,6 +279,7 @@ export function stage(index: Index) {
     setRoots(next: string[]) {
       priorRoots ??= currentRoots();
       roots = next;
+      rootIds = new Set(next);
     },
     // Checks the writes since the last seal and drops the summaries they
     // outdate. Throws Conflict and leaves the stage unusable when they break
@@ -295,3 +308,51 @@ export function stage(index: Index) {
   };
 }
 export type Stage = ReturnType<typeof stage>;
+
+// Move one row in outline order. Only the edges between this row and its
+// neighbor matter, even in a wide article. A hidden cursor restarts at focus.
+export function neighbor(
+  { tree: { blocks }, parent, position }: Index,
+  focus: string,
+  active: string,
+  up: boolean,
+  single: boolean
+): string {
+  const open = (id: string) => {
+    const b = blocks[id];
+    if (id === focus) return !b.collapsed || !b.summary;
+    return !b.collapsed && !(single && b.kind === "question");
+  };
+  for (let id = active; id !== focus;) {
+    const above = parent.get(id);
+    if (!above || !open(above)) return up ? active : focus;
+    id = above;
+  }
+  if (!up && open(active)) {
+    const first = blocks[active].children.find((id) => blocks[id]);
+    if (first) return first;
+  }
+  for (let id = active; id !== focus;) {
+    const above = parent.get(id)!;
+    const siblings = blocks[above].children;
+    const dir = up ? -1 : 1;
+    for (
+      let i = position.get(id)! + dir;
+      i >= 0 && i < siblings.length;
+      i += dir
+    ) {
+      let next = siblings[i];
+      if (!blocks[next]) continue;
+      if (!up) return next;
+      while (open(next)) {
+        const last = blocks[next].children.findLast((key) => blocks[key]);
+        if (!last) break;
+        next = last;
+      }
+      return next;
+    }
+    if (up) return above;
+    id = above;
+  }
+  return active;
+}

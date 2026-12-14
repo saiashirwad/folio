@@ -43,15 +43,20 @@ export const AttachMenu = Mount.makeStream(
               items[
                 (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
                   items.length
-              ].focus();
+              ]?.focus();
             }
           };
           // Hiding first lets the browser hand focus back before the choice
           // removes the menu. It has to run on the window: handling the click
           // removes the menu, and its own listeners, before they are reached.
           const choose = (e: Event) => {
-            const target = e.target as Element;
-            if (!menu.contains(target) || !target.closest("button")) return;
+            const target = e.target;
+            if (
+              !(target instanceof Element) ||
+              !menu.contains(target) ||
+              !target.closest("button")
+            )
+              return;
             menu.hidePopover();
             if (clearSelection) getSelection()?.removeAllRanges();
           };

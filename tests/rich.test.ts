@@ -71,7 +71,7 @@ test("only relative and web addresses survive", () => {
     assert.equal(safeUrl(url), "");
 });
 
-test("Markdown keeps raw HTML as text and blanks unsafe addresses", () => {
+test("Markdown keeps raw HTML as text and removes unsafe destinations", () => {
   const html = toHtml(
     parse(
       "block",
@@ -84,7 +84,8 @@ test("Markdown keeps raw HTML as text and blanks unsafe addresses", () => {
     )
   );
   assert.doesNotMatch(html, /<(?:img src=x|script)/);
-  assert.doesNotMatch(html, /javascript:|data:image/);
+  assert.doesNotMatch(html, /javascript:|data:image|href=/);
+  assert.match(html, /<a>a<\/a>/);
   assert.match(html, /&#x3C;img src=x onerror=alert\(1\)>/);
 });
 

@@ -6,7 +6,11 @@ import type { Store } from "../state/store.ts";
 export function bindRouter(store: Store) {
   const { actions } = store;
   const has = (id: string) => Object.hasOwn(store.view().blocks, id);
+  let waiting = false;
   const read = () => {
+    // Back and Forward can run again before the blur commits. Read the
+    // current address once the editor settles, never a captured destination.
+    if (waiting) return;
     const id = routeBlock(location.pathname);
     if (id && has(id)) {
       if (id !== store.view().focus) {
@@ -18,11 +22,7 @@ export function bindRouter(store: Store) {
           field instanceof HTMLTextAreaElement &&
           field.value.trim()
         ) {
-          const settled = store.subscribe(() => {
-            if (store.view().editing) return;
-            settled();
-            actions.zoom(id);
-          });
+          waiting = true;
           field.blur();
         } else actions.zoom(id);
       }
@@ -39,11 +39,14 @@ export function bindRouter(store: Store) {
       setTimeout(() => notice.remove(), 5000);
     }
   };
-  read();
-  window.addEventListener("popstate", read);
   let shown = store.view().focus;
   const stop = store.subscribe(() => {
-    const id = store.view().focus;
+    const { focus: id, editing } = store.view();
+    if (waiting) {
+      if (id === shown && editing) return;
+      waiting = false;
+      if (id === shown) return read();
+    }
     if (id === shown) return;
     shown = id;
     const path = blockPath(id);
@@ -53,6 +56,8 @@ export function bindRouter(store: Store) {
     if (from && !has(from)) history.replaceState(null, "", path);
     else history.pushState(null, "", path);
   });
+  read();
+  window.addEventListener("popstate", read);
   return () => {
     stop();
     window.removeEventListener("popstate", read);

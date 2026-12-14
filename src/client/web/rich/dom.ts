@@ -65,8 +65,12 @@ export const ObservePaper = Mount.makeStream(
         Effect.sync(() => {
           const root = document.documentElement;
           const row = node.closest(".row") ?? root;
+          let last: string | undefined;
           const send = () => {
-            Queue.offerUnsafe(queue, getComputedStyle(row).backgroundColor);
+            const color = getComputedStyle(row).backgroundColor;
+            if (color === last) return;
+            last = color;
+            Queue.offerUnsafe(queue, color);
           };
           const observer = new MutationObserver(send);
           observer.observe(root, { attributeFilter: ["style"] });

@@ -2,7 +2,7 @@ import { Effect } from "effect";
 
 import type { Change } from "../../domain/changes.ts";
 import { addExample, type Example } from "../../domain/example.ts";
-import { applyDelta, indexTree } from "../../domain/indexed.ts";
+import { applyDelta, indexTree, neighbor } from "../../domain/indexed.ts";
 import { setText } from "../../domain/markdown.ts";
 import { defaults, type Preferences } from "../../domain/preferences.ts";
 import { activities, type Activity } from "../../domain/prompt.ts";
@@ -43,8 +43,6 @@ export type Ports = {
   reveal(id: string): void;
   scrollTop(): number;
   scrollTo(top: number): void;
-  // The row the reader is looking at, to keep when the layout changes.
-  anchor(): string | undefined;
 };
 
 export type Actions = {
@@ -52,8 +50,7 @@ export type Actions = {
   archive(id: string): void;
   openExample(example: Example): void;
   setLayout(layout: Layout): void;
-  // setLayout from the reader: keeps the place when entering or leaving Focus.
-  switchLayout(layout: Layout): void;
+  step(up: boolean): void;
   toggle(id: string): void;
   activate(id: string): void;
   // Activate and bring into view.
@@ -87,8 +84,6 @@ export type Actions = {
   setModel(m: string): void;
   setWrite(w: boolean): void;
   setDraft(text: string): void;
-  setPreferences(preferences: Preferences): void;
-  setSystemDark(dark: boolean): void;
   // Adopt a tree from another device. `touched` names every block added,
   // replaced or removed since the last call, so only those are read. Without it
   // the whole tree is copied and indexed.
@@ -103,6 +98,7 @@ export type Store = {
   view(): View;
   // Called once after each action that changed the state.
   subscribe(listener: () => void): () => void;
+  subscribeCursor(id: string, listener: () => void): () => void;
   // Called once after each action that edited the tree, with all its edits.
   // A tree adopted through replaceTree is not a change.
   changes(sink: (change: Change) => void): () => void;
@@ -143,8 +139,6 @@ export function createStore(
     write: false,
     provider: session.provider,
     models: session.models,
-    preferences,
-    systemDark: false,
   };
 
   let view: View | undefined;
@@ -154,6 +148,10 @@ export function createStore(
   let dirty = false;
   let edited: Edited | undefined;
   const listeners = new Set<() => void>();
+  // A cursor move changes at most two mounted rows.
+  const cursors = new Map<string, () => void>();
+  let active = fields.active;
+  let keyboard = fields.keyboard;
   const sinks = new Set<(change: Change) => void>();
   function touched(reader: boolean) {
     dirty = true;
@@ -184,6 +182,13 @@ export function createStore(
     if (sent) for (const sink of sinks) sink(sent);
     if (!dirty) return;
     dirty = false;
+    if (active !== fields.active || keyboard !== fields.keyboard) {
+      const previous = active;
+      active = fields.active;
+      keyboard = fields.keyboard;
+      if (previous !== active) cursors.get(previous)?.();
+      cursors.get(active)?.();
+    }
     for (const listener of listeners) listener();
   }
   function change(fn: (t: Draft) => void) {
@@ -246,9 +251,6 @@ export function createStore(
       })
     );
   }
-  // Where the reader was before the Focus layout narrowed the view.
-  let layoutOrigin: string | null = null;
-
   const raw: Actions = {
     zoom,
     archive(id) {
@@ -287,23 +289,16 @@ export function createStore(
         if (branch) zoom(branch);
       }
     },
-    switchLayout(layout) {
-      const was = fields.layout;
-      const focus = fields.focus;
-      const from = path(focus);
-      if (layout === "Focus") {
-        const anchor = ports.anchor();
-        if (anchor) activate(anchor);
-        layoutOrigin = focus;
-      }
-      actions.setLayout(layout);
-      if (was !== "Focus") return;
-      const origin = layoutOrigin;
-      layoutOrigin = null;
-      if (origin && from.includes(origin)) {
-        zoom(origin);
-        cursor(focus);
-      }
+    step(up) {
+      cursor(
+        neighbor(
+          index,
+          fields.focus,
+          fields.active,
+          up,
+          fields.layout === "Focus"
+        )
+      );
     },
     activate,
     cursor,
@@ -314,8 +309,6 @@ export function createStore(
     setProvider: (p) => set({ provider: p, write: false }),
     setModel: (m) =>
       set({ models: { ...fields.models, [fields.provider]: m } }),
-    setPreferences: (next) => set({ preferences: next }),
-    setSystemDark: (dark) => set({ systemDark: dark }),
     toggle(id) {
       const b = tree.blocks[id];
       if (!b || (id === fields.focus && !b.summary)) return;
@@ -350,20 +343,24 @@ export function createStore(
       set({ editing: null });
     },
     add(id, child, quote) {
-      const p = child || id === fields.focus ? id : index.parent.get(id)!;
+      if (!Object.hasOwn(tree.blocks, id)) return;
+      const siblingParent = id === fields.focus ? id : index.parent.get(id);
+      if (!siblingParent) return;
+      const p = child ? id : siblingParent;
       const k = crypto.randomUUID();
       change((t) => {
         const parent = t.edit(p);
         parent.collapsed = false;
         const note = t.insert("note", "", p, k);
-        if (quote) {
-          note.quote = quote;
+        if (quote) note.quote = quote;
+        // insert appends. A quoted child goes first, a sibling follows its target.
+        if (p !== id || quote) {
           parent.children.pop();
-          parent.children.unshift(k);
-        }
-        if (p !== id) {
-          parent.children.pop();
-          parent.children.splice(parent.children.indexOf(id) + 1, 0, k);
+          parent.children.splice(
+            p === id ? 0 : parent.children.indexOf(id) + 1,
+            0,
+            k
+          );
         }
       });
       cursor(k);
@@ -447,6 +444,7 @@ export function createStore(
       activate(id);
       set({
         composer: {
+          key: crypto.randomUUID(),
           mode: "ask",
           target: id,
           quote,
@@ -487,11 +485,25 @@ export function createStore(
       change((t) => {
         t.edit(id).collapsed = false;
       });
-      set({ composer: { mode: "ask", target: id, quote, playground } });
+      set({
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "ask",
+          target: id,
+          quote,
+          playground,
+        },
+      });
     },
     newRoot() {
       cancel();
-      set({ composer: { mode: "new", target: fields.focus } });
+      set({
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "new",
+          target: fields.focus,
+        },
+      });
     },
     combine() {
       if (!fields.selected.length) return;
@@ -499,7 +511,11 @@ export function createStore(
       set({
         draft:
           "Bring these ideas together. Where do they agree, and what should I explore next?",
-        composer: { mode: "combine", target: fields.focus },
+        composer: {
+          key: crypto.randomUUID(),
+          mode: "combine",
+          target: fields.focus,
+        },
       });
     },
     explore(id, activity, quote) {
@@ -596,6 +612,7 @@ export function createStore(
         // Keep unsent words, but never carry write access or detached context
         // into a new topic when another device removes the original target.
         const recovered: Composer = {
+          key: crypto.randomUUID(),
           mode: "new",
           target: settled.focus,
           recovered: true,
@@ -649,6 +666,12 @@ export function createStore(
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    subscribeCursor(id, listener) {
+      cursors.set(id, listener);
+      return () => {
+        if (cursors.get(id) === listener) cursors.delete(id);
+      };
     },
     changes(sink) {
       sinks.add(sink);

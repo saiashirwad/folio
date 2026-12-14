@@ -3,6 +3,7 @@ import { Html } from "@effect/ui/html";
 import { Effect, Option, Queue, Schema, Stream } from "effect";
 
 import { Playground as Ask } from "../../../domain/workspace.ts";
+import { blockRow } from "../helpers.ts";
 import { icon } from "../icons.ts";
 import { PlaygroundLinks, Theme } from "./contract.ts";
 import { ObservePaper } from "./dom.ts";
@@ -121,9 +122,9 @@ const RevealBlock = Command.make(
   { args: { target: Schema.String } },
   ({ target }) =>
     Effect.sync(() => {
-      const element = document.querySelector(
-        `[data-block="${CSS.escape(target)}"], [data-focus="${CSS.escape(target)}"]`
-      );
+      const element =
+        blockRow(target) ??
+        document.querySelector(`[data-focus="${CSS.escape(target)}"]`);
       element?.scrollIntoView({ block: "start" });
       return !!element;
     })

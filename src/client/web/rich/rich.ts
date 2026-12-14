@@ -127,7 +127,8 @@ function renderer(h: H, theme: Theme, links: PlaygroundLinks | undefined) {
         )
       : node.children;
     if (tagName === "a") {
-      if (String(properties.href ?? "").startsWith("#")) {
+      if (!attrs.href) return h.span.children(content.map(draw));
+      if (attrs.href.startsWith("#")) {
         delete attrs["aria-describedby"];
         const label = node.children.map(text).join("");
         if (properties.dataFootnoteRef !== undefined && label)

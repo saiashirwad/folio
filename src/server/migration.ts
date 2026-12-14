@@ -3,7 +3,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { equal } from "../domain/indexed.ts";
@@ -149,7 +149,7 @@ export function restoreDatabase(from: string, file: string) {
 
 if (import.meta.main) {
   const [command, a, b] = process.argv.slice(2);
-  if (command === "file" && a) console.log(databaseFile(a));
+  if (command === "file" && a) console.log(databaseFile(resolve(a)));
   else if (command === "backup" && a && b) backupDatabase(a, b);
   else if (command === "legacy" && a && b) legacyCopy(a, b);
   else if (command === "restore" && a && b)

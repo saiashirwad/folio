@@ -23,7 +23,7 @@ const sample = () => {
   insert(tree, "answer", "First", "root", "a");
   return tree;
 };
-function setup(tree = sample(), patch: Partial<Ports> = {}) {
+function setup(tree = sample()) {
   const ports: Ports = {
     stop: () => Effect.void,
     confirm: () => true,
@@ -31,8 +31,6 @@ function setup(tree = sample(), patch: Partial<Ports> = {}) {
     reveal() {},
     scrollTop: () => 0,
     scrollTo() {},
-    anchor: () => undefined,
-    ...patch,
   };
   return createStore(
     "/project",
@@ -288,6 +286,25 @@ test("an edit replaces only the blocks it touches and sends them as one change",
   check();
 });
 
+test("quoted siblings keep their neighbours and invalid add targets are ignored", () => {
+  const tree = sample();
+  insert(tree, "answer", "Second", "root", "b");
+  insert(tree, "root", "Other", undefined, "other");
+  const store = setup(tree);
+  const { actions } = store;
+  const server = mirror(store);
+  actions.add("a", false, "Fir");
+  const state = store.get();
+  assert.deepEqual(state.blocks.root.children, ["a", state.editing, "b"]);
+  assert.equal(state.blocks[state.editing!].quote, "Fir");
+  server.check();
+  actions.add("missing", false);
+  actions.add("missing", true);
+  actions.add("other", false);
+  actions.add("other", true);
+  assert.equal(store.get(), state);
+});
+
 test("structural edits match the server's merge of the changes they send", () => {
   const tree = sample();
   insert(tree, "answer", "Second", "root", "b");
@@ -415,7 +432,9 @@ test("an incremental removal keeps the unsent words of its composer", () => {
   live.root = { ...live.root, children: [] };
   actions.replaceTree(next, new Set(["a", "root"]));
   const state = store.get();
-  assert.deepEqual(state.composer, {
+  const { key, ...recovered } = state.composer!;
+  assert.notEqual(key, current.composer?.key);
+  assert.deepEqual(recovered, {
     mode: "new",
     target: "root",
     recovered: true,
@@ -440,18 +459,4 @@ test("unfolding a block leaves a summary completed elsewhere until its branch ch
   assert.equal(server.blocks.a.summary, undefined);
   assert.equal(server.blocks.a.collapsed, false);
   assert.equal(server.blocks.a.children.length, 1);
-});
-
-test("leaving the Focus layout returns to where the reader was", () => {
-  const tree = sample();
-  insert(tree, "question", "Why?", "a", "q");
-  insert(tree, "answer", "Because", "q", "qa");
-  const store = setup(tree, { anchor: () => "qa" });
-  const { actions } = store;
-  actions.switchLayout("Focus");
-  assert.equal(store.get().layout, "Focus");
-  assert.equal(store.get().focus, "q");
-  actions.switchLayout("Steps");
-  assert.equal(store.get().focus, "root");
-  assert.equal(store.get().active, "q");
 });

@@ -40,7 +40,6 @@ function setup() {
       reveal() {},
       scrollTop: () => 0,
       scrollTo() {},
-      anchor: () => undefined,
     }
   );
 }

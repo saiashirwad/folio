@@ -11,6 +11,8 @@ import type { Playground, Rewrite } from "../../domain/workspace.ts";
 import type { Provider } from "./session.ts";
 
 export type Composer = {
+  // A fresh form for each opening, even when its target stays the same.
+  key: string;
   recovered?: boolean;
   target: string;
   quote?: string | undefined;
@@ -45,8 +47,7 @@ export type Form = {
   provider: Provider;
   models: Navigation["models"];
 };
-export type State = View &
-  Form & { preferences: Preferences; systemDark: boolean };
+export type State = View & Form;
 
 export const modelOf = (form: Pick<Form, "models" | "provider">) =>
   form.models[form.provider];
@@ -116,7 +117,10 @@ export function promptPreview(state: State) {
 
 // Revisions are ordinary child questions, so a playground's versions follow
 // from the branch around it. Undefined for a block without versions.
-export function playgroundLinksOf(view: View, id: string) {
+export function playgroundLinksOf(
+  view: Tree & Pick<View, "parent">,
+  id: string
+) {
   const b = view.blocks[id];
   if (!b || !isPlayground(b)) return;
   const children: { key: string; title: string }[] = [];

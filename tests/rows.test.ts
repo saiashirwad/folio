@@ -176,6 +176,19 @@ test("a change replayed after its history was pruned gets its first receipt and 
   );
 });
 
+test("replacement refuses stale receipts without repeating a completed Ask", (t) => {
+  const { store, open } = saved(t);
+  const asked = ask(outline(), "Answer once");
+  store.apply(asked.change);
+  store.claim();
+  store.finish(asked.runId, { text: "Once" });
+  assert.equal(store.save({ revision: 3, tree: outline() }), 4);
+  const after = store.read();
+  assert.throws(() => open().apply(asked.change), Conflict);
+  assert.deepEqual(store.read(), after);
+  assert.deepEqual(store.claim(), []);
+});
+
 test("a failed write leaves rows, journal and index at the last commit", (t) => {
   const { store, open, file } = saved(t);
   const raw = new DatabaseSync(file);
@@ -195,6 +208,21 @@ test("a failed write leaves rows, journal and index at the last commit", (t) => 
   // The same bytes then save as if never tried.
   assert.equal(store.apply(asked.change), 2);
   assert.equal(store.claim().length, 1);
+});
+
+test("polling for the oldest queued job skips completed history", (t) => {
+  const { file } = saved(t);
+  const raw = new DatabaseSync(file);
+  t.after(() => raw.close());
+  const plan = raw
+    .prepare(
+      "EXPLAIN QUERY PLAN SELECT id, request FROM jobs WHERE status='queued' ORDER BY rowid LIMIT 1"
+    )
+    .all()
+    .map((row) => row.detail)
+    .join(" ");
+  assert.match(plan, /SEARCH jobs USING .*INDEX .*status=/);
+  assert.doesNotMatch(plan, /TEMP B-TREE/);
 });
 
 test("two unreadable jobs settle in one claim as one revision that keeps both errors", (t) => {
@@ -559,11 +587,30 @@ test("the old server fails closed on migrated data and reopens a legacy copy wit
   assert.notEqual(store.head().epoch, current.epoch);
 });
 
+test("the file command resolves a relative project like the server", () => {
+  const home = tempDir("folio-file-");
+  const file = execFileSync(
+    process.execPath,
+    ["src/server/migration.ts", "file", "./nested/../project/"],
+    { encoding: "utf8", env: { ...process.env, HOME: home } }
+  );
+  assert.equal(
+    file.trim(),
+    databaseFile(
+      join(process.cwd(), "project"),
+      join(home, ".folio", "projects")
+    )
+  );
+});
+
 test("the commands refuse a running project, and a restore rotates the history", (t) => {
   const { dir, file } = scratch(t);
   const store = workspace("test", dir);
   store.save({ revision: 0, tree: outline() });
-  rename(store, "Backed up");
+  const edit = change(outline(), (tree) => {
+    tree.blocks.a.text = "Backed up";
+  });
+  store.apply(edit);
   store.own();
   const target = join(dir, "backup.sqlite");
   assert.throws(() => backupDatabase(file, target), /Stop the Folio server/);
@@ -587,6 +634,8 @@ test("the commands refuse a running project, and a restore rotates the history",
   assert.notEqual(restored.epoch, backed.epoch);
   assert.equal(next.changes(backed.revision, backed.epoch), "gone");
   rename(next, "Diverged");
+  assert.equal(next.apply(edit), backed.revision);
+  assert.equal(next.read().tree!.blocks.a.text, "Diverged");
   assert.equal(next.changes(backed.revision + 1, backed.epoch), "gone");
   const replaced = new DatabaseSync(aside);
   assert.equal(
@@ -620,7 +669,16 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   const snapshot = await (await fetch(origin + "/workspace")).json();
   assert.deepEqual(snapshot, JSON.parse(JSON.stringify(first)));
   assert.equal(typeof snapshot.epoch, "string");
-  assert.equal((await fetch(origin + "/workspace?since=1")).status, 204);
+  const conditional = origin + "/workspace?since=1";
+  assert.equal(
+    (await fetch(conditional + "&epoch=" + first.epoch)).status,
+    204
+  );
+  for (const suffix of ["", "&epoch=other"])
+    assert.deepEqual(
+      await (await fetch(conditional + suffix)).json(),
+      snapshot
+    );
   const changes = (since: unknown, epoch = first.epoch) =>
     fetch(origin + "/changes?since=" + since + "&epoch=" + epoch);
   assert.equal((await changes(1)).status, 204);
@@ -679,6 +737,14 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   assert.notEqual(receipt.epoch, first.epoch);
   assert.equal((await changes(2)).status, 410);
   assert.equal((await changes(3, receipt.epoch)).status, 204);
+  assert.equal((await post("/changes", edit, "2")).status, 409);
+  assert.equal(store.read().tree!.blocks.a.text, "a");
+  const fresh = { ...edit, id: crypto.randomUUID() };
+  for (const request of [fresh, fresh])
+    assert.deepEqual(await (await post("/changes", request, "2")).json(), {
+      epoch: receipt.epoch,
+      revision: 4,
+    });
   Schema.decodeUnknownSync(Workspace.saved)(receipt);
   Schema.decodeUnknownSync(Workspace.read)(snapshot);
 });

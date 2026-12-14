@@ -2,6 +2,7 @@ import { Command, Mount, UiSchema } from "@effect/ui";
 import { Html, HtmlCommand } from "@effect/ui/html";
 import { Effect, Queue, Schema, Stream } from "effect";
 
+import { blockRow } from "../helpers.ts";
 import { icon } from "../icons.ts";
 import { focusSibling, listen } from "./dom.ts";
 import { Mark } from "./projection.ts";
@@ -33,10 +34,7 @@ export class JumpToSection extends Command.Service<JumpToSection>()(
       Effect.sync(() => {
         const main = document.querySelector("main");
         if (top) main?.scrollTo(0, 0);
-        else
-          main
-            ?.querySelector(`[data-block="${CSS.escape(id)}"]`)
-            ?.scrollIntoView({ block: "start" });
+        else blockRow(id)?.scrollIntoView({ block: "start" });
         return ReadingMapMessage.CompletedJump();
       })
     )
@@ -55,16 +53,6 @@ export const TrackReading = Mount.makeStream(
         if (!pane) return;
         let { ids } = args;
         let frame = 0;
-        const rows = new Map<string, Element>();
-        const row = (id: string) => {
-          const found = rows.get(id);
-          if (found?.isConnected) return found;
-          const next = pane.querySelector(
-            `.row[data-block="${CSS.escape(id)}"]`
-          );
-          if (next) rows.set(id, next);
-          return next;
-        };
         function track() {
           let lo = 0,
             hi = ids.length;
@@ -77,7 +65,8 @@ export const TrackReading = Mount.makeStream(
           while (lo + 1 < hi) {
             const mid = (lo + hi) >> 1;
             if (
-              (row(ids[mid])?.getBoundingClientRect().top ?? Infinity) <= limit
+              (blockRow(ids[mid])?.getBoundingClientRect().top ?? Infinity) <=
+              limit
             )
               lo = mid;
             else hi = mid;

@@ -40,6 +40,8 @@ function safe(node: RootContent): RootContent {
   for (const name of ["href", "src"])
     if (typeof properties[name] === "string")
       properties[name] = safeUrl(properties[name]);
+  // An empty href would navigate to this same document.
+  if (node.tagName === "a" && !properties.href) delete properties.href;
   if (isMath(node))
     return {
       ...node,

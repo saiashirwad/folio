@@ -276,9 +276,11 @@ export async function connectWorkspace(
     ]);
   }
   async function send() {
-    while (!paused) {
-      const [item] = unsent();
-      if (!item) return;
+    // Array iteration includes edits appended while awaiting a response.
+    // Pull retires the acknowledged prefix only after this loop finishes.
+    for (const item of queue) {
+      if (paused) return;
+      if (item.receipt) continue;
       await item.stored;
       const res = await post("/changes", item.body);
       if (res.status === 401) {
@@ -346,14 +348,12 @@ export async function connectWorkspace(
       cursor = page.head;
     }
     const retired: string[] = [];
-    while (
-      queue[0]?.receipt?.epoch === epoch &&
-      queue[0].receipt.revision <= cursor
-    ) {
-      const { key, change } = queue.shift()!;
+    for (const { key, change, receipt } of queue) {
+      if (receipt?.epoch !== epoch || receipt.revision > cursor) break;
       for (const id of blockIds(change)) dirty.add(id);
       retired.push(key);
     }
+    if (retired.length) queue.splice(0, retired.length);
     if (res.status !== 204 || retired.length) rebase(dirty);
     // Acknowledged: failing to clean up must not stall the changes behind it.
     await Promise.all(retired.map((key) => dropItem(key)));
@@ -557,8 +557,12 @@ export async function connectWorkspace(
   }
   const drain = Effect.tryPromise({
     try: async () => {
-      sync();
-      await active;
+      // A request added during a pull missed that cycle's send phase.
+      if (active) await active;
+      if (!paused && queue.some((item) => !item.receipt)) {
+        sync();
+        await active;
+      }
       if (paused || unsent().length) throw Error("Still queued");
     },
     catch: () => new SaveError({ message: "Unable to save request." }),

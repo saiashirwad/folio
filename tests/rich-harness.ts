@@ -97,7 +97,7 @@ const Harness = Html.component({
         h.li.children(
           h.div
             .class("row", selected && "selected")
-            .attr("data-block", "a")
+            .attrs({ id: "folio-row-a", "data-block": "a" })
             .children(
               h.div.class("body").children(
                 Rich(h, {
@@ -120,7 +120,7 @@ const Harness = Html.component({
         h.li.style({ marginTop: "150vh" }).children(
           h.div
             .class("row")
-            .attr("data-block", "b")
+            .attrs({ id: "folio-row-b", "data-block": "b" })
             .children(
               Rich(h, {
                 key: "b",

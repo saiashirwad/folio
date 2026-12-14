@@ -439,7 +439,6 @@ test("the client store drops its own stale summaries, pending and shown", (t) =>
       reveal() {},
       scrollTop: () => 0,
       scrollTo() {},
-      anchor: () => undefined,
     }
   );
   const { actions } = store;

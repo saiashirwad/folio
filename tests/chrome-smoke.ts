@@ -356,6 +356,14 @@ try {
   await m.getByRole("dialog", { name: "Settings" }).waitFor();
   // The dialog lives outside the sidebar, so it survives the breakpoint.
   await m.setViewportSize({ width: 900, height: 700 });
+  // The overlay is already open. Let the browser deliver the desktop
+  // media-query change before crossing back to the phone breakpoint.
+  await m.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      })
+  );
   await m.locator(".app.side-open").waitFor();
   await m.setViewportSize({ width: 390, height: 844 });
   await m.locator(".app:not(.side-open)").waitFor();

@@ -52,7 +52,6 @@ function setup(grow?: (tree: Tree) => void) {
       reveal() {},
       scrollTop: () => 0,
       scrollTo() {},
-      anchor: () => undefined,
     }
   );
 }
@@ -97,6 +96,7 @@ const mount = (store: Store, anchor: string | null = null) => {
     examples: [example],
     preferences: defaults,
     dark: false,
+    wide: false,
   }).pipe(Effect.map((play) => ({ play, applied })));
 };
 const run = <A, E>(
@@ -143,9 +143,25 @@ test("the reader follows the store and draws only the rows that changed", () => 
       redrawn();
 
       // Moving the cursor touches the row it left and the row it reached.
+      const blocks = store.view().blocks;
+      const nested = blocks.a1;
+      let reads = 0;
+      Object.defineProperty(blocks, "a1", {
+        configurable: true,
+        get() {
+          reads++;
+          return nested;
+        },
+      });
       actions.cursor("b");
       yield* play.expect(Locator.className("active")).toHaveText(/Second/);
-      assert.deepEqual(redrawn(), ["a", "b"]);
+      assert.equal(reads, 0);
+      assert.deepEqual(redrawn(), []);
+      Object.defineProperty(blocks, "a1", {
+        configurable: true,
+        writable: true,
+        value: nested,
+      });
 
       // Typing a request draws no row again.
       actions.newRoot();
@@ -181,6 +197,68 @@ test("the reader follows the store and draws only the rows that changed", () => 
       actions.replaceTree(remote);
       yield* play.expect(Locator.className("head")).toHaveText(/Elsewhere/);
       yield* play.expect(row("q")).toHaveText(/working/);
+    })
+  );
+});
+
+test("reopening on the same block clears discarded drafts but omitting state keeps them", () => {
+  const store = setup();
+  const { actions } = store;
+  actions.ask("a", "Fir");
+  return run(
+    store,
+    Effect.gen(function* () {
+      const { play } = yield* mount(store);
+      const ask = field("Ask about this branch");
+      yield* play.type(ask, "First question");
+      actions.ask("a", "rst");
+      yield* play.expect(ask).toHaveValue("");
+      yield* play.type(ask, "Second question");
+      actions.ask("a", undefined, { mode: "explain", values: [["n", "2"]] });
+      const playground = field("Ask about this state");
+      yield* play.expect(playground).toHaveValue("");
+      yield* play.type(playground, "Keep me");
+      actions.omitSnapshot();
+      yield* play.expect(playground).toHaveValue("Keep me");
+      yield* play.expect(Locator.className("source-only")).toExist();
+      actions.ask("a", undefined, { mode: "explain", values: [] });
+      yield* play.expect(playground).toHaveValue("");
+    })
+  );
+});
+
+test("typing keeps the article untouched and preview follows the draft", () => {
+  const store = setup();
+  store.actions.newRoot();
+  return run(
+    store,
+    Effect.gen(function* () {
+      const { play } = yield* mount(store);
+      const blocks = store.get().blocks;
+      const nested = blocks.a1;
+      let reads = 0;
+      Object.defineProperty(blocks, "a1", {
+        get() {
+          reads++;
+          return nested;
+        },
+      });
+      const topic = field("New topic");
+      yield* play.type(topic, "First draft");
+      assert.equal(reads, 0);
+      yield* play.click(button("Request options"));
+      yield* play.fire(
+        Locator.inside(
+          Locator.className("request-options"),
+          Locator.tag("details")
+        ),
+        "toggle",
+        { open: true }
+      );
+      yield* play.expect(Locator.tag("pre")).toHaveText(/First draft/);
+      yield* play.type(topic, "Updated draft");
+      yield* play.expect(Locator.tag("pre")).toHaveText(/Updated draft/);
+      assert.equal(reads, 0);
     })
   );
 });

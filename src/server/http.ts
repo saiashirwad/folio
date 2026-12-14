@@ -168,10 +168,14 @@ export function http({
         if (route === "/project") return json({ project });
         if (route === "/workspace") {
           const since = url.searchParams.get("since");
-          if (since === String(store.head().revision)) {
-            res.writeHead(204);
-            res.end();
-            return;
+          const epoch = url.searchParams.get("epoch");
+          if (since && epoch) {
+            const head = store.head();
+            if (since === String(head.revision) && epoch === head.epoch) {
+              res.writeHead(204);
+              res.end();
+              return;
+            }
           }
           return json(store.read());
         }

@@ -53,7 +53,6 @@ const AppMessage = UiSchema.TaggedEnum({
   RequestedAboutPick: { intent: Intent },
   RequestedExample: { title: Schema.String },
   ChangedAppearance: { preferences: Preferences, scheme: Theme.fields.scheme },
-  ToggledPreview: { open: Schema.Boolean },
   ChangedPick: { pick: Schema.NullOr(Pick) },
   // A press on the passage menu must not clear the passage it is about.
   PressedPick: {},
@@ -87,6 +86,7 @@ const AppDef = Html.component({
     // them afterwards and reports each change.
     preferences: Preferences,
     dark: Schema.Boolean,
+    wide: Schema.Boolean,
   }),
   model: Schema.Struct({
     state: StateRef,
@@ -97,8 +97,6 @@ const AppDef = Html.component({
     bar: ChromeProps.fields.bar,
     // What rich blocks draw with. The same object until the colors change.
     theme: Theme,
-    // The composer is showing the prompt it would send.
-    preview: Schema.Boolean,
     pick: Schema.NullOr(Pick),
   }),
   message: AppMessage,
@@ -137,17 +135,19 @@ const sourcesOf = (v: View, b: Block): ReadonlyArray<Source> =>
     : noSources;
 
 // What every row of one render shares.
-type Reading = { v: View; state: State; theme: Theme; preview: boolean };
+type Reading = {
+  v: View;
+  state: State;
+  theme: Theme;
+  selected: ReadonlySet<string>;
+};
 function rowProps(r: Reading, b: Block, depth: number): RowProps {
   const { v } = r;
-  const active = v.active === b.id;
   return {
     block: b,
     depth,
     layout: v.layout,
-    active,
-    keyboard: active && v.keyboard,
-    selected: v.selected.includes(b.id),
+    selected: r.selected.has(b.id),
     editing: v.editing === b.id,
     composing: v.composer?.mode === "ask" && v.composer.target === b.id,
     answered: v.blocks[b.children[0]]?.kind === "answer",
@@ -161,23 +161,54 @@ type H = Parameters<Parameters<typeof AppDef.view>[0]>[0];
 // The reader's mount reads the store, so its content needs the Folio.
 type Out = Ui.Content<AppMessage, Folio>;
 
-const composerKey = (v: View) =>
-  v.composer
-    ? [
-        v.composer.mode,
-        v.composer.target,
-        v.composer.rewrite ? "rewrite" : "",
-        v.composer.recovered ? "recovered" : "",
-      ].join(":")
-    : "";
-// The store holds a copy of the draft to send. The words stay in the composer
-// while they are typed.
-function ComposerSlot(h: H, { state, preview }: Reading) {
-  const c = state.composer;
-  return (
-    c &&
-    Composer(h, {
-      key: composerKey(state),
+// Only the composer needs the current draft while previewing the prompt.
+// Subscribe while open so the first preview also catches up with prior typing.
+const FormMessage = UiSchema.TaggedEnum({
+  Requested: { intent: Intent },
+  ToggledPreview: { open: Schema.Boolean },
+  ChangedPreview: { prompt: Schema.String },
+});
+const ComposerHost = Html.component({
+  name: "ComposerHost",
+  props: Schema.Struct({ state: StateRef }),
+  model: Schema.Struct({
+    preview: Schema.Boolean,
+    prompt: Schema.optional(Schema.String),
+  }),
+  message: FormMessage,
+  events: Intent,
+}).make({
+  init: () => ({ preview: false }),
+  update: {
+    Requested: ($, { intent }) => $.emit(intent),
+    ToggledPreview: ($, { open }) =>
+      $.evolve({ preview: open, prompt: undefined }),
+    ChangedPreview: ($, { prompt }) => $.evolve({ prompt }),
+  },
+  subscriptions: ({ model }) =>
+    model.preview
+      ? [
+          Subscription.direct<null, typeof FormMessage.Type, Folio>(
+            "preview",
+            undefined,
+            null,
+            (context, controls) => {
+              const store = Context.get(context, Folio);
+              const send = () =>
+                controls.emit(
+                  FormMessage.ChangedPreview({
+                    prompt: promptPreview(store.get()),
+                  })
+                );
+              return { close: store.subscribe(send), start: send };
+            }
+          ),
+        ]
+      : [],
+  view: (h, { prompt }) => {
+    const { state } = h.props;
+    const c = state.composer!;
+    return Composer(h, {
       props: {
         mode: c.mode,
         target: c.target,
@@ -196,7 +227,7 @@ function ComposerSlot(h: H, { state, preview }: Reading) {
         provider: state.provider,
         model: modelOf(state),
         write: state.write,
-        prompt: preview ? promptPreview(state) : undefined,
+        prompt,
       },
       onEmit: {
         UpdatedDraft: ({ draft }) => request(Intent.SetDraft({ text: draft })),
@@ -207,10 +238,17 @@ function ComposerSlot(h: H, { state, preview }: Reading) {
           request(Intent.SetProvider({ provider })),
         RequestedModel: ({ model }) => request(Intent.SetModel({ model })),
         RequestedWrite: ({ write }) => request(Intent.SetWrite({ write })),
-        ToggledPreview: ({ open }) => AppMessage.ToggledPreview({ open }),
+        ToggledPreview: ({ open }) => FormMessage.ToggledPreview({ open }),
       },
-    })
-  );
+    });
+  },
+});
+function ComposerSlot(h: H, { state }: Reading) {
+  return ComposerHost(h, {
+    key: state.composer!.key,
+    props: { state },
+    onEmit: request,
+  });
 }
 
 // One block as a list item: its row, then its branch.
@@ -300,8 +338,8 @@ function Kids(
   );
 }
 
-function Page(h: H, r: Reading): Out {
-  const { v, theme } = r;
+function Page(h: H, v: View, state: State, theme: Theme): Out {
+  const r: Reading = { v, state, theme, selected: new Set(v.selected) };
   const { blocks, focus, composer } = v;
   const f = blocks[focus] as Block | undefined;
   const session = f?.kind === "root" && (f.settings || f.title);
@@ -317,9 +355,7 @@ function Page(h: H, r: Reading): Out {
     .class("page")
     .attr("data-layout", v.layout)
     .onMount(
-      TrackReader({ active: v.active }).pipe(
-        Mount.map((pick) => AppMessage.ChangedPick({ pick }))
-      )
+      TrackReader().pipe(Mount.map((pick) => AppMessage.ChangedPick({ pick })))
     )
     .children(
       back &&
@@ -332,7 +368,7 @@ function Page(h: H, r: Reading): Out {
         ? [
             h.header
               .key("head")
-              .class("head", v.active === focus && "active")
+              .class("head")
               .attrs({ "data-focus": focus, "data-kind": f.kind })
               .children(
                 f.quote && h.blockquote.class("quote").children(f.quote),
@@ -490,23 +526,42 @@ export const AppNoDeps = AppDef.make({
     sidebar: sidebarOf(props.initial, props),
     bar: barOf(props.initial),
     theme: themeOf(props.preferences, schemeOf(props.preferences, props.dark)),
-    preview: false,
     pick: null,
   }),
   update: {
     ChangedState: ($, { state, view }) => {
       const was = $.model.view;
-      const moved = view.revision !== was.revision || view.focus !== was.focus;
+      const previous = $.model.state;
+      if (
+        view.revision === was.revision &&
+        view.focus === was.focus &&
+        view.layout === was.layout &&
+        view.editing === was.editing &&
+        view.composer === was.composer &&
+        view.selected === was.selected &&
+        state.provider === previous.provider &&
+        modelOf(state) === modelOf(previous) &&
+        state.write === previous.write
+      )
+        return $.model;
+      const changed = view.revision !== was.revision;
+      const moved = changed || view.focus !== was.focus;
+      const bar =
+        moved || view.layout !== was.layout
+          ? barOf(view)
+          : locked(view) !== locked(was)
+            ? { ...$.model.bar, locked: locked(view) }
+            : $.model.bar;
+      const current = bar.trail[0] ?? "";
       return $.evolve({
         state,
         view,
-        sidebar: moved ? sidebarOf(view, $.props) : $.model.sidebar,
-        bar:
-          moved || view.layout !== was.layout || locked(view) !== locked(was)
-            ? barOf(view)
-            : $.model.bar,
-        // A new composer starts with its preview closed.
-        preview: $.model.preview && composerKey(view) === composerKey(was),
+        sidebar: changed
+          ? sidebarOf(view, $.props)
+          : current !== $.model.sidebar.current
+            ? { ...$.model.sidebar, current }
+            : $.model.sidebar,
+        bar,
       });
     },
     Requested: ($, { intent }) => $.run(Perform.make({ intent })),
@@ -527,7 +582,6 @@ export const AppNoDeps = AppDef.make({
         ? $.model
         : $.evolve({ theme });
     },
-    ToggledPreview: ($, { open }) => $.evolve({ preview: open }),
     ChangedPick: ($, { pick }) => $.evolve({ pick }),
     PressedPick: ($) => $.model,
   },
@@ -551,7 +605,6 @@ export const AppNoDeps = AppDef.make({
   ],
   view: (h, model) => {
     const { state, view: v } = model;
-    const r: Reading = { v, state, theme: model.theme, preview: model.preview };
     return ChromeNoDeps(h, {
       props: {
         sidebar: model.sidebar,
@@ -559,9 +612,11 @@ export const AppNoDeps = AppDef.make({
         provider: state.provider,
         model: modelOf(state),
         initialPreferences: h.props.preferences,
+        initialDark: h.props.dark,
+        initialWide: h.props.wide,
       },
       slots: {
-        page: Page(h, r),
+        page: h.lazy(Page, v, state, model.theme),
         overlay: model.pick && PickMenu(h, v, model.pick),
       },
       onEmit: {

@@ -129,7 +129,13 @@ test("only a paired device can read or change a private workspace", async (t) =>
   );
   assert.equal((await send("/workspace", payload, cookie)).status, 409);
   assert.equal(
-    (await send("/workspace?since=1", undefined, cookie)).status,
+    (
+      await send(
+        "/workspace?since=1&epoch=" + store.head().epoch,
+        undefined,
+        cookie
+      )
+    ).status,
     204
   );
   assert.equal(

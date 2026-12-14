@@ -208,8 +208,10 @@ try {
   assert.equal(await safe.getAttribute("target"), "_blank");
   assert.equal(await safe.getAttribute("rel"), "noreferrer");
   assert.equal(
-    await a.getByText("unsafe", { exact: true }).getAttribute("href"),
-    ""
+    await a
+      .getByText("unsafe", { exact: true })
+      .evaluate((node) => node.closest("a") === null),
+    true
   );
   assert.equal(
     await a

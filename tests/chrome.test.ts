@@ -129,6 +129,24 @@ test("a supplied running index is used in place of a scan", () => {
   assert.ok(data.sessions.every((s) => !s.busy));
 });
 
+test("reading map drops fallback paragraphs when a third landmark appears", () => {
+  const tree: Tree = { roots: [], blocks: {} };
+  insert(tree, "root", "Session", undefined, "root");
+  for (let i = 1; i <= 15; i++)
+    insert(tree, "answer", "Paragraph", "root", String(i));
+  const marks = () =>
+    projectBar(indexTree(tree), {
+      focus: "root",
+      layout: "Steps",
+      locked: false,
+    }).marks.map(({ id }) => id);
+  tree.blocks["13"].heading = 2;
+  tree.blocks["14"].heading = 2;
+  assert.deepEqual(marks(), ["root", "12", "13", "14"]);
+  tree.blocks["15"].heading = 2;
+  assert.deepEqual(marks(), ["root", "13", "14", "15"]);
+});
+
 test("bar projection keeps the session and two levels, with filtered peers", () => {
   const data = bar("why");
   assert.deepEqual(data.trail, ["a", "details", "why"]);
@@ -412,6 +430,8 @@ test("the frame closes its mobile overlay, hosts settings and applies themes", (
         provider: "codex",
         model: "gpt-6.3-astra",
         initialPreferences: defaults,
+        initialDark: false,
+        initialWide: false,
       });
       const toggle = button("Toggle outlines");
       const open = () =>

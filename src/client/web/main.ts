@@ -5,7 +5,7 @@ import { navigationOf } from "../state/model.ts";
 import { settle } from "../state/session.ts";
 import { createStore } from "../state/store.ts";
 import { examples } from "./chrome/examples.ts";
-import { dark, line, restoreAppearance } from "./chrome/index.ts";
+import { dark, line, restoreAppearance, wide } from "./chrome/index.ts";
 import { Folio } from "./folio.ts";
 import { bindKeys } from "./keys.ts";
 import { App } from "./Outline.ts";
@@ -101,6 +101,7 @@ function main(sync: NonNullable<typeof connection>) {
           examples,
           preferences,
           dark: matchMedia(dark).matches,
+          wide: matchMedia(wide).matches,
         },
         root
       )

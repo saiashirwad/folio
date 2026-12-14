@@ -4,7 +4,6 @@ import { Schema } from "effect";
 
 import { Preferences } from "../../../domain/preferences.ts";
 import {
-  adjacentBlocks,
   siblingIds,
   visible,
   type Block,
@@ -76,7 +75,7 @@ export type ChromeIndex = {
 
 export function line(block: Block | undefined, max = 64) {
   const text =
-    (block?.title || block?.text || "").split("\n")[0].trim() || "Untitled";
+    (block?.title || block?.text || "").split("\n", 1)[0].trim() || "Untitled";
   return text.length > max ? text.slice(0, max - 1) + "…" : text;
 }
 
@@ -128,22 +127,24 @@ const isProse = (text: string) =>
 // where a section has too few of those.
 export function landmarks(tree: Tree, focus: string, layout: Layout) {
   const { blocks } = tree;
-  const marks: (typeof Mark.Type)[] = [];
   const ids = visible(tree, focus, false, layout === "Focus");
-  const sparse =
-    ids.filter((id) => blocks[id].heading || blocks[id].kind === "question")
-      .length < 3;
+  const stops: number[] = [];
+  const spaced: number[] = [];
+  let headings = 0;
   let gap = 0;
   for (const [index, id] of ids.entries()) {
     const b = blocks[id];
-    const prose = isProse(b.text);
-    if (
-      id !== focus &&
-      !b.heading &&
-      b.kind !== "question" &&
-      !(sparse && ++gap >= 12 && prose)
-    )
-      continue;
+    const heading = b.heading || b.kind === "question";
+    if (heading) headings++;
+    if (heading || id === focus) stops.push(index);
+    else if (headings >= 3 || ++gap < 12 || !isProse(b.text)) continue;
+    // Keep fallback paragraphs only until there are enough real stops.
+    if (headings < 3) spaced.push(index);
+    gap = 0;
+  }
+  return (headings < 3 ? spaced : stops).map((index): typeof Mark.Type => {
+    const id = ids[index];
+    const b = blocks[id];
     const child = blocks[b.children[0]];
     const anchor = blocks[ids[index - 1]];
     const excerpt =
@@ -152,18 +153,16 @@ export function landmarks(tree: Tree, focus: string, layout: Layout) {
         : b.kind === "question" && anchor && isProse(anchor.text)
           ? anchor
           : undefined;
-    marks.push({
+    return {
       id,
-      title: prose ? line(b, 140) : "Top",
+      title: isProse(b.text) ? line(b, 140) : "Top",
       detail:
         (b.collapsed && b.summary) ||
         b.quote ||
         (excerpt ? line(excerpt, 220) : ""),
       minor: id !== focus && (!b.heading || b.heading > 2),
-    });
-    gap = 0;
-  }
-  return marks;
+    };
+  });
 }
 
 export function projectBar(
@@ -201,7 +200,10 @@ export function projectBar(
   };
   const parent = trail.at(-2);
   if (!parent) return data;
-  const { previous, next } = adjacentBlocks(tree, parent, focus);
+  const peers = crumbs.at(-1)!.peers;
+  const position = peers.findIndex((peer) => peer.id === focus);
+  const previous = peers[position - 1]?.id;
+  const next = peers[position + 1]?.id;
   return {
     ...data,
     section: {

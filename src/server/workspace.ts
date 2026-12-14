@@ -73,6 +73,8 @@ export function workspace(
       }
       migrate(db);
     }
+    // Every edit polls the queue. Equal statuses are ordered by rowid (FIFO).
+    db.exec("CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status)");
   } catch (e) {
     db.close();
     throw e;
@@ -200,6 +202,11 @@ export function workspace(
         setRevision(db, version);
         // Earlier cursors and deltas describe a tree that is gone.
         newEpoch(db);
+        // Keep the IDs so a retry cannot start an old job again. Unlike a
+        // restore, this snapshot need not include any of the receipted edits.
+        db.prepare("INSERT OR REPLACE INTO meta VALUES('replacedAt',?)").run(
+          version
+        );
         publish = () => {
           cache = undefined;
         };
@@ -241,9 +248,15 @@ export function workspace(
     const change = Schema.decodeUnknownSync(Change)(value);
     return transaction(({ staged, flush }) => {
       const prior = db
-        .prepare("SELECT revision FROM changes WHERE id=?")
+        .prepare(
+          "SELECT revision, (SELECT value FROM meta WHERE key='replacedAt') AS replacedAt FROM changes WHERE id=?"
+        )
         .get(change.id);
-      if (prior) return Number(prior.revision);
+      if (prior) {
+        const revision = Number(prior.revision);
+        if (revision < Number(prior.replacedAt)) throw new Conflict();
+        return revision;
+      }
       if (!staged) throw new Conflict();
       const before = new Map<string, Block | undefined>();
       for (const [, b] of change.blocks)

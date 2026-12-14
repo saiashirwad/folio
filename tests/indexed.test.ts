@@ -5,13 +5,20 @@ import { applyChange, Conflict, diff, merge } from "../src/domain/changes.ts";
 import {
   applyDelta,
   indexTree,
+  neighbor,
   outline,
   pathIn,
   stage,
   type Index,
 } from "../src/domain/indexed.ts";
 import { promptFor, promptIn } from "../src/domain/prompt.ts";
-import { insert, intact, path, type Tree } from "../src/domain/tree.ts";
+import {
+  insert,
+  intact,
+  path,
+  visible,
+  type Tree,
+} from "../src/domain/tree.ts";
 
 // Deterministic, so a failure names a seed that fails again.
 function random(seed: number) {
@@ -67,6 +74,7 @@ function mutate(next: () => number, tree: Tree, step: number) {
 function assertIndexed(index: Index) {
   const fresh = indexTree(index.tree);
   assert.deepEqual(index.parent, fresh.parent);
+  assert.deepEqual(index.position, fresh.position);
   assert.deepEqual(index.citedBy, fresh.citedBy);
   assert.deepEqual(index.runningIds, fresh.runningIds);
 }
@@ -143,7 +151,12 @@ function counted(tree: Tree) {
       throw Error("Enumerated every block");
     },
   });
-  return { tree: { roots: tree.roots, blocks }, seen };
+  const roots = new Proxy(tree.roots, {
+    get() {
+      throw Error("Read the unchanged root list");
+    },
+  });
+  return { tree: { roots, blocks }, seen };
 }
 // 200 sessions, each a chain 30 deep with 20 paragraphs at the end.
 function large() {
@@ -243,4 +256,45 @@ test("the pure merge still returns a new tree and shares the blocks it kept", ()
   assert.equal(next.blocks.b4.text, "Edited");
   assert.equal(next.blocks.b5, tree.blocks.b5);
   assert.equal(next.roots, tree.roots);
+});
+
+test("indexed cursor steps follow the visible rows in both directions", () => {
+  const tree = grow(random(42), 160);
+  for (const [i, b] of Object.values(tree.blocks).entries()) {
+    if (i % 5 === 2) b.collapsed = true;
+    if (i % 7 === 3) b.kind = "question";
+    if (i % 10 === 2) b.summary = "Folded";
+  }
+  const index = indexTree(tree);
+  for (const focus of Object.keys(tree.blocks))
+    for (const single of [true, false]) {
+      const rows = visible(tree, focus, false, single);
+      for (const [i, id] of rows.entries()) {
+        assert.equal(
+          neighbor(index, focus, id, true, single),
+          rows[i - 1] ?? id
+        );
+        assert.equal(
+          neighbor(index, focus, id, false, single),
+          rows[i + 1] ?? id
+        );
+      }
+    }
+});
+
+test("one step in a wide outline reads only neighboring siblings", () => {
+  const tree: Tree = { roots: [], blocks: {} };
+  const root = insert(tree, "root", "Title", undefined, "r");
+  for (let i = 0; i < 5000; i++) insert(tree, "note", "Row", "r", "n" + i);
+  const index = indexTree(tree);
+  let reads = 0;
+  root.children = new Proxy(root.children, {
+    get(target, key, receiver) {
+      reads++;
+      return Reflect.get(target, key, receiver);
+    },
+  });
+  assert.equal(neighbor(index, "r", "n4000", false, false), "n4001");
+  assert.equal(neighbor(index, "r", "n4000", true, false), "n3999");
+  assert.ok(reads < 10);
 });
