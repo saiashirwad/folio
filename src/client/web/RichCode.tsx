@@ -1,11 +1,5 @@
 import { Effect } from "effect";
-import {
-  Check,
-  Copy,
-  Code2,
-  ChartNoAxesCombined,
-  RotateCcw,
-} from "lucide-react";
+import { Check, Copy, Code2, ChartNoAxesCombined } from "lucide-react";
 import React, { useState, useEffect } from "react";
 
 import { useAtomValue } from "../react.ts";
@@ -115,11 +109,15 @@ export default function RichCode({
   source: string;
   language: string;
 }) {
-  const live = language === "html-live";
   const diagram = language === "mermaid" || language === "svg";
-  const [revision, restart] = useState(0);
   const [raw, toggle] = useState(false);
   const [copy, label] = useState("Copy");
+  if (language === "html-live")
+    return (
+      <figure className="playground">
+        <Interactive key={source} source={source} />
+      </figure>
+    );
   async function copySource() {
     try {
       await navigator.clipboard.writeText(source);
@@ -132,14 +130,8 @@ export default function RichCode({
   return (
     <figure className="rich">
       <figcaption>
-        <span>{live ? "Interactive" : language || "text"}</span>
-        {live && !raw && (
-          <button type="button" onClick={() => restart((n) => n + 1)}>
-            <RotateCcw />
-            Reset
-          </button>
-        )}
-        {(diagram || live) && (
+        <span>{language || "text"}</span>
+        {diagram && (
           <button type="button" onClick={() => toggle(!raw)}>
             {raw ? <ChartNoAxesCombined /> : <Code2 />}
             {raw ? (language === "mermaid" ? "Diagram" : "Preview") : "Source"}
@@ -150,11 +142,6 @@ export default function RichCode({
           {copy}
         </button>
       </figcaption>
-      {live && (
-        <div hidden={raw}>
-          <Interactive key={revision + ":" + source} source={source} />
-        </div>
-      )}
       {diagram && !raw && (
         <Diagram
           key={language + source}
@@ -162,12 +149,8 @@ export default function RichCode({
           svg={language === "svg"}
         />
       )}
-      {(raw || (!live && !diagram)) && (
-        <Syntax
-          key={language + source}
-          language={live ? "html" : language}
-          source={source}
-        />
+      {(raw || !diagram) && (
+        <Syntax key={language + source} language={language} source={source} />
       )}
     </figure>
   );

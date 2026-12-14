@@ -5,13 +5,13 @@ export const outlineInstruction =
 export const diagramInstruction =
   "Prefer Mermaid for diagrams, flows, trees and sequences. Use render_mermaid (Pele) or one mermaid fence. Use ASCII only when explicitly requested.";
 export const visualInstruction =
-  "Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
+  "Render inline without an outer card, page padding, toolbar or reset button. Folio supplies reset. Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
 export type Activity = NonNullable<Block["activity"]>;
 export const activities = {
   playground: {
     title: "Make a playground",
     instruction:
-      "Build a small interactive playground about the selected idea using render_html. If unavailable, return one html-live fence. Show a concrete starting example, one or two labeled controls and a visual that changes immediately to explain cause and effect. Include reset and a short suggestion for what to try. Fit phone screens. Keep prose minimal.",
+      "Build a small interactive playground about the selected idea using render_html. If unavailable, return one html-live fence. Show a concrete starting example, one or two labeled controls and a visual that changes immediately to explain cause and effect. Include a short suggestion for what to try. Fit phone screens. Keep prose minimal.",
   },
   quiz: {
     title: "Test me",

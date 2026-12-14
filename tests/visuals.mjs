@@ -95,16 +95,22 @@ try {
       .locator("html")
       .evaluate((el) => getComputedStyle(el).backgroundColor);
     const root = frame.locator("body");
-    await root.evaluate(async (el, expected) => {
-      for (
-        let n = 0;
-        n < 60 && getComputedStyle(el).backgroundColor !== expected;
-        n++
-      )
-        await new Promise((resolve) => {
-          requestAnimationFrame(resolve);
-        });
-    }, bg);
+    await root.evaluate(
+      async (el, expected) => {
+        for (
+          let n = 0;
+          n < 60 &&
+          getComputedStyle(el).getPropertyValue("--bg").trim() !== expected;
+          n++
+        )
+          await new Promise((resolve) => {
+            requestAnimationFrame(resolve);
+          });
+      },
+      await page
+        .locator("html")
+        .evaluate((el) => getComputedStyle(el).getPropertyValue("--bg").trim())
+    );
     assert.equal(
       await root.evaluate((el) => getComputedStyle(el).colorScheme),
       scheme
@@ -187,13 +193,19 @@ try {
   const live = page.locator("figure").filter({ has: page.locator("iframe") });
   await live.getByRole("button", { name: "Reset" }).click();
   await frame.getByText("Margin 4").waitFor();
-  await live.getByRole("button", { name: "Source" }).click();
-  await page.getByText("const price=", { exact: false }).first().waitFor();
-  await page
-    .getByRole("button", { name: "Preview", exact: true })
-    .first()
-    .click();
-  await frame.getByText("Margin 4").waitFor();
+  assert.equal(await live.locator("figcaption,pre").count(), 0);
+  assert.equal(
+    await live.getByRole("button", { name: /Source|Copy/ }).count(),
+    0
+  );
+  assert.equal(
+    await live.evaluate((el) => getComputedStyle(el).borderTopWidth),
+    "0px"
+  );
+  assert.equal(
+    await frame.locator("body").evaluate((el) => getComputedStyle(el).padding),
+    "0px"
+  );
   assert.equal(await page.locator("iframe").count(), 1);
   assert.equal(
     await page.getByRole("button", { name: "Example only" }).count(),
@@ -268,11 +280,12 @@ try {
   await page
     .getByText("Broken image (image unavailable)", { exact: true })
     .waitFor();
-  await live.getByRole("button", { name: "Source" }).click();
-  await live.locator("pre").filter({ hasText: "bad visual" }).waitFor();
+  assert.equal(await live.locator("pre").count(), 0);
+  await live.getByRole("button", { name: "Revise" }).click();
+  await page.getByLabel("Revise playground").waitFor();
   assert.deepEqual(errors, ["bad visual"]);
   console.log(
-    "Visuals: 12 theme variants, settings, Pele, interactive HTML, sandbox, source, reset, SVG, local and opt-in external images, reload and phone width passed"
+    "Visuals: 12 theme variants, settings, Pele, interactive HTML, sandbox, inline layout, reset, SVG, local and opt-in external images, reload and phone width passed"
   );
 } finally {
   await browser.close();

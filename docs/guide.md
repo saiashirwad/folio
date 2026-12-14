@@ -56,7 +56,7 @@ Native sliders, number inputs, checkboxes, selected radio buttons, selects and o
 
 Try asking “Show me how many packets I need to sell to break even. Give me a price slider, ₹8 cost per packet and ₹400 fixed costs.” You can ask a follow-up on the whole visual, just as you would on a paragraph.
 
-- An `html-live` fence runs a self-contained HTML fragment with inline CSS and JavaScript. **Source** reveals the code, **Preview** returns to the same state and **Reset** starts over. Ordinary `html` fences stay code. The outline saves the source, so reloading or reopening a branch resets its controls.
+- An `html-live` fence runs a self-contained HTML fragment with inline CSS and JavaScript. The reset arrow below the visual restarts just that playground. Use **Revise** to request changes. Ordinary `html` fences stay code. The outline saves the source, so reloading or reopening a branch resets its controls.
 - The preview runs in a sandboxed frame. Its scripts cannot read the parent document or local storage, and its content policy blocks fetches and external scripts. Generated scripts can still use CPU and memory. Keep sensitive inputs out of previews.
 - Use an `svg` fence for a static illustration. Include a viewBox and the SVG namespace. Folio displays it as an image.
 - Markdown such as `![Packet design](assets/packet.png)` loads a project-relative PNG, JPEG, GIF or WebP up to 10 MiB. The desktop serves the file to paired devices. Paths resolve against the configured project, so files created only in a detached worktree are unavailable. HTTPS images wait for a click before the browser contacts the named host.

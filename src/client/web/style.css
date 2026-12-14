@@ -1400,11 +1400,13 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   color: var(--dim);
   font-style: italic;
 }
-.rich iframe {
+.playground {
+  margin: 0;
+}
+.playground iframe {
   display: block;
   width: 100%;
   border: 0;
-  background: var(--bg);
 }
 @media (max-width: 520px) {
   .rich figcaption {
@@ -1508,16 +1510,36 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .play-actions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px 12px;
   flex-wrap: wrap;
-  padding: 4px 9px;
-  background: var(--bg);
-  border-top: 1px solid var(--line);
+  margin-top: 3px;
+  font:
+    500 12px DM,
+    sans-serif;
+  color: var(--ink2);
+  user-select: none;
 }
 .play-actions button {
+  min-height: 26px;
+}
+.play-actions button:hover {
   color: var(--agent);
-  font-weight: 600;
-  min-height: 30px;
+}
+.reset-visual {
+  width: 26px;
+  margin-left: auto;
+}
+.reset-visual svg {
+  width: 13px;
+  height: 13px;
+}
+.playground small {
+  color: var(--bad);
+}
+@media (hover: none) {
+  .play-actions button {
+    min-height: 34px;
+  }
 }
 .snapshot {
   display: flex;

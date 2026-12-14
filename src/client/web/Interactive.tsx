@@ -1,4 +1,5 @@
 import { Effect, Schema } from "effect";
+import { RotateCcw } from "lucide-react";
 import React, {
   createContext,
   useContext,
@@ -33,6 +34,7 @@ const isFailure = Schema.is(
 
 // Only accept sizing and failure signals from this specific opaque frame.
 export function Interactive({ source }: { source: string }) {
+  const [revision, restart] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
   const id = useContext(BlockId);
   const { actions } = useStore();
@@ -81,7 +83,7 @@ export function Interactive({ source }: { source: string }) {
       )
         return;
       if (isSize(event.data))
-        resize(Math.min(1000, Math.max(100, event.data.folioHeight)));
+        resize(Math.min(1000, Math.max(1, event.data.folioHeight)));
       else if (isFailure(event.data)) fail(true);
     };
     window.addEventListener("message", receive);
@@ -90,6 +92,7 @@ export function Interactive({ source }: { source: string }) {
   return (
     <>
       <iframe
+        key={revision}
         title="Interactive visual"
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
@@ -129,11 +132,22 @@ export function Interactive({ source }: { source: string }) {
         <button type="button" onClick={() => ask("revise")}>
           Revise
         </button>
+        <button
+          type="button"
+          className="reset-visual"
+          aria-label="Reset"
+          title="Reset playground"
+          onClick={() => {
+            fail(false);
+            restart((n) => n + 1);
+          }}
+        >
+          <RotateCcw />
+        </button>
       </div>
       {failed && (
         <small role="status">
-          This visual reported an error. Open Source to inspect it or ask for a
-          correction.
+          This visual reported an error. Reset it or ask for a correction.
         </small>
       )}
     </>
