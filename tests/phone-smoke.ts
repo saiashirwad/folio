@@ -103,16 +103,15 @@ try {
     .waitFor();
   await computer.keyboard.press("Enter");
   await computer.getByLabel("Edit block").fill("From desktop");
+  const saved = computer.waitForResponse(
+    (res) =>
+      res.url().endsWith("/changes") &&
+      res.request().method() === "POST" &&
+      res.ok(),
+    { timeout: 2500 }
+  );
   await computer.getByLabel("Edit block").press("Tab");
-  await computer
-    .waitForResponse(
-      (res) =>
-        res.url().endsWith("/workspace") &&
-        res.request().method() === "POST" &&
-        res.ok(),
-      { timeout: 2500 }
-    )
-    .catch(() => {});
+  await saved;
   const rootUrl = computer.url();
   await computer
     .getByRole("button", { name: "Zoom into From desktop" })

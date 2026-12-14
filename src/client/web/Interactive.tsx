@@ -1,6 +1,9 @@
 import { Schema } from "effect";
 import React, { useLayoutEffect, useRef, useState } from "react";
 
+import { useAtomValue } from "../react.ts";
+import { paletteAtom, schemeAtom } from "../state/themes.ts";
+
 const isSize = Schema.is(Schema.Struct({ folioHeight: Schema.Finite }));
 const isFailure = Schema.is(
   Schema.Struct({ folioError: Schema.Literal(true) })
@@ -9,6 +12,16 @@ const isFailure = Schema.is(
 // Only accept sizing and failure signals from this specific opaque frame.
 export function Interactive({ source }: { source: string }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const palette = useAtomValue(paletteAtom);
+  const scheme = useAtomValue(schemeAtom);
+  function sendTheme() {
+    // Opaque origins require "*". Only send public palette data.
+    frame.current?.contentWindow?.postMessage(
+      { folioTheme: palette, scheme },
+      "*"
+    );
+  }
+  useLayoutEffect(sendTheme, [palette, scheme]);
   const [height, resize] = useState(320);
   const [failed, fail] = useState(false);
   useLayoutEffect(() => {
@@ -33,6 +46,7 @@ export function Interactive({ source }: { source: string }) {
         sandbox="allow-scripts"
         referrerPolicy="no-referrer"
         ref={frame}
+        onLoad={sendTheme}
         style={{ height }}
         loading="lazy"
         src={"/visual.html#" + encodeURIComponent(source.toWellFormed())}

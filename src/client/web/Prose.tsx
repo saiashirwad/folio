@@ -1,11 +1,16 @@
 import React from "react";
 import Markdown, { type Components } from "react-markdown";
-import gfm from "remark-gfm";
 
+import "katex/dist/katex.min.css";
+import katex from "rehype-katex";
+import gfm from "remark-gfm";
+import math from "remark-math";
+
+import { mathMarkdown } from "../../domain/math.ts";
 import InlineImage from "./InlineImage.tsx";
 import RichCode from "./RichCode.tsx";
 
-const plugins = [gfm];
+const plugins = [gfm, math];
 // Where a block's Markdown meets the app. Fenced code becomes a rich block, images load
 // from the project or by choice and links open outside. Raw HTML stays text: there is no rehype-raw.
 const components: Components = {
@@ -32,7 +37,11 @@ const components: Components = {
 };
 
 export const Prose = React.memo(({ text }: { text: string }) => (
-  <Markdown remarkPlugins={plugins} components={components}>
-    {text}
+  <Markdown
+    remarkPlugins={plugins}
+    rehypePlugins={[[katex, { trust: false, maxSize: 20 }]]}
+    components={components}
+  >
+    {mathMarkdown(text)}
   </Markdown>
 ));

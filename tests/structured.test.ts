@@ -85,4 +85,39 @@ test("nested tables and quotes lose their list indentation, and reference links 
   );
   assert.deepEqual([empty.text, empty.heading], ["", 2]);
   assert.equal(t.blocks[empty.children[0]].text, "Plain [brackets] stay.");
+  const tabbed = insert(t, "root", "Tabs");
+  importAnswer(t, tabbed.id, "- a\n\n\t| a | b |\n\t|---|---|\n\t| 1 | 2 |");
+  assert.equal(
+    t.blocks[t.blocks[tabbed.children[0]].children[0]].text,
+    "| a | b |\n|---|---|\n| 1 | 2 |"
+  );
+});
+
+test("equations survive blank lines and code remains literal", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Derivatives");
+  const code = String.raw`const msg = "\\[price $5 and $10\\]";`;
+  importAnswer(
+    t,
+    root.id,
+    String.raw`\[
+L=e^2
+
+\frac{dL}{de}=2e=20
+\]
+
+For \(e=d+c\) compare $5 and $10.
+
+~~~js
+${code}
+~~~`
+  );
+  assert.deepEqual(
+    root.children.map((id) => t.blocks[id].text),
+    [
+      "$$\nL=e^2\n\n\\frac{dL}{de}=2e=20\n$$",
+      String.raw`For $e=d+c$ compare \$5 and \$10.`,
+      "\x60\x60\x60js\n" + code + "\n\x60\x60\x60",
+    ]
+  );
 });

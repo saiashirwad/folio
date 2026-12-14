@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
@@ -49,6 +50,21 @@ async function answers(port: number) {
     }
   }
   throw Error("Nothing answered on " + port);
+}
+// launchd starts the disposable service with the login user's home directory.
+function scratchProject(t: { after(fn: () => void): void }) {
+  const project = scratch(t);
+  const file = join(
+    homedir(),
+    ".folio",
+    "projects",
+    createHash("sha256").update(project).digest("hex") + ".sqlite"
+  );
+  t.after(() => {
+    for (const suffix of ["", "-wal", "-shm"])
+      rmSync(file + suffix, { force: true });
+  });
+  return project;
 }
 function scratch(t: { after(fn: () => void): void }) {
   const dir = mkdtempSync(join(tmpdir(), "folio-cli-"));
@@ -113,7 +129,7 @@ test(
   "serve becomes the Node server on the chosen port and project",
   { skip: needsBun },
   async (t) => {
-    const project = scratch(t);
+    const project = scratchProject(t);
     const port = await freePort();
     const child = spawn(
       bun,
@@ -220,7 +236,7 @@ test(
   },
   async (t) => {
     const home = scratch(t);
-    const project = scratch(t);
+    const project = scratchProject(t);
     const port = await freePort();
     const label = "dev.folio.test." + process.pid;
     const secret = "folio-test-secret-" + process.pid;

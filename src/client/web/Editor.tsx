@@ -42,7 +42,8 @@ export function Editor({
       onBlur={() => handled.current || actions.edit(id, value)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
-        const structured = /^\s*(```|~~~|\|)|\n\s*\|? *:?-+:? *\|/.test(value);
+        const structured =
+          /^\s*(```|~~~|\$\$|\\\[|\|)|\n\s*\|? *:?-+:? *\|/.test(value);
         if (structured && e.key === "Enter") {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();

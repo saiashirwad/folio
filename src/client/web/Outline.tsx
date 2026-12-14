@@ -11,6 +11,7 @@ import React, { useEffect, useRef, useState } from "react";
 
 import { path, type Block } from "../../domain/tree.ts";
 import { useView } from "../react.ts";
+import { AskOptions } from "./AskOptions.tsx";
 import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";
 import { control, line } from "./helpers.ts";
@@ -227,6 +228,7 @@ export default function Outline() {
                   >
                     Ask
                   </button>
+                  {v.editing !== focus && <AskOptions id={focus} />}
                   <button
                     aria-label="Add block"
                     title="Add block"
@@ -289,6 +291,7 @@ export default function Outline() {
             <ArrowUp />
             Ask
           </button>
+          <AskOptions id={pick.id} quote={pick.quote} />
           <button
             data-action="outline-quote"
             onClick={() => {

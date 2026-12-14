@@ -8,20 +8,13 @@
    grey dot = note, hollow ochre ring = your prompt, blue diamond = agent.
    The indent guide under a prompt turns blue: the agent's branch hangs from it. */
 :root {
-  --bg: #fafbfc;
-  --side: #f2f4f6;
-  --ink: #1c2028;
-  --ink2: #4b5262;
-  --dim: #7b8392;
-  --faint: #b4bac5;
-  --line: #e2e5ea;
-  --wash: #eef0f4;
-  --you: #b4610c;
-  --you-wash: #fbf3e6;
-  --agent: #2a58d8;
-  --agent-line: #b9c8f3;
-  --sel: #e3ebff;
-  --bad: #c0362c;
+  --ink2: color-mix(in oklab, var(--ink) 68%, var(--bg));
+  --faint: color-mix(in oklab, var(--dim) 55%, var(--bg));
+  --wash: color-mix(in oklab, var(--ink) 6%, var(--bg));
+  --you-wash: color-mix(in oklab, var(--you) 10%, var(--bg));
+  --agent-line: color-mix(in oklab, var(--accent) 32%, var(--bg));
+  --sel: color-mix(in oklab, var(--accent) 14%, var(--bg));
+  accent-color: var(--accent);
   --fold: 20px;
   --dot: 20px;
   --step: calc(var(--fold) + var(--dot) / 2);
@@ -34,24 +27,6 @@
   color: var(--ink);
   background: var(--bg);
   color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #14161a;
-    --side: #101215;
-    --ink: #e2e5eb;
-    --ink2: #b3b9c5;
-    --dim: #828a98;
-    --faint: #525967;
-    --line: #292d35;
-    --wash: #1e2127;
-    --you: #e3a04a;
-    --you-wash: #241d12;
-    --agent: #7ea3ff;
-    --agent-line: #2f3f6b;
-    --sel: #1d2a4b;
-    --bad: #f0796d;
-  }
 }
 * {
   box-sizing: border-box;
@@ -465,13 +440,13 @@ main {
 
 /* Page */
 .page {
-  max-width: 824px;
+  max-width: var(--reading-width);
   margin: 0 auto;
   padding: 36px 28px 45vh 20px;
 }
 .head {
   position: relative;
-  padding: 0 72px 10px var(--rail);
+  padding: 0 104px 10px var(--rail);
 }
 .head [role="heading"] {
   margin: 0;
@@ -524,8 +499,8 @@ main {
 }
 .kids.top {
   padding-left: 0;
-  --paper: light-dark(#f6f8fb, #181b20);
-  --next-paper: light-dark(#eef3f9, #1e242d);
+  --paper: color-mix(in oklab, var(--accent) 3%, var(--bg));
+  --next-paper: color-mix(in oklab, var(--accent) 8%, var(--bg));
 }
 /* Only a new exchange switches paper. Headings and lists stay on the same sheet. */
 .kids.top,
@@ -1179,7 +1154,7 @@ li.running > .kids > .guide::before {
     padding: 10px 10px 45vh 4px;
   }
   .head {
-    padding-right: 64px;
+    padding-right: 110px;
   }
   .head [role="heading"],
   .head .edit {
@@ -1219,7 +1194,7 @@ li[data-kind="question"] > .kids > .guide {
 }
 li[data-kind="answer"] > .row > .body {
   padding-block: 6px;
-  font-size: 16.5px;
+  font-size: var(--reading-size);
   line-height: 1.65;
 }
 li[data-heading] > .row {
@@ -1306,8 +1281,10 @@ main:has(.row.active) .row[data-kind="answer"].active > .dot {
   z-index: 2;
   box-shadow: 0 1px 4px #0001;
 }
-.row[data-kind="answer"]:not(:hover, :focus-within, .selected) .tools {
-  visibility: hidden;
+@media (hover: hover) {
+  .row[data-kind="answer"]:not(:hover, :focus-within, .selected) .tools {
+    visibility: hidden;
+  }
 }
 .row[data-kind="question"] {
   margin-top: 7px;
@@ -1333,14 +1310,11 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 }
 @media (hover: none) {
   .row.active .tools {
-    visibility: visible;
+    flex-wrap: wrap;
     box-shadow: none;
   }
 }
 @media (max-width: 759px) {
-  li[data-kind="answer"] > .row > .body {
-    font-size: 16px;
-  }
   li[data-heading] > .row .text h2 {
     font-size: 20px;
   }
@@ -1382,11 +1356,11 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   max-width: 100%;
   width: 100%;
   display: block;
-  background: #fff;
+  background: var(--bg);
   padding: 12px;
 }
 .rich:has(img.mermaid) {
-  background: white;
+  background: var(--bg);
 }
 .rich img.mermaid {
   width: auto;
@@ -1397,7 +1371,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   padding: 12px;
 }
 .text .rich pre {
-  background: transparent;
+  background: var(--code);
   margin: 0;
   padding: 14px;
   tab-size: 2;
@@ -1411,11 +1385,11 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .hljs-keyword,
 .hljs-selector-tag,
 .hljs-literal {
-  color: light-dark(#893f95, #db9eed);
+  color: var(--agent);
 }
 .hljs-string,
 .hljs-attr {
-  color: light-dark(#11624c, #96dabc);
+  color: var(--you);
 }
 .hljs-title,
 .hljs-number,
@@ -1430,8 +1404,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   display: block;
   width: 100%;
   border: 0;
-  background: white;
-  color-scheme: light;
+  background: var(--bg);
 }
 @media (max-width: 520px) {
   .rich figcaption {
@@ -1461,4 +1434,74 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   background: var(--ink);
   color: var(--bg);
   font-size: 14px;
+}
+
+.text .katex-display {
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.35em 0;
+  margin: 0;
+}
+.text .katex-display > .katex {
+  width: max-content;
+  min-width: 100%;
+}
+.text .katex {
+  font-size: 1.1em;
+}
+
+.tools .ask-options,
+.headtools .ask-options {
+  color: var(--you);
+  margin-left: -5px;
+}
+.ask-menu {
+  margin: 0;
+  padding: 4px;
+  width: min(296px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--ink);
+  background: var(--bg);
+  box-shadow: 0 5px 22px #0002;
+}
+.ask-menu button {
+  width: 100%;
+  padding: 9px;
+  gap: 11px;
+  justify-content: flex-start;
+  text-align: left;
+  font-size: 14px;
+  font-weight: 600;
+}
+.ask-menu button:hover,
+.ask-menu button:focus-visible {
+  background: var(--wash);
+}
+.ask-menu svg {
+  color: var(--you);
+  flex: none;
+}
+.ask-menu small {
+  display: block;
+  font-weight: 400;
+  color: var(--ink2);
+  font-size: 12px;
+}
+.respond {
+  padding-left: var(--rail);
+}
+.respond .word {
+  background: var(--you-wash);
+  padding: 4px 9px;
+}
+
+:root[data-tint="false"] .kids.top {
+  --paper: var(--bg);
+  --next-paper: var(--bg);
+}
+:root[data-wrap="true"] .text .rich pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }

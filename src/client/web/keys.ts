@@ -19,7 +19,12 @@ export function bindKeys({ registry, actions }: Store) {
     const focus = registry.get(focusAtom);
     const active = registry.get(activeAtom);
     const busy = registry.get(composerAtom) || registry.get(editingAtom);
-    if ((e.target as HTMLElement)?.closest(".side,select")) return;
+    if (
+      (e.target as HTMLElement)?.closest(
+        ".side,dialog,select,.ask-options,.ask-menu,.respond"
+      )
+    )
+      return;
     if (e.key === "Escape") {
       if (busy) actions.cancel();
       else if (registry.get(selectedAtom).length) actions.clearSelection();

@@ -10,7 +10,7 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 - `src/client/state` holds device-independent session state and actions.
 - `src/client/web` binds React to that state and implements the browser view, local persistence and sync.
 - `src/cli` contains the Bun commands and macOS LaunchAgent configuration.
-- `src/server` contains the CLI runner, HTTP handlers, pairing and snapshot storage. The root server entry selects local or phone mode.
+- `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode.
 - `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
 ## Checks

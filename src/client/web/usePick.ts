@@ -23,7 +23,7 @@ export function usePick() {
       setPick({
         id: (a.dataset.block || a.dataset.focus)!,
         quote,
-        x: Math.min(Math.max(r.left + r.width / 2, 108), innerWidth - 108),
+        x: Math.min(Math.max(r.left + r.width / 2, 122), innerWidth - 122),
         y: r.top < 48 ? r.bottom + 42 : r.top,
       });
     };

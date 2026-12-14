@@ -10,6 +10,7 @@ import { createStore } from "../state/store.ts";
 import { bindKeys } from "./keys.ts";
 import Outline from "./Outline.tsx";
 import { browserPorts } from "./ports.ts";
+import { bindPreferences } from "./preferences.ts";
 import { bindRouter } from "./router.ts";
 import { readStored, saveSession } from "./storage.ts";
 import { connectWorkspace } from "./sync.ts";
@@ -25,7 +26,11 @@ if (Exit.isFailure(saved)) {
   throw Error("Storage unavailable");
 }
 const local = restoreSession(saved.value);
-const connection = await connectWorkspace(project, local.tree);
+const connection = await connectWorkspace(
+  project,
+  local.tree,
+  Boolean(saved.value.v1 || saved.value.v2 || saved.value.v3)
+);
 if (connection) mount(connection);
 
 function mount(
@@ -39,10 +44,18 @@ function mount(
       // The shared tree may come from another device.
       ...settle(sync.tree, local.focus, local.active),
     },
-    browserPorts
+    sync.managed
+      ? {
+          ...browserPorts,
+          ask: undefined,
+          stop: (runId) =>
+            sync.flush().pipe(Effect.andThen(browserPorts.stop(runId))),
+        }
+      : browserPorts
   );
   const { registry, actions } = store;
 
+  bindPreferences(store);
   bindRouter(store);
   registry.subscribe(
     sessionAtom,

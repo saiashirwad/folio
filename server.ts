@@ -13,8 +13,7 @@ const origin = "http://" + loopback + ":" + port;
 const project = resolve(process.env.FOLIO_PROJECT || process.cwd());
 const runs = createRuns(project);
 const phone = process.argv.includes("--phone");
-const shared = workspace(project);
-const store = phone || shared.read().tree ? shared : undefined;
+const store = workspace(project);
 const gateway = phone ? remote({ project, store, runs }) : undefined;
 const local = http({
   project,
@@ -38,6 +37,8 @@ local.once("error", (error) => {
   process.exitCode = 1;
 });
 local.listen(port, loopback, () => {
+  store.recover();
+  runs.drain(store);
   console.log("Folio at " + origin + " · " + project);
   if (gateway) stopRemote = Fiber.interrupt(Effect.runFork(gateway.serve));
 });

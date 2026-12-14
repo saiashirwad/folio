@@ -26,9 +26,9 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
   <style>
     .queue-study {
       font: 15px/1.5 system-ui, sans-serif;
-      color: #222b3c;
-      background: #fff;
-      border: 1px solid #dfe4ed;
+      color: var(--ink);
+      background: var(--bg);
+      border: 1px solid var(--line);
       border-radius: 16px;
       padding: clamp(16px, 4vw, 28px);
       max-width: 680px;
@@ -37,7 +37,7 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
     }
     .queue-study * { box-sizing: border-box; }
     .queue-study .context {
-      color: #647084;
+      color: var(--dim);
       font-size: 13px;
       margin-bottom: 22px;
     }
@@ -47,11 +47,11 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
       gap: 12px;
       align-items: baseline;
     }
-    .queue-study output { color: #345abb; font-weight: 600; }
+    .queue-study output { color: var(--accent); font-weight: 600; }
     .queue-study input {
       width: 100%;
       margin: 12px 0 22px;
-      accent-color: #345abb;
+      accent-color: var(--accent);
       cursor: pointer;
     }
     .queue-study .metrics {
@@ -59,21 +59,21 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
       grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
       gap: 16px;
       padding: 18px 0;
-      border-top: 1px solid #e5e9f0;
+      border-top: 1px solid var(--line);
     }
     .queue-study small {
       display: block;
-      color: #647084;
+      color: var(--dim);
       font-size: 13px;
     }
     .queue-study strong { font-size: 21px; font-weight: 550; }
     .queue-study .result {
-      background: #f0f4ff;
+      background: var(--surface);
       border-radius: 12px;
       padding: 18px;
     }
     .queue-study .time {
-      color: #345abb;
+      color: var(--accent);
       font-size: clamp(24px, 5vw, 34px);
       font-weight: 600;
       letter-spacing: -.04em;
@@ -82,13 +82,13 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
     .queue-study .track {
       height: 9px;
       border-radius: 9px;
-      background: #dce4f6;
+      background: var(--line);
       margin: 18px 0 8px;
       overflow: hidden;
     }
     .queue-study .fill {
       height: 100%;
-      background: #345abb;
+      background: var(--accent);
       border-radius: inherit;
     }
     .queue-study .legend {
@@ -97,7 +97,7 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
       flex-wrap: wrap;
       gap: 4px;
       font-size: 12px;
-      color: #52617b;
+      color: var(--dim);
     }
   </style>
   <div class="context">7,200 photos waiting · 2 photos/s per worker</div>

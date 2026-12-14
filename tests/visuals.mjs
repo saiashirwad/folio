@@ -22,13 +22,31 @@ try {
   const text = [
     "## Explore pricing",
     "",
+    String.raw`\[ L = e^2 \]`,
+    "",
+    String.raw`\[ \frac{dL}{de} = 2e = 20 \]`,
+    "",
+    String.raw`With \(e=d+c\) and $x_1^2$, compare $5 and $10.`,
+    "",
+    "[ e = d + c ]",
+    "",
+    "Literal `$x$` and [brackets].",
+    "",
+    "$$" + "a+b+".repeat(32) + "c$$",
+    "",
+    "",
     "~~~html-live",
     '<label>Price <input type="range" min="1" max="20" value="12"></label>',
+    "<style>output { display:block; background:#fff; color:#222; }</style>",
     "<output></output>",
     "<script>",
     'const price=document.querySelector("input"), result=document.querySelector("output");',
     'price.oninput=()=>{result.textContent="Margin "+(price.value-8)}; price.oninput();',
     "</script>",
+    "~~~",
+    "",
+    "~~~mermaid",
+    "graph TD; A-->B",
     "~~~",
     "",
     "~~~html",
@@ -48,12 +66,99 @@ try {
   await page.locator(".bar .new").click();
   await page.locator(".composer textarea").fill("Show a pricing calculator.");
   await page.locator(".composer textarea").press("Enter");
+  await page.locator(".katex-display .mfrac").waitFor();
+  assert.equal(await page.locator(".katex-display").count(), 4);
+  assert.equal(await page.locator(".katex").count(), 6);
+  assert.equal(await page.locator(".katex-error").count(), 0);
+  await page.getByText(/compare \$5 and \$10/).waitFor();
+  await page.locator("code").filter({ hasText: "$x$" }).waitFor();
+  await page.evaluate(() => document.fonts.ready);
+  assert.ok(
+    await page.evaluate(() =>
+      Array.from(document.fonts).some(
+        (font) => font.family.includes("KaTeX") && font.status === "loaded"
+      )
+    )
+  );
   const frame = page.frameLocator("iframe");
   await frame.locator("output").waitFor();
   assert.equal(await page.locator("iframe").count(), 1);
   assert.equal(await frame.locator("output").innerText(), "Margin 4");
   await frame.locator("input").press("ArrowRight");
   assert.equal(await frame.locator("output").innerText(), "Margin 5");
+  const settings = page.getByRole("dialog", { name: "Settings" });
+  await page.locator(".settings-open").click();
+  const click = async (name) =>
+    settings.getByRole("button", { name, exact: true }).click();
+  const checkTheme = async (scheme) => {
+    const bg = await page
+      .locator("html")
+      .evaluate((el) => getComputedStyle(el).backgroundColor);
+    const root = frame.locator("body");
+    await root.evaluate(async (el, expected) => {
+      for (
+        let n = 0;
+        n < 60 && getComputedStyle(el).backgroundColor !== expected;
+        n++
+      )
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+    }, bg);
+    assert.equal(
+      await root.evaluate((el) => getComputedStyle(el).colorScheme),
+      scheme
+    );
+    assert.equal(
+      await frame
+        .locator("output")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+      bg
+    );
+    assert.equal(await frame.locator("output").innerText(), "Margin 5");
+    await page.waitForFunction(() =>
+      decodeURIComponent(
+        document.querySelector("img.mermaid")?.src ?? ""
+      ).includes(
+        "--pele-bg:" +
+          getComputedStyle(document.documentElement)
+            .getPropertyValue("--bg")
+            .trim() +
+          ";"
+      )
+    );
+  };
+  for (const mode of ["Light", "Dark"]) {
+    await click(mode);
+    for (const name of [
+      "T3 Code",
+      "T3 Chat",
+      "Grove",
+      "Ocean",
+      "Ember",
+      "Iris",
+    ]) {
+      await click(name);
+      await checkTheme(mode.toLowerCase());
+    }
+  }
+  await click("Grove");
+  await click("System");
+  await page.emulateMedia({ colorScheme: "light" });
+  await settings.getByText("Light theme").waitFor();
+  await checkTheme("light");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await settings.getByText("Dark theme").waitFor();
+  await checkTheme("dark");
+  await click("Reading");
+  await settings.getByLabel("Text size").selectOption("18");
+  await settings.getByLabel("Page width").selectOption("700");
+  await settings.getByLabel("Wrap code lines").check();
+  await click("Agents");
+  await settings.getByLabel("Provider").selectOption("go");
+  await settings.getByLabel("Model", { exact: true }).fill("example-model");
+  await page.keyboard.press("Escape");
+  await settings.waitFor({ state: "hidden" });
   const boundary = await frame.locator("output").evaluate(async () => {
     const canRead = (fn) => {
       try {
@@ -107,6 +212,29 @@ try {
   await page.waitForFunction(
     () => document.documentElement.scrollWidth <= innerWidth
   );
+  await page.getByRole("button", { name: "Toggle outlines" }).click();
+  await page.locator(".settings-open").click();
+  assert.equal(
+    await settings
+      .getByRole("button", { name: "Grove", exact: true })
+      .getAttribute("aria-pressed"),
+    "true"
+  );
+  assert.equal(
+    await settings.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true
+  );
+  await click("Reading");
+  assert.equal(await settings.getByLabel("Text size").inputValue(), "18");
+  assert.equal(await settings.getByLabel("Page width").inputValue(), "700");
+  assert.ok(await settings.getByLabel("Wrap code lines").isChecked());
+  await click("Agents");
+  assert.equal(
+    await settings.getByLabel("Model", { exact: true }).inputValue(),
+    "example-model"
+  );
+  await click("Close settings");
+  await page.locator(".scrim").click({ position: { x: 370, y: 400 } });
   assert.deepEqual(errors, []);
   // A broken answer should leave its source and the rest of the outline usable.
   await page.route("**/ask", (route) =>
@@ -138,7 +266,7 @@ try {
   await live.locator("pre").filter({ hasText: "bad visual" }).waitFor();
   assert.deepEqual(errors, ["bad visual"]);
   console.log(
-    "Visuals: interactive HTML, sandbox, source, reset, SVG, local and opt-in external images, reload and phone width passed"
+    "Visuals: 12 theme variants, settings, Pele, interactive HTML, sandbox, source, reset, SVG, local and opt-in external images, reload and phone width passed"
   );
 } finally {
   await browser.close();

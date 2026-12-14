@@ -18,32 +18,32 @@ What does the writer actually need before leaving the page? Once the original an
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 330 230" width="100%" role="img" aria-labelledby="title desc">
   <title id="title">A durable job separates saving a note from generating its thumbnail</title>
   <desc id="desc">The request saves the original and queues a job before replying. A worker later reads the job, resizes the image and stores the preview.</desc>
-  <rect width="330" height="230" rx="14" fill="#f6f8fc"/>
-  <g font-family="system-ui,sans-serif" font-size="12" fill="#24334d">
+  <rect width="330" height="230" rx="14" fill="var(--bg)"/>
+  <g font-family="system-ui,sans-serif" font-size="12" fill="var(--ink)">
     <text x="15" y="24" font-weight="700">Request path</text>
-    <g fill="#fff" stroke="#cbd5e5">
+    <g fill="var(--surface)" stroke="var(--line)">
       <rect x="14" y="37" width="88" height="42" rx="7"/>
-      <rect x="121" y="37" width="88" height="42" rx="7" fill="#e5ecff" stroke="#345abb"/>
+      <rect x="121" y="37" width="88" height="42" rx="7" fill="var(--side)" stroke="var(--agent)"/>
       <rect x="228" y="37" width="88" height="42" rx="7"/>
       <rect x="121" y="152" width="88" height="42" rx="7"/>
       <rect x="228" y="152" width="88" height="42" rx="7"/>
     </g>
     <g text-anchor="middle" font-weight="500">
       <text x="58" y="62">Store image</text>
-      <text x="165" y="62" fill="#345abb">Queue job</text>
+      <text x="165" y="62" fill="var(--agent)">Queue job</text>
       <text x="272" y="62">Reply</text>
       <text x="165" y="177">Resize</text>
       <text x="272" y="177">Save preview</text>
     </g>
-    <g stroke="#345abb" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="var(--agent)" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round">
       <path d="M103 58H118m-5-4 5 4-5 4M210 58H225m-5-4 5 4-5 4"/>
       <path d="M165 80V149m-5-5 5 5 5-5"/>
       <path d="M210 173H225m-5-4 5 4-5 4"/>
     </g>
-    <path d="M14 112H155M175 112H316" stroke="#8999b7" stroke-dasharray="4 4"/>
-    <text x="15" y="104" fill="#526580">Saved job</text>
+    <path d="M14 112H155M175 112H316" stroke="var(--dim)" stroke-dasharray="4 4"/>
+    <text x="15" y="104" fill="var(--dim)">Saved job</text>
     <text x="15" y="143" font-weight="700">Worker</text>
-    <text x="15" y="217" fill="#526580">The writer can leave before resizing starts.</text>
+    <text x="15" y="217" fill="var(--dim)">The writer can leave before resizing starts.</text>
   </g>
 </svg>
 ```

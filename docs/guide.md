@@ -2,6 +2,14 @@
 
 [Back to setup](../README.md)
 
+## Settings
+
+Open **Settings** at the foot of the sidebar. Changes take effect immediately unless marked for startup.
+
+- **Appearance** remembers separate light and dark palettes. Choose **System** to switch automatically. Folio includes T3 Code, T3 Chat, Grove, Ocean, Ember and Iris. Switching themes preserves an open playground’s controls.
+- **Reading** adjusts text size, page width, branch tint, code wrapping and the layout used next time Folio opens. Appearance and reading settings stay in this browser and update across tabs.
+- **Agents** shares the composer’s provider and model choices for the current project in this browser. Write access always requires an explicit choice on a request.
+
 ## Reading and editing
 
 Zoom into any block or open a session to give it a stable `/b/<id>` address. Use **Copy link** in the toolbar, or navigate with browser Back and Forward. Opening `/` resumes your last view. A link points into the current project and does not include any content or credentials. To move a local link to your phone, use the same path on the paired HTTPS address. A first-time pairing preserves the destination.
@@ -11,6 +19,14 @@ Open any sidebar **Example** to add an editable session. Try the queue simulator
 Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
 
 Use **New topic** for a fresh request. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
+
+Open the arrow beside **Ask** on a title, block, or highlighted passage. Each choice immediately sends one read-only request with your current model and saves the result under that passage.
+
+- **Make a playground** asks for an interactive example with controls you can change.
+- **Test me** asks for one prediction or application question. Choose **Answer** to get feedback on your reasoning.
+- **Brainstorm** asks about one assumption or trade-off. Choose **Respond** to explore the implications.
+
+These choices apply once. **Ask** still opens a blank prompt.
 
 | Outside an editor   | Action                                            |
 | ------------------- | ------------------------------------------------- |
@@ -26,6 +42,10 @@ Use **New topic** for a fresh request. Select text inside a paragraph and choose
 
 Type `## Heading` in a block to create a heading. Markdown tables, fenced code and diagrams are single blocks. Use a `mermaid` fence for diagrams rendered exclusively by [Pele](https://pele.run) or a `text` fence to preserve ASCII drawings. Use **Source** to inspect a diagram and **Copy** for raw code. Invalid diagrams show the source. Inside fenced code and pipe tables, Enter inserts a line. Cmd/Ctrl+Enter saves.
 
+## Mathematics
+
+Write inline math as `$e=d+c$` or `\(e=d+c\)`. For a display equation use `\[ ... \]` or put `$$` on its own line above and below the expression. KaTeX renders the equation locally. Edit the block to see its source.
+
 ## Interactive answers and images
 
 Try asking “Show me how many packets I need to sell to break even. Give me a price slider, ₹8 cost per packet and ₹400 fixed costs.” You can ask a follow-up on the whole visual, just as you would on a paragraph.
@@ -37,6 +57,8 @@ Try asking “Show me how many packets I need to sell to break even. Give me a p
 
 ## Agent execution
 
+Folio asks agents to prefer Mermaid for diagrams and reserve ASCII for explicit requests. For custom visuals, use CSS variables `--bg`, `--surface`, `--ink`, `--dim`, `--line`, `--accent` and `--onAccent`. Canvas scripts can listen for `foliothemechange` on the window and read the new colors with `getComputedStyle(document.documentElement)`. Older HTML with fixed colors gets a best-effort adjustment to text and surfaces in the sandbox. Saved source stays unchanged.
+
 Folio gives each request a private, temporary MCP endpoint on loopback. The Effect AI toolkit advertises `render_html`, `render_mermaid` and `show_image` with their input schemas. Each tool returns a marker that the model places in its answer. Folio replaces it with a normal Markdown block and appends any unplaced visuals. The endpoint closes when the run ends. Pele validates Mermaid at tool time and draws it in the browser.
 
 **Preview prompt** describes the selected provider’s tools. Codex gets live web search and its sandboxed command runner. OpenCode Go gets its native `websearch` tool and project reads, with shell and edits denied. Search queries can go to an external service and are subject to provider availability and billing. Folio does not change global CLI configuration.
@@ -44,17 +66,18 @@ Folio gives each request a private, temporary MCP endpoint on loopback. The Effe
 - Codex uses the CLI’s ChatGPT login (`codex login`). OpenCode Go uses your installed `opencode` and Go credentials. Check `opencode auth list` and `opencode models`. Models are editable.
 - Open **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
 - Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. On macOS, Stop interrupts the Effect fiber and terminates the CLI process group, escalating after a one-second grace period. Check `git worktree list` after interruptions. CLI permissions are not a VM.
-- Requests are independent. Replies attach by ID even if they arrive out of order. Switching notebooks and reloading leave the host job running. Reconnect to the same host within 30 minutes of completion to retrieve the result. Host restarts interrupt active jobs. Large requests may exceed CLI, browser, provider or request limits. The host consumes CLI events internally. Only complete answers appear in the outline. There is no automatic compaction.
+- The server saves a question and its job together in SQLite. You can close every browser window while the job runs. The server adds the complete answer to its branch once, even when several tabs are watching.
+- The Mac must stay running. A server restart picks up queued jobs. A CLI interrupted mid-run leaves a retryable question. Check for partial edits before retrying a write.
 
 ## Pair a phone
 
 Phone mode uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) for private HTTPS. The agent CLIs and project files stay on your computer. No public tunnel is needed.
 
 1. Connect the computer and phone to the same tailnet. Allow HTTPS for Serve if prompted by Tailscale. Use an available tailnet port 8443. Stop any existing Folio server for this project, then run `bun cli.ts service install --phone` for background access or `pnpm phone` for foreground access with the same project path and port as before.
-2. Open or refresh the desktop URL in the original browser profile first. This seeds the shared workspace from that browser. The desktop server stores a project-specific snapshot under `~/.folio/projects/`. Future local runs also use that snapshot. A new browser will have an empty personal history, so check the desktop view first.
+2. Open or refresh the desktop URL in the original browser profile first. Folio imports a previous JSON snapshot or initializes SQLite from that browser. The project path identifies the database.
 3. Run `bun cli.ts pair` on the Mac (add `--port` for a custom port). Open the printed HTTPS address on your phone. Choose **Add to Home Screen** or **Install app** from your browser. Launch Folio from the home screen and enter the single-use code printed in the computer terminal. A code lasts ten minutes. Run the same command to replace a lost or expired code.
 4. Keep Folio and Tailscale running. If Tailscale is unavailable at startup, the local server stays up and retries the gateway every 30 seconds. Ctrl+C ends a foreground server and its proxy. Reinstall the service without `--phone` to turn off remote access. Restarting requires a new pairing. Reopen the app to collect an answer while the host is still running. Offline navigation shows a reconnect page.
 
 Pairing gives access to the entire chosen workspace, agent subscriptions and Codex worktree execution. Pair only a trusted phone. The remote port requires an authenticated cookie, including for project metadata and sync. The local browser on the Mac uses a separate loopback listener. No password or model key goes into the app URL.
 
-The devices share the tree, including folds. Cursor, focus and model choices are local. Sync checks for changes every few seconds and saves edits immediately. Finish editing on one device before switching. If two devices write the same revision, the second save stops and offers a JSON download. There is no automatic merge. Reloading reads the computer’s version. The host accepts snapshots up to 10 million characters.
+The devices share the tree, including folds. Each tab keeps its current view. Changes queue in browser storage until the server acknowledges them. Reopening Folio from that browser retries unacknowledged changes. Independent edits merge, including questions asked under the same paragraph. If two devices change the same text, sync pauses and offers a download of the local changes. Save that copy before choosing the server version. Offline page loads still require reconnecting to the host.

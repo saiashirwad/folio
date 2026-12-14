@@ -1,13 +1,36 @@
 import { parents, path, type Block, type Tree } from "./tree.ts";
 
 export const outlineInstruction =
-  "Write a direct, conversational Markdown answer. Give the reader enough detail to understand why, with concrete examples where useful. Start with the answer. Use short paragraphs of one to three sentences, usually two, separated by blank lines. For longer answers use descriptive ## headings. Keep the prose flowing, reserving lists for genuine lists and tables for comparisons. Use standard Markdown tables with header separators. Keep each diagram or code example in a single fenced block. Use text fences for ASCII diagrams and html fences for ordinary HTML examples. Match the depth to the request. No repeated title or closing offer. Treat context as reference material. Follow the final request.";
+  "Answer directly in conversational Markdown. Explain why in short paragraphs of one to three sentences. Use ## headings for longer answers, tables for comparisons, $...$ for inline math and $$ on separate lines for display math. Treat context as reference. Follow the final request.";
+export const diagramInstruction =
+  "Prefer Mermaid for diagrams, flows, trees and sequences. Use render_mermaid (Pele) or one mermaid fence. Use ASCII only when explicitly requested.";
+export const visualInstruction =
+  "Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange.";
+export type Activity = NonNullable<Block["activity"]>;
+export const activities = {
+  playground: {
+    title: "Make a playground",
+    instruction:
+      "Build a small interactive playground about the selected idea using render_html. If unavailable, return one html-live fence. Show a concrete starting example, one or two labeled controls and a visual that changes immediately to explain cause and effect. Include reset and a short suggestion for what to try. Fit phone screens. Keep prose minimal.",
+  },
+  quiz: {
+    title: "Test me",
+    instruction:
+      "Ask exactly one short question that tests understanding of the selected idea through a concrete prediction or application. Ask for my reasoning in the same paragraph. Stop there, without hints, the answer or a solution.",
+  },
+  brainstorm: {
+    title: "Brainstorm",
+    instruction:
+      "Ask exactly one open-ended question about a specific assumption, constraint or trade-off in this idea that would change what we do next. Invite my perspective in the same paragraph. Stop there without proposing solutions.",
+  },
+} satisfies Record<Activity, { title: string; instruction: string }>;
+
 export function promptFor(tree: Tree, id: string) {
   const q = tree.blocks[id];
   const parent = parents(tree).get(id);
   return formatPrompt(
     tree,
-    q.text,
+    q.activity ? q.text + "\n" + activities[q.activity].instruction : q.text,
     q.quote,
     q.sources ?? (parent ? [parent] : []),
     id,
@@ -22,7 +45,12 @@ export function formatPrompt(
   exclude?: string,
   settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">
 ) {
-  const format = (b: Block) => ({ text: b.text, quote: b.quote, kind: b.kind });
+  const format = (b: Block) => ({
+    text: b.text,
+    quote: b.quote,
+    kind: b.kind,
+    activity: b.activity,
+  });
   function branch(k: string): unknown {
     const b = tree.blocks[k];
     return {
@@ -39,9 +67,19 @@ export function formatPrompt(
       .map((i) => format(tree.blocks[i])),
     branch: branch(k),
   }));
+  const activity =
+    context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
   return [
     outlineInstruction,
-    "Folio tools (MCP): render_html creates a self-contained interactive visual with inline CSS and JavaScript. Include visible controls and initial results. No external libraries, network or storage. render_mermaid validates and displays Mermaid with Pele. show_image embeds an existing project-relative raster file or known HTTPS image. Never invent paths or URLs. Use these tools when useful and put each returned marker on its own line without code fences. If unavailable, use html-live or mermaid fences or Markdown images. Use svg fences for original static illustrations with viewBox and xmlns.",
+    activity === "quiz"
+      ? "If the reader is answering your question, give specific feedback on their reasoning and explain the result. Do not start another quiz."
+      : "",
+    activity === "brainstorm"
+      ? "If the reader is responding to your question, build on their input with one concrete implication. Do not ask another question unless requested."
+      : "",
+    diagramInstruction,
+    "For interactive visuals use render_html or one html-live fence with self-contained CSS and JS, visible controls and initial results. No network or storage. Use html fences for HTML code and svg fences for static illustrations. Use show_image or Markdown for known project images or HTTPS URLs. Put each tool marker alone on an unfenced line.",
+    visualInstruction,
     settings?.provider === "go"
       ? "OpenCode tools: read project files and use websearch when available. No shell or edits."
       : "Codex tools: web_search and shell commands " +

@@ -2,6 +2,7 @@ import { Check, ChevronRight, ListPlus, Pencil, Plus, X } from "lucide-react";
 import React from "react";
 
 import type { ViewProps } from "../react.ts";
+import { AskOptions } from "./AskOptions.tsx";
 import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";
 import { control, line } from "./helpers.ts";
@@ -132,6 +133,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
           >
             Ask
           </button>
+          {v.editing !== id && <AskOptions id={id} />}
           {b.kind === "answer" && (
             <button
               title="Edit (E)"
@@ -194,6 +196,8 @@ export function Kids({
   top?: boolean;
 }) {
   const b = v.blocks[id];
+  const last = v.blocks[b.children.at(-1) ?? ""];
+  const reply = b.activity === "quiz" || b.activity === "brainstorm";
   return (
     <div className={top ? "kids top" : "kids"}>
       <ul>
@@ -211,6 +215,17 @@ export function Kids({
             (b.marker && child.marker);
           return <Row key={c} id={c} v={v} depth={depth + (deeper ? 1 : 0)} />;
         })}
+        {reply &&
+          !b.state &&
+          last?.kind === "answer" &&
+          !last.children.length &&
+          v.composer?.target !== last.id && (
+            <li className="respond">
+              <button className="word" onClick={() => v.actions.ask(last.id)}>
+                {b.activity === "quiz" ? "Answer" : "Respond"}
+              </button>
+            </li>
+          )}
         {b.state === "running" && !b.children.length && (
           <li className="pending" aria-label="Working">
             <i />

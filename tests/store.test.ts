@@ -108,3 +108,38 @@ test("a remote tree replaces ours, resets lost focus and keeps foreign runs", ()
     active: "",
   });
 });
+
+test("combining needs a selection at submit and records it as sources", () => {
+  const { registry, actions } = setup();
+  actions.select("a");
+  actions.combine();
+  actions.select("a");
+  actions.submit();
+  assert.deepEqual(registry.get(treeAtom).roots, ["root"]);
+  assert.equal(registry.get(composerAtom)?.mode, "combine");
+  actions.select("a");
+  actions.submit();
+  const [id] = registry.get(treeAtom).roots;
+  assert.deepEqual(registry.get(treeAtom).blocks[id].sources, ["a"]);
+  assert.deepEqual(registry.get(viewAtom).selected, []);
+});
+
+test("quick asks are scoped to the passage, read-only and never sticky", () => {
+  const { registry, actions } = setup(() =>
+    Effect.succeed({ text: "What would change?" })
+  );
+  actions.setProvider("go");
+  actions.explore("a", "quiz", "Fir");
+  const tree = registry.get(treeAtom);
+  const question = tree.blocks[tree.blocks.a.children[0]];
+  assert.equal(question.activity, "quiz");
+  assert.equal(question.settings?.provider, "go");
+  assert.equal(question.settings?.write, false);
+  assert.equal(question.quote, "Fir");
+  assert.equal(registry.get(composerAtom), null);
+  actions.ask("root");
+  actions.setDraft("What next?");
+  actions.submit();
+  const next = registry.get(treeAtom);
+  assert.equal(next.blocks[next.blocks.root.children[0]].activity, undefined);
+});

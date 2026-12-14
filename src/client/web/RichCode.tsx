@@ -8,18 +8,44 @@ import {
 } from "lucide-react";
 import React, { useState, useEffect } from "react";
 
+import { useAtomValue } from "../react.ts";
+import { paletteAtom } from "../state/themes.ts";
 import { Interactive } from "./Interactive.tsx";
 
 function Diagram({ source, svg }: { source: string; svg: boolean }) {
+  const palette = useAtomValue(paletteAtom);
   const [picture, setPicture] = useState<string>();
   const [failed, fail] = useState(false);
   useEffect(() => {
     // Keep both hand-authored and Pele-generated SVG outside the app DOM.
     const drawing = svg
-      ? Effect.succeed(source)
+      ? Effect.succeed(
+          Object.entries(palette).reduce(
+            (markup, [role, value]) =>
+              markup.replaceAll("var(--" + role + ")", value),
+            source
+          )
+        )
       : Effect.tryPromise(async () => {
           const { render } = await import("pele");
-          return render(source).svg;
+          // An SVG loaded as an image cannot inherit the surrounding CSS.
+          const { bg, ink, dim, side, agent, surface } = palette;
+          const colors = {
+            bg,
+            fg: ink,
+            muted: dim,
+            line: ink,
+            surface: side,
+            "surface-alt": surface,
+            border: dim,
+            accent: agent,
+            "series-1": agent,
+            "series-2": palette.you,
+          };
+          const vars = Object.entries(colors)
+            .map(([k, value]) => "--pele-" + k + ":" + value + ";")
+            .join("");
+          return render(source).svg.replace('style="', 'style="' + vars);
         });
     const controller = new AbortController();
     Effect.runFork(
@@ -34,7 +60,7 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
       { signal: controller.signal }
     );
     return () => controller.abort();
-  }, [source, svg]);
+  }, [source, svg, palette]);
   if (failed)
     return (
       <>

@@ -4,7 +4,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 import type { RequestData, Answer } from "../../domain/contract.ts";
 import { addExample, type Example } from "../../domain/example.ts";
 import { importAnswer } from "../../domain/markdown.ts";
-import { promptFor } from "../../domain/prompt.ts";
+import { activities, type Activity, promptFor } from "../../domain/prompt.ts";
 import {
   insert,
   move,
@@ -33,7 +33,7 @@ import { settle, type Provider, type Session } from "./session.ts";
 
 // What the store needs from its host. The browser adapter lives in web/ports.ts.
 export type Ports = {
-  ask(runId: string, request?: RequestData): Effect.Effect<Answer, Error>;
+  ask?(runId: string, request?: RequestData): Effect.Effect<Answer, Error>;
   stop(runId: string): Effect.Effect<void, Error>;
   confirm(message: string): boolean;
   alert(message: string): void;
@@ -60,7 +60,8 @@ export type Actions = {
   move(id: string, dir: Direction): void;
   remove(id: string): void;
   ask(id: string, quote?: string): void;
-  submit(): void;
+  explore(id: string, activity: Activity, quote?: string): void;
+  submit(activity?: Activity): void;
   cancel(): void;
   stop(id: string): void;
   retry(id: string): void;
@@ -129,6 +130,7 @@ export function createStore(
     ports.scrollTo(scrolled[id] || 0);
   }
   function observe(id: string, runId: string, request?: RequestData) {
+    if (!ports.ask) return;
     // Store lifetime, independent of the currently mounted notebook or paragraph.
     Effect.runCallback(ports.ask(runId, request), {
       onExit(exit) {
@@ -159,7 +161,7 @@ export function createStore(
       model: registry.get(modelAtom),
       write: false,
     };
-    const prompt = promptFor(tree(), id);
+    const prompt = ports.ask ? promptFor(tree(), id) : "";
     const runId = crypto.randomUUID();
     change((t) =>
       Object.assign(t.blocks[id], {
@@ -332,40 +334,57 @@ export function createStore(
       );
       registry.set(composerAtom, { mode: "combine", target: focus() });
     },
-    submit() {
-      // Read everything first: zoom and cancel below reset the composer.
-      const composer = registry.get(composerAtom);
-      const draft = registry.get(draftAtom).trim();
-      if (!composer || !draft) return;
-      const selected = registry.get(selectedAtom);
-      const settings = {
-        provider: registry.get(providerAtom),
-        model: registry.get(modelAtom).trim(),
-        write: registry.get(writeAtom),
-      };
-      const parent = composer.mode === "ask" ? composer.target : undefined;
-      const k = crypto.randomUUID();
-      change((t) => {
-        const q = insert(t, parent ? "question" : "root", draft, parent, k);
-        if (parent) {
-          const list = t.blocks[parent].children;
-          list.pop();
-          list.unshift(k);
-        }
-        q.settings = settings;
-        q.quote = composer.quote;
-        if (composer.mode === "combine") q.sources = selected;
+    explore(id, activity, quote) {
+      if (!tree().blocks[id] || registry.get(editingAtom) === id) return;
+      if (
+        registry.get(draftAtom).trim() &&
+        !ports.confirm("Discard your draft and start this request?")
+      )
+        return;
+      Atom.batch(() => {
+        actions.ask(id, quote);
+        actions.setDraft(activities[activity].title);
+        actions.submit(activity);
       });
-      if (!parent) {
-        zoom(k);
-        registry.set(selectedAtom, []);
-      } else {
-        cancel();
-        if (registry.get(layoutAtom) === "Focus") zoom(k);
-        else cursor(k);
-      }
-      launch(k);
     },
+    submit: (activity) =>
+      Atom.batch(() => {
+        // Read everything first: zoom and cancel below reset the composer.
+        const composer = registry.get(composerAtom);
+        const draft = registry.get(draftAtom).trim();
+        if (!composer || !draft) return;
+        const selected = registry.get(selectedAtom);
+        // The selection can be cleared while the combine composer is open.
+        if (composer.mode === "combine" && !selected.length) return;
+        const settings = {
+          provider: registry.get(providerAtom),
+          model: registry.get(modelAtom).trim(),
+          write: registry.get(writeAtom),
+        };
+        const parent = composer.mode === "ask" ? composer.target : undefined;
+        const k = crypto.randomUUID();
+        change((t) => {
+          const q = insert(t, parent ? "question" : "root", draft, parent, k);
+          if (parent) {
+            const list = t.blocks[parent].children;
+            list.pop();
+            list.unshift(k);
+          }
+          q.settings = settings;
+          if (activity) q.activity = activity;
+          q.quote = composer.quote;
+          if (composer.mode === "combine") q.sources = selected;
+        });
+        if (!parent) {
+          zoom(k);
+          registry.set(selectedAtom, []);
+        } else {
+          cancel();
+          if (registry.get(layoutAtom) === "Focus") zoom(k);
+          else cursor(k);
+        }
+        launch(k);
+      }),
     retry: launch,
     stop(id) {
       const runId = tree().blocks[id]?.runId;

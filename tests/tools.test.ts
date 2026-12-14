@@ -99,6 +99,13 @@ test("the prompt describes only the current provider's command permissions", () 
       provider,
       write,
     });
+  for (const provider of ["go", "codex"] as const) {
+    assert.match(
+      prompt(provider, false),
+      /Prefer Mermaid.*render_mermaid.*mermaid fence.*ASCII only when explicitly requested/
+    );
+    assert.match(prompt(provider, false), /--accent.*foliothemechange/);
+  }
   assert.match(prompt("go", false), /websearch.*No shell/);
   assert.match(prompt("codex", false), /web_search.*read-only sandbox/);
   assert.match(prompt("codex", true), /detached, writable worktree/);

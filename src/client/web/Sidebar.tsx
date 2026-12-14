@@ -17,6 +17,7 @@ import offline from "./examples/offline.md?raw";
 import queue from "./examples/queue.md?raw";
 import service from "./examples/service.md?raw";
 import { line } from "./helpers.ts";
+import { Settings } from "./Settings.tsx";
 
 const examples = [
   {
@@ -231,6 +232,7 @@ export function Sidebar({
           ))}
         </dl>
       </details>
+      <Settings />
       <div className="project" title={v.project}>
         <Folder />
         <bdi>{v.project.split("/").filter(Boolean).at(-1) || v.project}</bdi>

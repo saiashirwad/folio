@@ -1,11 +1,13 @@
 import type { Nodes, RootContent } from "mdast";
 import gfm from "remark-gfm";
+import math from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { mathMarkdown } from "./math.ts";
 import { insert, type Tree } from "./tree.ts";
 
-const markdownParser = unified().use(remarkParse).use(gfm);
+const markdownParser = unified().use(remarkParse).use(gfm).use(math);
 function each(node: Nodes, visit: (node: Nodes) => void) {
   visit(node);
   if ("children" in node) for (const child of node.children) each(child, visit);
@@ -23,6 +25,7 @@ export function fencedCode(info: string, source: string) {
 // Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
 // Blocks render and move alone, so each block's text has to parse without its neighbors.
 export function importAnswer(tree: Tree, parent: string, markdown: string) {
+  markdown = mathMarkdown(markdown);
   const root = markdownParser.parse(markdown);
   const headings: { level: number; id: string }[] = [];
   function source(node: RootContent) {
@@ -35,7 +38,10 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     // Later lines of a nested block keep the list's indentation, which turns a table or quote into plain text.
     return markdown
       .slice(start.offset, end.offset)
-      .replace(new RegExp("\\n {0," + (start.column - 1) + "}", "g"), "\n");
+      .replace(
+        new RegExp("\\n[ \\t]{0," + (start.column - 1) + "}", "g"),
+        "\n"
+      );
   }
   const definitions = new Map<string, string>();
   each(root, (node) => {

@@ -8,6 +8,7 @@ import { extname } from "node:path";
 
 import { Effect, Schema, Cause, Exit, Fiber } from "effect";
 
+import { Conflict } from "../domain/changes.ts";
 import { Start, RunRef } from "../domain/contract.ts";
 import { routeBlock } from "../domain/routes.ts";
 import { readImage } from "./image.ts";
@@ -25,6 +26,7 @@ const types: Record<string, string> = {
 };
 const appPolicy = [
   "default-src 'self'",
+  "font-src 'self' data:",
   "img-src 'self' data: https:",
   "style-src 'self' 'unsafe-inline'",
   "frame-ancestors 'none'",
@@ -180,6 +182,12 @@ export function http({
               503
             );
       }
+      if (route === "/changes" && store) {
+        const data = JSON.parse(await body(req, 10_000_000));
+        const revision = store.apply(data);
+        runs.drain(store);
+        return json({ revision });
+      }
       if (route === "/workspace" && store) {
         if (auth && !store.read().tree)
           return json({ error: "Initialize on desktop first" }, 409);
@@ -230,6 +238,8 @@ export function http({
       res.once("close", detach);
     } catch (e) {
       if (res.destroyed || res.headersSent) return;
+      if (e instanceof Conflict)
+        return json({ error: "Conflicting edits" }, 409);
       if (e instanceof RangeError)
         return json({ error: "Request too large. Select fewer sources." }, 413);
       if (req.method === "GET") return json({ error: "Missing asset" }, 404);

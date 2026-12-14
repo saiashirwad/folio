@@ -8,20 +8,21 @@ import { HttpRouter, HttpServer } from "effect/http";
 import { render } from "pele";
 
 import { fencedCode } from "../domain/markdown.ts";
+import { diagramInstruction, visualInstruction } from "../domain/prompt.ts";
 
 const source = Schema.NonEmptyString.check(Schema.isMaxLength(150000));
 const visuals = Toolkit.make(
   Tool.make("render_html", {
     description:
-      "Insert an interactive visual in the answer. Supply a responsive self-contained HTML fragment with inline CSS and JavaScript. No network, parent access or storage.",
+      "Insert an interactive visual in the answer. Supply a responsive self-contained HTML fragment with inline CSS and JavaScript. No network, parent access or storage. " +
+      visualInstruction,
     parameters: Schema.Struct({ html: source }),
     success: Schema.String,
   })
     .annotate(Tool.Readonly, true)
     .annotate(Tool.OpenWorld, false),
   Tool.make("render_mermaid", {
-    description:
-      "Validate Mermaid source with Pele and insert the diagram in the answer. Omit Markdown fences.",
+    description: diagramInstruction + " Supply raw Mermaid without fences.",
     parameters: Schema.Struct({ diagram: source }),
     success: Schema.String,
     failure: Schema.String,

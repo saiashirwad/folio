@@ -120,7 +120,13 @@ export function Composer({ v }: { v: ViewProps }) {
           >
             Cancel <kbd>esc</kbd>
           </button>
-          <button type="submit" disabled={!draft.trim()} className="send">
+          <button
+            type="submit"
+            disabled={
+              !draft.trim() || (c.mode === "combine" && !v.selected.length)
+            }
+            className="send"
+          >
             {c.mode === "combine"
               ? "Combine"
               : c.mode === "new"

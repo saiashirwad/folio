@@ -20,7 +20,8 @@ assert.ok(address && typeof address !== "string");
 const origin = "http://127.0.0.1:" + address.port;
 await probe[Symbol.asyncDispose]();
 const runs = createRuns(tmp);
-const server = http({ origin, project: tmp, runs, store: workspace(tmp, tmp) });
+const store = workspace(tmp, tmp);
+const server = http({ origin, project: tmp, runs, store });
 try {
   writeFileSync(
     join(tmp, "codex"),
@@ -28,6 +29,19 @@ try {
 prompt=$(cat)
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"Hidden progress"}}'
 case "$prompt" in
+  *"Build a small interactive playground"*)
+    printf '%s' "$prompt" > playground
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~html-live\\n<button onclick=this.textContent=42>Try</button>\\n~~~"}}'
+    exit 0 ;;
+  *"Ask exactly one short question"*)
+    echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"What would change if the input doubled?"}}'
+    exit 0 ;;
+  *"Ask exactly one open-ended question"*)
+    echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Which constraint matters most?"}}'
+    exit 0 ;;
+  *NoBrowser*)
+    echo started >> unattended
+    while ! test -f return; do sleep 0.03; done ;;
   *SlowNotebook*)
     echo started >> starts
     while ! test -f finish; do sleep 0.03; done ;;
@@ -47,7 +61,37 @@ echo '{"type":"turn.completed"}'
   await once(server, "listening");
   const p = await browser.newPage({ serviceWorkers: "block" });
   p.setDefaultTimeout(8500);
+  await p.addInitScript((project) => {
+    const key = "folio:v3:" + project;
+    if (!localStorage.getItem(key))
+      localStorage.setItem(
+        key,
+        JSON.stringify({
+          repaired: true,
+          focus: "old",
+          tree: {
+            roots: ["old"],
+            blocks: {
+              old: {
+                id: "old",
+                kind: "root",
+                text: "Old undo session",
+                children: ["formula"],
+              },
+              formula: {
+                id: "formula",
+                kind: "answer",
+                children: [],
+                text: String.raw`\[ \frac{dL}{de} = 2e = 20 \]`,
+              },
+            },
+          },
+        })
+      );
+  }, tmp);
   await p.goto(origin);
+  await p.locator(".katex .mfrac").waitFor();
+  assert.equal(store.read().tree!.blocks.old.text, "Old undo session");
   async function ask(title: string) {
     await p.locator(".bar .new").click();
     await p.locator(".composer textarea").fill(title);
@@ -64,8 +108,19 @@ echo '{"type":"turn.completed"}'
     }
     throw Error("Missing " + name);
   }
+  // Lose the request before it reaches the host, then reload the submitting tab.
+  await p.route("**/changes", (r) => r.abort(), { times: 1 });
   await ask("SlowNotebook");
+  await p
+    .locator("#connection-status")
+    .getByText(/Reconnecting/)
+    .waitFor();
+  await p.reload();
   await file("starts");
+  const second = await browser.newPage({ serviceWorkers: "block" });
+  second.setDefaultTimeout(8500);
+  await second.goto(p.url());
+  await second.getByRole("button", { name: "Stop", exact: true }).waitFor();
   await ask("CancelNotebook");
   const pids = (await file("pids")).split(" ").map(Number);
   await p.getByRole("button", { name: "Stop", exact: true }).click();
@@ -76,9 +131,8 @@ echo '{"type":"turn.completed"}'
     .locator(".roots li > button:first-child")
     .filter({ hasText: "SlowNotebook" })
     .click();
-  const resume = p.waitForRequest("**/result");
   await p.reload();
-  await resume;
+  await p.getByRole("button", { name: "Stop", exact: true }).waitFor();
   assert.equal(await p.getByText("Hidden progress").count(), 0);
   await p
     .locator(".roots li > button:first-child")
@@ -100,6 +154,107 @@ echo '{"type":"turn.completed"}'
     .click();
   await p.getByText("Only the final answer.", { exact: true }).waitFor();
   assert.equal(await file("starts"), "started");
+  await second.getByText("Only the final answer.", { exact: true }).waitFor();
+  assert.deepEqual(
+    await p
+      .locator("[data-block]")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-block"))),
+    await second
+      .locator("[data-block]")
+      .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-block")))
+  );
+  assert.equal(await second.locator("#connection-status").innerText(), "");
+  await ask("NoBrowser");
+  await file("unattended");
+  const addressBeforeClose = p.url();
+  await second.close();
+  await p.close();
+  writeFileSync(join(tmp, "return"), "");
+  for (let attempt = 0; attempt < 150; attempt++) {
+    const saved = store.read().tree!;
+    if (saved.blocks[saved.roots[0]].children.length) break;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, 30);
+    });
+  }
+  const reopened = workspace(tmp, tmp);
+  const saved = reopened.read().tree!;
+  assert.equal(saved.blocks[saved.roots[0]].children.length, 1);
+  reopened.close();
+  const fresh = await browser.newPage();
+  await fresh.goto(addressBeforeClose);
+  await fresh
+    .getByText("Only the final answer.", { exact: true })
+    .waitFor({ timeout: 6000 });
+  assert.equal(readFileSync(join(tmp, "unattended"), "utf8").trim(), "started");
+  fresh.setDefaultTimeout(6500);
+  const options = fresh.locator(".headtools .ask-options");
+  await options.click();
+  await fresh.keyboard.press("Escape");
+  await fresh.locator(".ask-menu").waitFor({ state: "hidden" });
+  const passage = fresh.locator(".row .text p").first();
+  await passage.evaluate((el) => {
+    const range = document.createRange();
+    range.setStart(el.firstChild!, 5);
+    range.setEnd(el.firstChild!, 21);
+    const selection = getSelection()!;
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+  await fresh.locator(".pick .ask-options").click();
+  await fresh.getByRole("button", { name: /Make a playground/ }).click();
+  const toy = fresh.frameLocator("iframe").getByRole("button", { name: "Try" });
+  await toy.click();
+  await fresh.frameLocator("iframe").getByText("42").waitFor();
+  assert.match(
+    await file("playground"),
+    /Selected passage:\nthe final answer\n/
+  );
+  const updated = store.read().tree!;
+  const source = updated.blocks[updated.blocks[saved.roots[0]].children[0]];
+  assert.equal(updated.blocks[source.children[0]].activity, "playground");
+  await fresh.reload();
+  await toy.waitFor();
+  await fresh.setViewportSize({ width: 360, height: 740 });
+  await options.click();
+  const bounds = await fresh.locator(".ask-menu").boundingBox();
+  assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 360);
+  await fresh.keyboard.press("ArrowDown");
+  await fresh.keyboard.press("Enter");
+  await fresh.getByText("What would change if the input doubled?").waitFor();
+  await fresh.getByRole("button", { name: "Answer", exact: true }).click();
+  await fresh.locator(".composer textarea").fill("I expect twice the output.");
+  await fresh.locator(".composer textarea").press("Enter");
+  await fresh
+    .locator(".kids .kids .kids")
+    .getByText("Only the final answer.", { exact: true })
+    .waitFor();
+  await options.click();
+  await fresh.getByRole("button", { name: /Brainstorm/ }).click();
+  await fresh.getByText("Which constraint matters most?").waitFor();
+  await fresh.getByRole("button", { name: "Respond", exact: true }).click();
+  assert.equal(await fresh.locator(".composer textarea").inputValue(), "");
+  const phone = await browser.newPage({
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 740 },
+  });
+  phone.setDefaultTimeout(5000);
+  await phone.goto(addressBeforeClose);
+  const row = phone.locator(".row[data-kind=answer]").first();
+  await row.locator(".text").tap();
+  await row.locator(".ask-options").tap();
+  await phone.touchscreen.tap(2, 2);
+  await phone.locator(".ask-menu").waitFor({ state: "hidden" });
+  await row.locator(".ask-options").tap();
+  await phone.locator(".ask-menu").waitFor();
+  await phone.close();
+  console.log(
+    "Passage playground, SQLite reload, quiz reply and brainstorming passed"
+  );
+  console.log(
+    "Interrupted delivery, two observers, closed tabs and SQLite reopen passed"
+  );
   console.log(
     "Notebook switching, reconnect, final-only output, scoped Stop and child cleanup passed"
   );
@@ -107,5 +262,6 @@ echo '{"type":"turn.completed"}'
   await browser.close();
   await Effect.runPromise(runs.shutdown());
   server.close();
+  store.close();
   rmSync(tmp, { force: true, recursive: true });
 }

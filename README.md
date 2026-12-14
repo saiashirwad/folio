@@ -54,7 +54,7 @@ By default, agents work in the Folio checkout. To use another project, run `bun 
 
 > **Where your work lives**
 >
-> Local sessions belong to the browser profile, site address and project path. Keep those consistent when restarting Folio. Clearing site data deletes local-only sessions. [Phone pairing](docs/guide.md#pair-a-phone) moves the shared workspace to a snapshot on your computer.
+> Folio saves sessions and answers in a project-specific SQLite database under `~/.folio/projects/`. When upgrading, open your original browser profile first to import your existing sessions. You can then open the same project in other tabs or [on a paired phone](docs/guide.md#pair-a-phone).
 
 ## Try it in a minute
 

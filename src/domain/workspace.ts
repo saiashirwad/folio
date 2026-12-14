@@ -22,6 +22,9 @@ export const BlockSchema = Schema.Struct({
   state: Schema.optional(Schema.Literals(["running", "error"])),
   error: Schema.optional(Schema.String),
   worktree: Schema.optional(Schema.String),
+  activity: Schema.optional(
+    Schema.Literals(["playground", "quiz", "brainstorm"])
+  ),
   quote: Schema.optional(Schema.String),
   sources: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   settings: Schema.optional(
