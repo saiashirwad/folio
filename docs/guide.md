@@ -48,6 +48,12 @@ Write inline math as `$e=d+c$` or `\(e=d+c\)`. For a display equation use `\[ ..
 
 ## Interactive answers and images
 
+**Ask about this state** captures the controls at the moment you click. Expand **Captured state** to review the values, or choose **Remove state** to send the source alone. Nothing is sent until you submit. The snapshot is saved with the question. Reloading a playground runs its source again from its initial values.
+
+**Revise** opens a prompt for a new version. Try “Add a second line so I can compare the two strategies.” Folio keeps the original and adds the new playground as a child. Choose **Revisions** to visit a branch or **Previous** to return. Revising the original again creates a sibling version.
+
+Native sliders, number inputs, checkboxes, selected radio buttons, selects and outputs are collected on request. For other simulation values, update `window.folioState = {steps, loss}` as the simulation runs. Only flat strings, numbers and booleans are included, up to 32 pairs of 160 characters each. The automatic collector skips free text, password and file inputs, and elements marked `data-private`. The playground can supply its own values, so review the snapshot before sending sensitive information.
+
 Try asking “Show me how many packets I need to sell to break even. Give me a price slider, ₹8 cost per packet and ₹400 fixed costs.” You can ask a follow-up on the whole visual, just as you would on a paragraph.
 
 - An `html-live` fence runs a self-contained HTML fragment with inline CSS and JavaScript. **Source** reveals the code, **Preview** returns to the same state and **Reset** starts over. Ordinary `html` fences stay code. The outline saves the source, so reloading or reopening a branch resets its controls.

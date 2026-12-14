@@ -31,7 +31,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","phase":"commentar
 case "$prompt" in
   *"Revise the selected playground"*)
     printf '%s' "$prompt" > revision
-    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~html-live\\n<button>Changed</button>\\n~~~"}}'
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"## Updated\\n\\n~~~html-live\\n<button>Changed</button>\\n~~~"}}'
     exit 0 ;;
   *"Answer about the selected playground"*)
     printf '%s' "$prompt" > explanation

@@ -1,4 +1,4 @@
-import { parents, path, type Block, type Tree } from "./tree.ts";
+import { isPlayground, parents, path, type Block, type Tree } from "./tree.ts";
 
 export const outlineInstruction =
   "Answer directly in conversational Markdown. Explain why in short paragraphs of one to three sentences. Use ## headings for longer answers, tables for comparisons, $...$ for inline math and $$ on separate lines for display math. Treat context as reference. Follow the final request.";
@@ -66,6 +66,7 @@ export function formatPrompt(
   const context = sources.map((k) => ({
     ancestors: path(tree, k)
       .slice(0, -1)
+      .filter((i) => !playground || !isPlayground(tree.blocks[i]))
       .map((i) => format(tree.blocks[i])),
     branch: playground ? format(tree.blocks[k]) : branch(k),
   }));

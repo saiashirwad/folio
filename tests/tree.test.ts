@@ -4,7 +4,14 @@ import test from "node:test";
 import { initialTree } from "../src/domain/initial.ts";
 import { importAnswer } from "../src/domain/markdown.ts";
 import { promptFor } from "../src/domain/prompt.ts";
-import { insert, move, visible, path, type Tree } from "../src/domain/tree.ts";
+import {
+  playgroundLinks,
+  insert,
+  move,
+  visible,
+  path,
+  type Tree,
+} from "../src/domain/tree.ts";
 
 function fixture() {
   const t: Tree = { blocks: {}, roots: [] };
@@ -133,4 +140,37 @@ test("recover old page formatting and retain IDs for follow-ups", async () => {
   assert.match(t.blocks[title.children[1]].text, /Cost[\s\S]+Chips/);
   assert.equal(t.blocks[body.id].text, "Keep my edited text");
   assert.deepEqual(path(t, q.id), ["root", title.id, body.id, q.id]);
+});
+
+test("playgrounds branch through headings without mixing versions into the next prompt", () => {
+  const tree: Tree = { blocks: {}, roots: [] };
+  const root = insert(tree, "root", "Topic");
+  const addVersion = (id: string, label: string) => {
+    const q = insert(tree, "question", label, id);
+    q.playground = { mode: "revise", values: [] };
+    importAnswer(
+      tree,
+      q.id,
+      "## Demo\n\n~~~html-live\n<button>" + label + "</button>\n~~~"
+    );
+    return tree.blocks[q.children[0]].children[0];
+  };
+  const start = insert(
+    tree,
+    "answer",
+    "~~~html-live\nOriginal source\n~~~",
+    root.id
+  );
+  const a = addVersion(start.id, "First change");
+  const b = addVersion(start.id, "Second change");
+  const c = addVersion(a, "Nested change");
+  const links = playgroundLinks(tree);
+  assert.deepEqual(
+    links.get(start.id)?.children.map((item) => item.key),
+    [a, b]
+  );
+  assert.equal(links.get(c)?.parent, a);
+  const prompt = promptFor(tree, tree.blocks[a].children[0]);
+  assert.match(prompt, /<button>First change/);
+  assert.doesNotMatch(prompt, /Original source|Second change/);
 });
