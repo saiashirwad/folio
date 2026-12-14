@@ -1,5 +1,7 @@
 import { Schema } from "effect";
 
+import { Ask } from "./contract.ts";
+
 export const themeNames = [
   "T3 Code",
   "T3 Chat",
@@ -28,3 +30,12 @@ export const defaults: Preferences = {
   wrap: false,
   layout: "Steps",
 };
+
+// Where this device was and how it asks. Kept apart from the shared tree.
+export const Navigation = Schema.Struct({
+  focus: Schema.String,
+  active: Schema.String,
+  provider: Ask.input.fields.provider,
+  models: Schema.Struct({ codex: Schema.String, go: Schema.String }),
+});
+export type Navigation = typeof Navigation.Type;

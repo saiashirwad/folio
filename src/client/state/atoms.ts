@@ -1,5 +1,6 @@
 import { Atom } from "effect/reactivity";
 
+import type { Navigation } from "../../domain/preferences.ts";
 import {
   questionPrompt,
   rewritePrompt,
@@ -7,7 +8,7 @@ import {
 } from "../../domain/prompt.ts";
 import { playgroundLinks, type Block, type Tree } from "../../domain/tree.ts";
 import type { Playground, Rewrite } from "../../domain/workspace.ts";
-import { defaultModels, type Provider, type Session } from "./session.ts";
+import { defaultModels, type Provider } from "./session.ts";
 
 export type Composer = {
   recovered?: boolean;
@@ -38,12 +39,10 @@ export const selectedAtom = state<string[]>([]);
 export const providerAtom = state<Provider>("codex");
 export const modelsAtom = state(defaultModels);
 export const writeAtom = state(false);
-export const storageFullAtom = state(false);
 
 export const modelAtom = Atom.make((get) => get(modelsAtom)[get(providerAtom)]);
 
-export const sessionAtom = Atom.make((get): Session => ({
-  tree: get(treeAtom),
+export const navigationAtom = Atom.make((get): Navigation => ({
   focus: get(focusAtom),
   active: get(activeAtom),
   provider: get(providerAtom),

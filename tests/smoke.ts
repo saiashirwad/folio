@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 
 import { chromium, type Page } from "playwright";
 
-import type { Tree } from "../src/domain/tree.ts";
 import { disposableFolio } from "./disposable.ts";
 
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
@@ -28,14 +27,18 @@ try {
   await p.evaluate(() => document.fonts.ready);
   if (process.env.SCREENSHOT)
     await p.screenshot({ path: process.env.SCREENSHOT });
-  const snapshot = () =>
-    p.evaluate((): { focus: string; active: string; tree: Tree } =>
-      JSON.parse(
-        localStorage.getItem(
-          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:"))!
-        )!
-      )
+  const snapshot = async () => {
+    await p.waitForFunction(
+      () =>
+        !Object.keys(localStorage).some((k) => k.startsWith("folio:outbox:"))
     );
+    const view = await p.evaluate(
+      (key): { focus: string; active: string } =>
+        JSON.parse(localStorage.getItem(key)!),
+      "folio:view:" + folio.project
+    );
+    return { ...view, tree: folio.store.read().tree! };
+  };
   const first = (await snapshot()).active;
   await press("Space");
   await row("Deleting a word").waitFor({ state: "hidden" });
@@ -78,7 +81,7 @@ try {
   await p.locator("textarea").first().fill("My own thought");
   await press("Tab");
   await row("My own thought").waitFor();
-  let state = await snapshot();
+  const state = await snapshot();
   const mine = Object.values(state.tree.blocks).find(
     (b) => b.text === "My own thought"
   )!;

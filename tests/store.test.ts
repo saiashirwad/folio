@@ -9,7 +9,6 @@ import { Effect } from "effect";
 import {
   composerAtom,
   promptPreviewAtom,
-  sessionAtom,
   treeAtom,
   viewAtom,
 } from "../src/client/state/atoms.ts";
@@ -103,7 +102,6 @@ test("asking adds a question, previews its prompt and imports the answer", (t) =
   assert.equal(done.state, undefined);
   assert.equal(done.children.length, 2);
   assert.equal(sent, preview);
-  assert.equal(registry.get(sessionAtom).tree, registry.get(treeAtom));
 });
 
 test("a remote tree replaces ours, resets lost focus and keeps foreign runs", () => {

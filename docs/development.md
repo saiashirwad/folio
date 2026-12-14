@@ -17,6 +17,8 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 `pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. The lint rules use Oxlint correctness checks plus selected Ultracite rules for imports, React hooks and asynchronous code. Effect's unstable API notice is disabled because the pinned built-in Atom and AI APIs are intentional dependencies. Markdown examples are runtime input and retain their source formatting.
 
+Run `pnpm smoke:sync` after building to check migration, conflicts, expired pairing and damaged or full browser storage against disposable servers and browser profiles.
+
 Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of replies, storage recovery and the examples in a disposable workspace.
 
 Run `pnpm check`, `pnpm test` and `pnpm build`. `pnpm test` needs no build or Bun. CLI tests also run under Bun when it is installed. The test that loads a real LaunchAgent is off by default. On macOS, after building, run `FOLIO_TEST_LAUNCHD=1 node --test tests/cli.test.ts` to install, restart and remove a disposable `dev.folio.test.*` service.

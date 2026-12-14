@@ -88,8 +88,11 @@ try {
   assert.equal(await rows.count(), 1);
   await p.getByRole("button", { name: /Archive Session 123 / }).click();
   await p.getByRole("button", { name: /Restore Session 123 / }).waitFor();
-  await p.waitForFunction(() =>
-    Object.keys(localStorage).some((k) => localStorage[k] === "indexeddb")
+  assert.equal(
+    await p.evaluate(() =>
+      Object.keys(localStorage).some((k) => k.startsWith("folio:v3:"))
+    ),
+    false
   );
   await search.fill("");
   await rows.nth(498).waitFor({ state: "attached" });
@@ -99,7 +102,29 @@ try {
     return s.revision >= 2;
   });
   assert.equal(folio.store.read().tree!.blocks[tree.roots[377]].archived, true);
-  // Empty the database. The session in IndexedDB is now the only copy.
+  // Simulate a legacy browser whose large session overflowed localStorage.
+  await p.evaluate(
+    async ({ id, data }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open("keyval-store");
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const tx = request.result.transaction("keyval", "readwrite");
+          tx.objectStore("keyval").put(data, id);
+          tx.oncomplete = () => {
+            request.result.close();
+            resolve();
+          };
+          tx.onabort = () => reject(tx.error);
+        };
+      });
+      localStorage.setItem(id, "indexeddb");
+    },
+    {
+      id: "folio:v3:" + folio.project,
+      data: JSON.stringify({ tree: folio.store.read().tree, repaired: true }),
+    }
+  );
   await p.close();
   await folio.reset();
   assert.equal(folio.store.read().tree, null);

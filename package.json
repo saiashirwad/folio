@@ -15,6 +15,7 @@
     "phone": "vite build && node server.ts --phone",
     "smoke": "node tests/smoke.ts",
     "smoke:jobs": "node tests/jobs-smoke.ts",
+    "smoke:sync": "node tests/sync-smoke.ts",
     "smoke:stress": "node tests/stress.ts",
     "smoke:phone": "node tests/phone-smoke.ts",
     "smoke:cleanup": "node tests/cleanup-smoke.ts",

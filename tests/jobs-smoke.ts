@@ -160,12 +160,10 @@ echo '{"type":"turn.completed"}'
     .first()
     .click();
   writeFileSync(join(tmp, "finish"), "");
-  await p.waitForFunction(() =>
-    localStorage
-      .getItem(
-        Object.keys(localStorage).find((k) => k.startsWith("folio:v3:"))!
-      )
-      ?.includes("Only the final answer.")
+  await p.waitForFunction(async () =>
+    (await (await fetch("/workspace")).text()).includes(
+      "Only the final answer."
+    )
   );
   assert.equal(await p.getByText("Only the final answer.").count(), 0);
   await p
