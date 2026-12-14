@@ -46,6 +46,8 @@ export const promptPreviewAtom = Atom.make((get) => {
       : composer?.mode === "combine"
         ? get(selectedAtom)
         : [],
+    undefined,
+    { provider: get(providerAtom), write: get(writeAtom) },
   );
 });
 

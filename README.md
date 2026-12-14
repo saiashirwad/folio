@@ -50,6 +50,10 @@ Try asking “Show me how many packets I need to sell to break even. Give me a p
 
 ## Agent execution
 
+Folio gives each request a private, temporary MCP endpoint on loopback. The Effect AI toolkit advertises `render_html`, `render_mermaid` and `show_image` with their input schemas. Each tool returns a marker that the model places in its answer. Folio replaces it with a normal Markdown block and appends any unplaced visuals. The endpoint closes when the run ends. Pele validates Mermaid at tool time and draws it in the browser.
+
+**Preview prompt** describes the selected provider’s tools. Codex gets live web search and its sandboxed command runner. OpenCode Go gets its native `websearch` tool and project reads, with shell and edits denied. Search queries can go to an external service and are subject to provider availability and billing. Folio does not change global CLI configuration.
+
 - Codex uses the CLI’s ChatGPT login (`codex login`). OpenCode Go uses your installed `opencode` and Go credentials. Check `opencode auth list` and `opencode models`. Models are editable.
 - Open **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
 - Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. Stop targets the direct CLI process. Check `git worktree list` after interruptions. CLI permissions are not a VM.

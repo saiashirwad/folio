@@ -10,31 +10,26 @@ function each(node: Nodes, visit: (node: Nodes) => void) {
   if ("children" in node) for (const child of node.children) each(child, visit);
 }
 
+// Pick a delimiter longer than any backticks inside generated HTML or example code.
+export function fencedCode(info: string, source: string) {
+  let length = 3;
+  for (const run of source.matchAll(/`+/g))
+    length = Math.max(length, run[0].length + 1);
+  const fence = "`".repeat(length);
+  return fence + info + "\n" + source + "\n" + fence;
+}
+
 // Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
 // Blocks render and move alone, so each block's text has to parse without its neighbors.
 export function importAnswer(tree: Tree, parent: string, markdown: string) {
   const root = markdownParser.parse(markdown);
   const headings: { level: number; id: string }[] = [];
   function source(node: RootContent) {
-    if (node.type === "code") {
-      const fence = "`".repeat(
-        Math.max(
-          3,
-          ...Array.from(
-            node.value.matchAll(/`+/g),
-            (match) => match[0].length + 1,
-          ),
-        ),
+    if (node.type === "code")
+      return fencedCode(
+        [node.lang, node.meta].filter(Boolean).join(" "),
+        node.value,
       );
-      return (
-        fence +
-        [node.lang, node.meta].filter(Boolean).join(" ") +
-        "\n" +
-        node.value +
-        "\n" +
-        fence
-      );
-    }
     const { start, end } = node.position!;
     // Later lines of a nested block keep the list's indentation, which turns a table or quote into plain text.
     return markdown

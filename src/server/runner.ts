@@ -1,3 +1,5 @@
+import { Effect } from "effect";
+import { withTools, visualNames } from "./tools.ts";
 import { spawn } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
@@ -30,6 +32,8 @@ export const GO_CONFIG = {
       permissions: [
         rule("*", "*", "deny"),
         rule("read", "*", "allow"),
+        rule("websearch", "*", "allow"),
+        ...visualNames.map((name) => rule("folio_" + name, "*", "allow")),
         rule("read", "*.env", "deny"),
         rule("read", "*.env.*", "deny"),
         ...["edit", "shell", "subagent", "external_directory"].map((action) =>
@@ -46,6 +50,13 @@ export async function run(
 ): Promise<RunResult> {
   signal.throwIfAborted();
   if (!input.prompt.trim()) throw new Error("prompt is empty");
+  return Effect.runPromise(withTools((url) => invoke(input, signal, url)));
+}
+async function invoke(
+  input: RunInput,
+  signal: AbortSignal,
+  url: string,
+): Promise<RunResult> {
   const project = process.env.FOLIO_PROJECT || process.cwd();
 
   if (input.provider === "go") {
@@ -69,7 +80,10 @@ export async function run(
     ];
     const env = {
       ...process.env,
-      OPENCODE_CONFIG_CONTENT: JSON.stringify(GO_CONFIG),
+      OPENCODE_CONFIG_CONTENT: JSON.stringify({
+        ...GO_CONFIG,
+        mcp: { servers: { folio: { type: "remote", url, oauth: false } } },
+      }),
     };
     const output = await exec("opencode", [...args, "--", input.prompt], {
       cwd: project,
@@ -98,7 +112,10 @@ export async function run(
 
   const worktree = input.write ? await addWorktree(project, signal) : undefined;
   const args = [
+    "--search",
     "exec",
+    "-c",
+    "mcp_servers.folio.url=" + JSON.stringify(url),
     "--sandbox",
     worktree ? "workspace-write" : "read-only",
     "--cd",

@@ -1,0 +1,102 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Effect } from "effect";
+import { withTools } from "../src/server/tools.ts";
+import { formatPrompt } from "../src/domain/prompt.ts";
+
+async function connect(url: string) {
+  const headers = new Headers({
+    "content-type": "application/json",
+    accept: "application/json, text/event-stream",
+  });
+  let id = 0;
+  async function call(method: string, params: object = {}, notify = false) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        method,
+        params,
+        id: notify ? undefined : ++id,
+      }),
+    });
+    const session = response.headers.get("mcp-session-id");
+    if (session) headers.set("mcp-session-id", session);
+    if (notify) return;
+    assert.equal(response.status, 200);
+    return (await response.json()).result;
+  }
+  await call("initialize", {
+    protocolVersion: "2025-11-25",
+    capabilities: {},
+    clientInfo: { name: "test", version: "1" },
+  });
+  await call("notifications/initialized", {}, true);
+  return {
+    list: () => call("tools/list"),
+    use: (name: string, args: object) =>
+      call("tools/call", { name, arguments: args }),
+  };
+}
+test("MCP discovers read-only visuals and places validated results within just this answer", async () => {
+  const urls = new Set<string>();
+  const answers = await Promise.all(
+    ["Left", "Right"].map((label) =>
+      Effect.runPromise(
+        withTools(async (url) => {
+          urls.add(url);
+          const { list, use } = await connect(url);
+          const { tools } = await list();
+          assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), [
+            "render_html",
+            "render_mermaid",
+            "show_image",
+          ]);
+          for (const tool of tools) {
+            assert.equal(tool.annotations.readOnlyHint, true);
+            assert.equal(tool.annotations.openWorldHint, false);
+            assert.ok(tool.description && tool.inputSchema.required.length);
+          }
+          assert.equal(
+            (await use("render_mermaid", { diagram: "invalid" })).isError,
+            true,
+          );
+          assert.equal(
+            (await use("show_image", { alt: "a", src: "file:///etc/hosts" }))
+              .isError,
+            true,
+          );
+          const first = await use("render_html", {
+            html: "<button>" + label + "</button>\n<!-- ``` -->",
+          });
+          assert.match(first.content[0].text, /\[\[folio-1\]\]/);
+          await use("render_mermaid", { diagram: "graph LR; A-->B" });
+          await use("show_image", {
+            alt: "A chart",
+            src: "https://example.org/x.png",
+          });
+          return { text: "Start\n\n[[folio-2]]\n\n[[folio-1]]\n\nEnd" };
+        }),
+      ),
+    ),
+  );
+  assert.equal(urls.size, 2);
+  for (const url of urls) await assert.rejects(fetch(url));
+  for (const [i, { text }] of answers.entries()) {
+    assert.match(text, /^Start\s+```mermaid[\s\S]*````html-live/);
+    assert.ok(text.includes(i === 0 ? "<button>Left" : "<button>Right"));
+    assert.match(text, /End\s+!\[A chart\]/);
+    assert.doesNotMatch(text, /\[\[folio-/);
+  }
+});
+test("the prompt describes only the current provider's command permissions", () => {
+  const prompt = (provider: "go" | "codex", write: boolean) =>
+    formatPrompt({ blocks: {}, roots: [] }, "hi", undefined, [], undefined, {
+      provider,
+      write,
+    });
+  assert.match(prompt("go", false), /websearch.*No shell/);
+  assert.match(prompt("codex", false), /web_search.*read-only sandbox/);
+  assert.match(prompt("codex", true), /detached, writable worktree/);
+});

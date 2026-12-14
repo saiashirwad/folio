@@ -68,7 +68,7 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
   assert.match(
     text,
     new RegExp(
-      `ARGS:exec --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --ephemeral -\n`,
+      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --ephemeral -\n`,
     ),
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
@@ -140,7 +140,10 @@ test("go runs the read-only agent with a default or normalized model", async () 
     /ARGS:run --standalone --archived --format json --agent folio-read --model opencode-go\/muse-ember-1.1-free -- --tricky prompt\n/,
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
-  assert.deepEqual(JSON.parse(/CONFIG:(.*)/.exec(text)![1]), GO_CONFIG);
+  const { mcp, ...config } = JSON.parse(/CONFIG:(.*)/.exec(text)![1]);
+  assert.deepEqual(config, GO_CONFIG);
+  assert.match(mcp.servers.folio.url, /^http:\/\/127[.]0[.]0[.]1:\d+\/folio\//);
+  assert.equal(mcp.servers.folio.type, "remote");
   assert.match((await go("kimi-k3")).text, /--model opencode-go\/kimi-k3 /);
   assert.match(
     (await go("opencode-go/kimi-k3#max")).text,
@@ -172,7 +175,7 @@ test("errors: non-zero exit, missing CLI, empty prompt, unknown provider", async
     run({ ...input, write: true }, never),
     /boom \(worktree kept at .*\.folio/,
   );
-  rmSync(join(bin, "opencode"));
+  rmSync(join(bin, "opencode"), { force: true });
   process.env.PATH = bin;
   await assert.rejects(
     run({ ...input, provider: "go" }, never),
