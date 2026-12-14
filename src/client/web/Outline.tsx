@@ -1,5 +1,8 @@
 import {
   ArrowUp,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Link,
   Check,
   Combine,
@@ -9,7 +12,7 @@ import {
 } from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
 
-import { path, type Block } from "../../domain/tree.ts";
+import { path, adjacentBlocks, type Block } from "../../domain/tree.ts";
 import { useView } from "../react.ts";
 import { AskOptions } from "./AskOptions.tsx";
 import { Composer } from "./Composer.tsx";
@@ -31,6 +34,8 @@ export default function Outline() {
   const f = blocks[focus] as Block | undefined;
   const session = f?.kind === "root" && (f.settings || f.title);
   const trail = f ? path({ blocks, roots }, focus) : [];
+  const parent = trail.at(-2);
+  const neighbors = parent && adjacentBlocks(v, parent, focus);
   const [side, setSide] = useState(() => matchMedia(wide).matches);
   useEffect(() => {
     const mq = matchMedia(wide);
@@ -131,6 +136,27 @@ export default function Outline() {
           >
             <PanelLeft />
           </button>
+          {parent && neighbors && (
+            <nav className="section-nav" aria-label="Section navigation">
+              {(
+                [
+                  ["Previous sibling", neighbors.previous, ChevronLeft],
+                  ["Parent", parent, ChevronUp],
+                  ["Next sibling", neighbors.next, ChevronRight],
+                ] as const
+              ).map(([label, id, Icon]) => (
+                <button
+                  key={label}
+                  aria-label={label}
+                  title={id ? label + " · " + line(blocks[id], 80) : label}
+                  disabled={!id || !!composer || !!v.editing}
+                  onClick={() => actions.zoom(id)}
+                >
+                  <Icon />
+                </button>
+              ))}
+            </nav>
+          )}
           <ol className="crumbs" aria-label="Path">
             {trail
               .filter((_, i) => i === 0 || i >= trail.length - 2)

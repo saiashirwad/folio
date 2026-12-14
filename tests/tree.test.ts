@@ -6,6 +6,7 @@ import { importAnswer } from "../src/domain/markdown.ts";
 import { promptFor } from "../src/domain/prompt.ts";
 import {
   playgroundLinks,
+  adjacentBlocks,
   insert,
   move,
   visible,
@@ -173,4 +174,30 @@ test("playgrounds branch through headings without mixing versions into the next 
   const prompt = promptFor(tree, tree.blocks[a].children[0]);
   assert.match(prompt, /<button>First change/);
   assert.doesNotMatch(prompt, /Original source|Second change/);
+});
+
+test("focused headings and questions stay among peers under the same parent", () => {
+  const t = fixture();
+  assert.deepEqual(adjacentBlocks(t, "root", "a"), {
+    previous: undefined,
+    next: "b",
+  });
+  const first = insert(t, "answer", "First section", "b");
+  first.heading = 2;
+  insert(t, "answer", "Loose paragraph", "b");
+  const last = insert(t, "answer", "Last section", "b");
+  last.heading = 2;
+  const question = insert(t, "question", "What else?", "b");
+  assert.deepEqual(adjacentBlocks(t, "b", first.id), {
+    previous: undefined,
+    next: last.id,
+  });
+  assert.deepEqual(adjacentBlocks(t, "b", last.id), {
+    previous: first.id,
+    next: undefined,
+  });
+  assert.deepEqual(adjacentBlocks(t, "b", question.id), {
+    previous: "q",
+    next: undefined,
+  });
 });

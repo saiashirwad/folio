@@ -394,6 +394,31 @@ main {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(8px);
 }
+.section-nav {
+  display: flex;
+  color: var(--dim);
+}
+.section-nav button {
+  width: 28px;
+  height: 30px;
+}
+.section-nav button:disabled {
+  opacity: 0.28;
+}
+.section-nav button:enabled:hover {
+  background: var(--wash);
+  color: var(--ink);
+}
+@media (max-width: 520px) {
+  .bar:has(.section-nav) {
+    gap: 3px;
+    padding-inline: 5px;
+  }
+  .section-nav button {
+    width: 32px;
+    height: 36px;
+  }
+}
 .crumbs {
   flex: 1;
   display: flex;
@@ -1248,6 +1273,9 @@ li[data-limit] > .kids > ul > li.asking {
   }
   .status {
     overflow-wrap: anywhere;
+  }
+  .crumbs li:last-child {
+    flex-shrink: 1;
   }
   .crumbs li:not(:last-child),
   .crumbs li + li::before {

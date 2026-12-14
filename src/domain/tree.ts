@@ -36,6 +36,18 @@ export function path(tree: Tree, id: string) {
   while (parent.has(ids[0])) ids.unshift(parent.get(ids[0])!);
   return ids;
 }
+// A heading opens a whole section. Skip loose body blocks between sections.
+export function adjacentBlocks(tree: Tree, parent: string, focus: string) {
+  const block = tree.blocks[focus];
+  const peers = tree.blocks[parent].children.filter((id) => {
+    const peer = tree.blocks[id];
+    if (block.heading) return !!peer.heading;
+    if (block.kind === "question") return peer.kind === "question";
+    return true;
+  });
+  const index = peers.indexOf(focus);
+  return { previous: peers[index - 1], next: peers[index + 1] };
+}
 export function visible(
   tree: Tree,
   focus: string,

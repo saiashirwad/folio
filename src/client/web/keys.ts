@@ -35,6 +35,7 @@ export function bindKeys({ registry, actions }: Store) {
       return;
     }
     if (
+      (e.target as HTMLElement)?.closest(".section-nav") ||
       busy ||
       (e.target as HTMLElement)?.closest(
         "textarea,input,select,[contenteditable=true]"

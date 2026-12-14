@@ -38,7 +38,19 @@ try {
   await press("Space");
   await press("Meta+Enter");
   await row("Decide what happens").waitFor({ state: "hidden" });
-  await press("Escape");
+  const nav = p.getByRole("navigation", { name: "Section navigation" });
+  const previous = nav.getByLabel("Previous sibling");
+  const next = nav.getByLabel("Next sibling");
+  assert.ok(await previous.isDisabled());
+  await next.click();
+  await p
+    .locator(".head")
+    .filter({ hasText: "Group adjacent edits" })
+    .waitFor();
+  await previous.press("Enter");
+  await p.locator(".head").filter({ hasText: "Keep a history" }).waitFor();
+  await nav.getByLabel("Parent").click();
+  await nav.waitFor({ state: "hidden" });
   await row("Decide what happens").waitFor();
   await press("ArrowDown");
   await press("Enter");
