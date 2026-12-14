@@ -37,11 +37,26 @@ Set up https://github.com/saiashirwad/folio on this computer.
    commands to stop and restart this instance.
 ```
 
+## Standalone executable
+
+On Apple Silicon, build once from the checkout with dependencies installed and Bun 1.4.5. The executable includes the web app, SQLite and the runtime. You can copy it to another Mac of the same architecture and run it without a checkout, Node.js or Bun.
+
+```sh
+pnpm build:binary
+mkdir -p "$HOME/.local/bin"
+install -m 755 release/folio "$HOME/.local/bin/folio"
+"$HOME/.local/bin/folio" serve --project "/absolute/path/to/project"
+```
+
+With that folder on PATH, use `folio` in place of `bun cli.ts` throughout this guide. For example, `folio service install --project "/absolute/path/to/project" --phone` starts the login service with optional Tailscale access. Run `folio pair` for a code. Agent CLIs, Git for write worktrees and Tailscale for phone access remain external. Provider credentials and databases stay on the computer.
+
+Keep a copy of the previous binary. To upgrade, wait for active jobs to finish, install the replacement at the same path and run `folio service restart`. To roll back across a storage format change, follow [migration and rollback](docs/migration.md) before starting the older executable. Local builds are not Developer ID signed or notarized. Gatekeeper may block downloaded copies. Build from reviewed source on the destination Mac if needed.
+
 ## Run locally
 
 **Upgrading an existing folio?** Stop the old server first. The first launch backs up the SQLite snapshot and migrates it to block rows. Reload open tabs after upgrading. See [migration and rollback](docs/migration.md) before switching versions.
 
-You’ll need Git, Node.js 24.22+ or 26 and pnpm 11. Node runs the server. The CLI runs on Bun 1.4+ or Node: without Bun, type `node cli.ts` wherever these docs say `bun cli.ts`.
+You’ll need Git, Node.js 24.22+ or 26 and pnpm 11. The CLI and server run together on Bun 1.4.5 or Node. Without Bun, type `node cli.ts` wherever these docs say `bun cli.ts`.
 
 ```sh
 git clone https://github.com/saiashirwad/folio.git
@@ -95,7 +110,7 @@ bun cli.ts service status
 | Restart after a server update | `bun cli.ts service restart` |
 | Stop and remove automatic startup | `bun cli.ts service uninstall` |
 
-Restarting interrupts active requests. After updating the checkout, run `pnpm install --frozen-lockfile` and `pnpm build`. Reinstall the service if you move the checkout or replace the Node binary.
+Restarting interrupts active requests. After updating the checkout, run `pnpm install --frozen-lockfile` and `pnpm build`. Reinstall the service if you move the checkout or replace the runtime binary.
 
 ## More
 

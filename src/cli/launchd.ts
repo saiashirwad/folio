@@ -6,8 +6,8 @@ export const LABEL = /^dev\.folio\.[A-Za-z0-9][A-Za-z0-9._-]*$/;
 
 export interface Service {
   label: string;
-  node: string;
-  server: string;
+  executable: string;
+  cli?: string | undefined;
   project: string;
   port: number;
   phone: boolean;
@@ -29,7 +29,15 @@ const strings = (values: string[]) =>
 // environment may hold tokens. Stdout is dropped because phone mode prints pairing
 // codes there; `folio pair` fetches a code on demand.
 export function plist(service: Service) {
-  const args = [service.node, service.server];
+  const args = [service.executable];
+  if (service.cli) args.push(service.cli);
+  args.push(
+    "serve",
+    "--project",
+    service.project,
+    "--port",
+    String(service.port)
+  );
   if (service.phone) args.push("--phone");
   const env = {
     PATH: service.path,

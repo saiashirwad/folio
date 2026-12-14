@@ -33,6 +33,7 @@ const runtimes = [
 ] as const;
 const env = {
   ...process.env,
+  HOME: tempDir("folio-cli-home-"),
   // The real Node first, so a version-manager shim does not depend on HOME.
   PATH: dirname(process.execPath) + ":" + process.env.PATH,
 };
@@ -41,10 +42,18 @@ function folio(
   args: string[],
   { cwd = root, ...extra }: Record<string, string> = {}
 ) {
-  const result = spawnSync(runtime, [join(cwd, "cli.ts"), ...args], {
-    encoding: "utf8",
-    env: { ...env, ...extra },
-  });
+  const result = spawnSync(
+    runtime,
+    runtime === process.env.FOLIO_TEST_BINARY
+      ? args
+      : [join(cwd, "cli.ts"), ...args],
+    {
+      encoding: "utf8",
+      timeout: 30_000,
+      killSignal: "SIGKILL",
+      env: { ...env, ...extra },
+    }
+  );
   return { code: result.status, text: result.stdout + result.stderr };
 }
 async function freePort() {
@@ -88,10 +97,11 @@ function scratchProject() {
 // Not a t.after hook: those run first-in first-out, which would delete a HOME
 // while a later hook still has to stop what runs in it.
 const scratch = () => tempDir("folio-cli-");
-// A copy of the sources with no dist/, so serve is tested without a build.
+// Deliberately omit server.ts: both runtimes serve directly from cli.ts.
+// A missing dist/ tests the source checkout before a build.
 function checkout() {
   const dir = scratch();
-  for (const entry of ["cli.ts", "server.ts", "package.json", "src"])
+  for (const entry of ["cli.ts", "package.json", "src"])
     cpSync(join(root, entry), join(dir, entry), { recursive: true });
   symlinkSync(
     join(root, "node_modules"),
@@ -105,30 +115,49 @@ function build(dir: string) {
   writeFileSync(join(dir, "dist", "index.html"), "<title>Folio</title>");
 }
 
-test("plist passes only PATH, PORT and FOLIO_PROJECT and escapes XML", () => {
-  const text = plist({
+test("service arguments support a source checkout and standalone Folio", () => {
+  const service = {
     label: "dev.folio.test",
-    node: "/opt/node",
-    server: "/app/server.ts",
     project: "/work/a&b <c>",
     port: 5123,
-    phone: true,
     path: "/shims:/usr/bin",
+  };
+  const source = plist({
+    ...service,
+    executable: "/opt/node",
+    cli: "/app/cli.ts",
+    phone: true,
   });
-  assert.match(
-    text,
-    /<array><string>\/opt\/node<\/string><string>\/app\/server.ts<\/string><string>--phone<\/string><\/array>/
-  );
-  assert.match(
-    text,
-    /<dict><key>PATH<\/key><string>\/shims:\/usr\/bin<\/string><key>PORT<\/key><string>5123<\/string><key>FOLIO_PROJECT<\/key><string>\/work\/a&amp;b &lt;c&gt;<\/string><\/dict>/
-  );
-  assert.doesNotMatch(text, /StandardOutPath/);
+  const binary = plist({ ...service, executable: "/opt/folio", phone: false });
+  const project = "/work/a&amp;b &lt;c&gt;";
+  const args = (xml: string) => {
+    const list = xml.match(/<key>ProgramArguments<\/key><array>(.*?)<\/array>/);
+    assert.ok(list);
+    return Array.from(
+      list[1].matchAll(/<string>(.*?)<\/string>/g),
+      (arg) => arg[1]
+    );
+  };
+  const flags = ["serve", "--project", project, "--port", "5123"];
+  assert.deepEqual(args(source), [
+    "/opt/node",
+    "/app/cli.ts",
+    ...flags,
+    "--phone",
+  ]);
+  assert.deepEqual(args(binary), ["/opt/folio", ...flags]);
+  for (const text of [source, binary]) {
+    assert.match(
+      text,
+      /<dict><key>PATH<\/key><string>\/shims:\/usr\/bin<\/string><key>PORT<\/key><string>5123<\/string><key>FOLIO_PROJECT<\/key><string>\/work\/a&amp;b &lt;c&gt;<\/string><\/dict>/
+    );
+    assert.doesNotMatch(text, /StandardOutPath/);
+  }
 });
 
 test("status reads state, pid and settings from launchctl print", () => {
   const print =
-    "gui/501/dev.folio.test = {\n\tstate = running\n\targuments = {\n\t\t/opt/node\n\t\t/app/server.ts\n\t\t--phone\n\t}\n\tenvironment = {\n\t\tPORT => 5123\n\t\tFOLIO_PROJECT => /work/a b\n\t}\n\tpid = 42\n}\n";
+    "gui/501/dev.folio.test = {\n\tstate = running\n\targuments = {\n\t\t/opt/node\n\t\t/app/cli.ts\n\t\tserve\n\t\t--project\n\t\t/work/a b\n\t\t--port\n\t\t5123\n\t\t--phone\n\t}\n\tenvironment = {\n\t\tPORT => 5123\n\t\tFOLIO_PROJECT => /work/a b\n\t}\n\tpid = 42\n}\n";
   assert.deepEqual(parseStatus(print), {
     state: "running",
     pid: 42,
@@ -159,107 +188,85 @@ for (const [name, runtime] of runtimes) {
     }
   });
 
-  for (const [mode, preload, signal] of [
-    ["execve", "", "SIGTERM"],
-    ["no execve", "delete process.execve;", "SIGTERM"],
-    [
-      "refused execve",
-      'process.execve = () => { throw Error("unsupported") };',
-      "SIGINT",
-    ],
-  ] as const) {
+  test(name + " serve requires a built web app in a source checkout", () => {
+    const dir = checkout();
+    const unbuilt = folio(runtime, ["serve", "--project", dir], {
+      cwd: dir,
+      HOME: dir,
+    });
+    assert.equal(unbuilt.code, 1, unbuilt.text);
+    assert.match(unbuilt.text, /web app is not built/);
+  });
+
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
     test(
-      `${name} serve with ${mode} runs Node and stops on ${signal}`,
+      `${name} serves the requested project in process and stops on ${signal}`,
       { timeout: 30_000 },
       async (t) => {
         const dir = checkout();
+        build(dir);
         const home = scratch();
         const port = await freePort();
-        const flags = ["serve", "--port", String(port), "--project", home];
-        const unbuilt = folio(runtime, flags, { cwd: dir, HOME: home });
-        assert.equal(unbuilt.code, 1);
-        assert.match(unbuilt.text, /web app is not built/);
-        build(dir);
-
-        const hook = join(dir, "preload.mjs");
-        writeFileSync(hook, preload);
-        const args = [
-          name === "bun" ? "--preload" : "--import",
-          hook,
-          join(dir, "cli.ts"),
-          ...flags,
-        ];
-        // Its own process group, so SIGINT can reach CLI and server like Ctrl+C.
-        const child = spawn(runtime, args, {
-          env: { ...env, HOME: home },
-          stdio: ["ignore", "pipe", "pipe"],
-          detached: true,
-        });
-        const stop = () => {
-          try {
-            process.kill(-child.pid!, "SIGKILL");
-          } catch {
-            // Already gone.
+        const origin = "http://127.0.0.1:" + port;
+        const child = spawn(
+          runtime,
+          [
+            join(dir, "cli.ts"),
+            "serve",
+            "--port",
+            String(port),
+            "--project",
+            dir,
+          ],
+          {
+            env: { ...env, HOME: home },
           }
-        };
-        t.after(stop);
+        );
+        t.after(() => {
+          if (child.exitCode === null && child.signalCode === null)
+            child.kill("SIGKILL");
+        });
         let log = "";
         for (const stream of [child.stdout, child.stderr])
           stream.on("data", (chunk) => (log += chunk));
-        assert.equal(await answers(port), 200);
-        assert.match(
-          log,
-          new RegExp(`Folio at http://127\\.0\\.0\\.1:${port}`)
-        );
-        const get = (route: string) =>
-          fetch("http://127.0.0.1:" + port + route);
-        assert.equal((await get("/b/demo")).status, 200);
-        assert.equal((await get("/b/a/b")).status, 404);
-        // execve replaces the CLI. The fallback keeps it as the server's parent.
-        const children = spawnSync("pgrep", ["-P", String(child.pid)], {
-          encoding: "utf8",
-        }).stdout.trim();
-        assert.equal(!!children, mode !== "execve", log);
-
         const exit = once(child, "exit");
-        if (signal === "SIGINT") process.kill(-child.pid!, signal);
-        else child.kill(signal);
-        // An interrupted fallback reports 130. The exec'd server exits cleanly.
-        assert.equal((await exit)[0], mode === "execve" ? 0 : 130, log);
+        assert.equal(await answers(port), 200, log);
+        assert.ok(log.includes("Folio at " + origin), log);
+        const get = (route: string) => fetch(origin + route);
+        assert.deepEqual(await (await get("/project")).json(), {
+          project: dir,
+        });
+        assert.equal(
+          await (await get("/b/demo")).text(),
+          "<title>Folio</title>"
+        );
+        assert.equal((await get("/b/a/b")).status, 404);
+        child.kill(signal);
+        // NodeRuntime interrupts the root Effect and waits for its finalizers.
+        assert.deepEqual(await exit, [130, null], log);
         await assert.rejects(get("/"));
       }
     );
   }
 
   test(
-    name + " serve fallback passes on the server's failure",
+    name + " serve reports a port already in use",
     { timeout: 30_000 },
     async (t) => {
       const dir = checkout();
       build(dir);
-      const hook = join(dir, "preload.mjs");
-      writeFileSync(hook, "delete process.execve;");
       const taken = createServer().listen(0, "127.0.0.1");
       t.after(() => taken.close());
       await once(taken, "listening");
       const address = taken.address();
       if (!address || typeof address === "string") throw Error("No port");
-      const result = spawnSync(
+      const result = folio(
         runtime,
-        [
-          name === "bun" ? "--preload" : "--import",
-          hook,
-          join(dir, "cli.ts"),
-          "serve",
-          "--port",
-          String(address.port),
-          "--project",
-          dir,
-        ],
-        { encoding: "utf8", env: { ...env, HOME: dir } }
+        ["serve", "--port", String(address.port), "--project", dir],
+        { cwd: dir, HOME: dir }
       );
-      assert.equal(result.status, 1, result.stderr);
-      assert.match(result.stderr, /Could not start Folio/);
+      assert.equal(result.code, 1, result.text);
+      assert.match(result.text, /Could not start Folio/);
     }
   );
 
@@ -374,10 +381,14 @@ test(
     const label = "dev.folio.test." + process.pid;
     const secret = "folio-test-secret-" + process.pid;
     const run = (...args: string[]) =>
-      folio(process.execPath, ["service", ...args, "--label", label], {
-        HOME: home,
-        FOLIO_TEST_TOKEN: secret,
-      });
+      folio(
+        process.env.FOLIO_TEST_BINARY || process.execPath,
+        ["service", ...args, "--label", label],
+        {
+          HOME: home,
+          FOLIO_TEST_TOKEN: secret,
+        }
+      );
     t.after(() => run("uninstall"));
     const file = join(home, "Library", "LaunchAgents", label + ".plist");
 

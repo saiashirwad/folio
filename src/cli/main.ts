@@ -5,8 +5,9 @@ import { fileURLToPath } from "node:url";
 
 import { Console, Effect, Schema } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
-import { ChildProcess } from "effect/process";
 
+import { assets } from "../server/assets.ts";
+import { serveProject } from "../server/serve.ts";
 import {
   DEFAULT_LABEL,
   LABEL,
@@ -17,7 +18,6 @@ import {
 } from "./launchd.ts";
 
 const root = fileURLToPath(new URL("../..", import.meta.url));
-const server = resolve(root, "server.ts");
 
 const fail = (userMessage: string, cause?: unknown) =>
   new CliError.UserError({ cause: cause ?? userMessage, userMessage });
@@ -43,19 +43,8 @@ const label = Flag.String("label").pipe(
   Flag.withDefault(DEFAULT_LABEL)
 );
 
-/** The real Node binary rather than a version-manager shim, so launchd needs no shell setup. */
-const node = Effect.try({
-  try: () =>
-    execFileSync("node", ["-p", "process.execPath"], {
-      cwd: root,
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim(),
-  catch: (cause) =>
-    fail("Node.js was not found on PATH. Folio's server runs on Node.", cause),
-});
 const built = Effect.suspend(() =>
-  existsSync(resolve(root, "dist", "index.html"))
+  assets || existsSync(resolve(root, "dist", "index.html"))
     ? Effect.void
     : Effect.fail(
         fail(`The web app is not built. Run pnpm build in ${root} first.`)
@@ -127,33 +116,14 @@ const serve = Command.make(
   { project, port, phone },
   Effect.fn(function* (flags) {
     yield* built;
-    const bin = yield* node;
-    const args = [server, ...(flags.phone ? ["--phone"] : [])];
-    const env = {
-      ...process.env,
-      PORT: String(flags.port),
-      FOLIO_PROJECT: resolve(flags.project),
-    };
-    // Replacing this process leaves Node as the only process to signal or supervise.
-    // Where execve is missing or refused (Windows, older runtimes), run Node as a child.
-    yield* Effect.ignore(
-      Effect.try(() => process.execve?.(bin, [bin, ...args], env))
-    );
-    yield* Effect.gen(function* () {
-      // Staying in this process group keeps Ctrl+C and terminal input working.
-      // Leaving the scope on SIGINT or SIGTERM stops the server.
-      const child = yield* ChildProcess.make(bin, args, {
-        env,
-        detached: false,
-        forceKillAfter: "10 seconds",
-        stdin: "inherit",
-        stdout: "inherit",
-        stderr: "inherit",
-      });
-      process.exitCode = yield* child.exitCode;
-    }).pipe(
-      Effect.scoped,
-      Effect.mapError((cause) => fail("Folio's server did not run.", cause))
+    return yield* serveProject(
+      resolve(flags.project),
+      flags.port,
+      flags.phone
+    ).pipe(
+      Effect.mapError((cause) =>
+        fail("Could not start Folio: " + cause.message, cause)
+      )
     );
   })
 ).pipe(Command.withDescription("Run Folio in the foreground"));
@@ -167,8 +137,8 @@ const install = Command.make(
     const file = plistPath(flags.label);
     const content = plist({
       label: flags.label,
-      node: yield* node,
-      server,
+      executable: process.execPath,
+      cli: assets ? undefined : resolve(root, "cli.ts"),
       project: resolve(flags.project),
       port: flags.port,
       phone: flags.phone,

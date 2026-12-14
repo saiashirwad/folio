@@ -5,6 +5,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Schema, Schedule, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
+import { assets } from "./assets.ts";
 import { http } from "./http.ts";
 import { pairing } from "./pair.ts";
 
@@ -81,9 +82,11 @@ export function remote(
       { stdout: "inherit", stderr: "inherit", forceKillAfter: "2 seconds" }
     );
     url = origin;
-    const cli = fileURLToPath(new URL("../../cli.ts", import.meta.url));
+    const cli = assets
+      ? `"${process.execPath}"`
+      : `"${process.execPath}" "${fileURLToPath(new URL("../../cli.ts", import.meta.url))}"`;
     console.log(
-      `Phone gateway: ${origin}. Open Folio on the computer first. Run node "${cli}" pair --port ${localPort} to get a code.`
+      `Phone gateway: ${origin}. Open Folio on the computer first. Run ${cli} pair --port ${localPort} to get a code.`
     );
     if (process.stdin.isTTY && process.stdout.isTTY) {
       const show = () =>

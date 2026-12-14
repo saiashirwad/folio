@@ -33,6 +33,14 @@ After building, run `pnpm smoke:chrome` for navigation and responsive settings, 
 
 For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable, then run `pnpm smoke`, `pnpm smoke:visuals`, `pnpm smoke:jobs`, `pnpm smoke:cleanup` and `pnpm smoke:phone` after building. Each starts its own server on an ephemeral port with a disposable SQLite database, so none of them touches a running Folio. Agent requests go to fake CLIs, and a temporary `HOME` and a minimal `PATH` keep your logins and real CLIs out of reach. `tests/disposable.ts` owns that setup: use `disposableFolio` for a whole host, or `tempDir` and `bindLoopback` for the parts, so temporary files are removed on failure and no port is guessed in advance. Set SCREENSHOT to a `.png` path to capture the reading view from `pnpm smoke`, with the highlighted branch saved beside it. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Runner tests use fake CLIs with real temporary Git repositories.
 
+## Standalone builds
+
+The CLI and server entry points share a scoped Effect service. The local and Tailscale listeners use the same Effect HTTP request handler. Bun compiles the CLI and embeds the files from a clean Vite build.
+
+Run `pnpm build:binary` with Bun 1.4.5, then `pnpm smoke:binary`. The smoke copies the executable into a temporary folder and gives it only fake agent and Tailscale commands on PATH. To verify launchd on macOS, run `FOLIO_TEST_LAUNCHD=1 FOLIO_TEST_BINARY="$PWD/release/folio" node --test --test-name-pattern="service installs" tests/cli.test.ts`. This uses a temporary label and project.
+
+For an optional short comparison, `pnpm bench:binary` runs three fresh processes per runtime against identical disposable workspaces. Memory samples cover the server process only. OS file caches are shared across launches.
+
 ## Folio Connect
 
 The separate Vite entry in `connect/` builds a static address book. Run `pnpm smoke:connect` to build it and test private navigation, address validation and opt-in device storage. The browser test intercepts the private destination. `pnpm smoke:phone` exercises a real disposable HTTPS gateway and verifies that cross-site launches reuse a paired browser’s strict cookie.
