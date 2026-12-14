@@ -8,6 +8,9 @@
   "scripts": {
     "dev": "vite build && node server.ts",
     "build": "vite build",
+    "build:binary": "pnpm build && bun scripts/compile.mjs",
+    "smoke:binary": "node tests/binary-smoke.ts",
+    "bench:binary": "node tests/binary-bench.ts",
     "check": "pnpm lockfile:check && pnpm typecheck && pnpm lint",
     "test": "node --test tests/*.test.ts",
     "start": "node server.ts",

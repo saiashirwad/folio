@@ -1,17 +1,16 @@
 import { readFile } from "node:fs/promises";
-import {
-  createServer,
-  type IncomingMessage,
-  type ServerResponse,
-} from "node:http";
+import { createServer } from "node:http";
 import { extname } from "node:path";
 
-import { Effect, Schema } from "effect";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
+import { Cause, Data, Effect, Exit, Schema, Scope, Stream } from "effect";
+import { HttpServerRequest, HttpServerResponse as Response } from "effect/http";
 
 import { Conflict } from "../domain/changes.ts";
 import { RunRef } from "../domain/contract.ts";
 import { routeBlock } from "../domain/routes.ts";
 import { protocol } from "../domain/workspace.ts";
+import { assets } from "./assets.ts";
 import { readImage } from "./image.ts";
 import type { pairing } from "./pair.ts";
 import { createRuns } from "./runs.ts";
@@ -45,28 +44,45 @@ const publicFiles = [
   "/sw.js",
 ];
 class BodyTooLarge extends Error {}
-async function body(req: IncomingMessage, max: number) {
-  let text = "";
-  req.setEncoding("utf8");
-  for await (const chunk of req) {
-    text += chunk;
-    if (text.length > max) throw new BodyTooLarge();
-  }
-  return text;
-}
-class MissingAsset extends Error {}
-async function file(res: ServerResponse, name: string) {
-  const content = await readFile(
-    new URL("../../dist/" + name, import.meta.url)
-  ).catch((error: NodeJS.ErrnoException) => {
-    if (error.code === "ENOENT") throw new MissingAsset();
-    throw error;
+const body = (req: HttpServerRequest.HttpServerRequest, max: number) =>
+  req.stream.pipe(
+    Stream.decodeText(),
+    Stream.runFold(
+      () => "",
+      (text, chunk) => {
+        if (text.length + chunk.length > max) throw new BodyTooLarge();
+        return text + chunk;
+      }
+    )
+  );
+class MissingAsset extends Data.TaggedError("MissingAsset") {}
+class AssetError extends Data.TaggedError("AssetError")<{ cause: unknown }> {}
+const file = (name: string) =>
+  Effect.gen(function* () {
+    const path = assets?.get(name);
+    if (assets && !path) return yield* new MissingAsset();
+    const content = yield* Effect.tryPromise({
+      try: () =>
+        readFile(path ?? new URL("../../dist/" + name, import.meta.url)),
+      catch: (error) =>
+        (error as NodeJS.ErrnoException).code === "ENOENT"
+          ? new MissingAsset()
+          : new AssetError({ cause: error }),
+    });
+    return Response.uint8Array(content, {
+      contentType: types[extname(name)],
+      headers: /^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2)$/.test(name)
+        ? { "Cache-Control": "private, max-age=31536000, immutable" }
+        : {},
+    });
   });
-  if (/^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2)$/.test(name))
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
-  res.setHeader("Content-Type", types[extname(name)]);
-  res.end(content);
-}
+const json = (value: unknown, status = 200) =>
+  Response.jsonUnsafe(value, { status });
+const headers = {
+  "content-security-policy": appPolicy,
+  "cache-control": "no-store",
+  "x-content-type-options": "nosniff",
+};
 type Options = {
   project: string;
   origin: string;
@@ -84,18 +100,26 @@ export function http({
   runs = createRuns(project),
 }: Options) {
   const host = new URL(origin).host;
-  return createServer((req, res) => {
-    void handle(req, res);
+  const handle = Effect.gen(function* () {
+    const req = yield* HttpServerRequest.HttpServerRequest;
+    return yield* routeRequest(req).pipe(
+      Effect.catchCause((cause) =>
+        Effect.succeed(failure(req.method, Cause.squash(cause)))
+      ),
+      Effect.map((response) =>
+        Response.setHeaders(response, { ...headers, ...response.headers })
+      )
+    );
   });
-  async function handle(req: IncomingMessage, res: ServerResponse) {
-    const json = (value: unknown, status = 200) => {
-      res.writeHead(status, { "Content-Type": "application/json" });
-      res.end(JSON.stringify(value));
-    };
-    res.setHeader("Content-Security-Policy", appPolicy);
-    res.setHeader("Cache-Control", "no-store");
-    res.setHeader("X-Content-Type-Options", "nosniff");
-    try {
+  const scope = Scope.makeUnsafe();
+  const server = createServer(
+    Effect.runSync(NodeHttpServer.makeHandler(handle, { scope }))
+  );
+  server.once("close", () => Effect.runFork(Scope.close(scope, Exit.void)));
+  return server;
+
+  function routeRequest(req: HttpServerRequest.HttpServerRequest) {
+    return Effect.gen(function* () {
       if (req.headers.host !== host)
         return json({ error: "Invalid host" }, 403);
       const url = URL.parse(req.url || "/", origin);
@@ -103,7 +127,7 @@ export function http({
         return json({ error: "Invalid request target" }, 400);
       const route = url.pathname;
       if (req.method === "GET" && publicFiles.includes(route))
-        return await file(res, route.slice(1));
+        return yield* file(route.slice(1));
       if (req.method === "POST" && req.headers.origin !== origin)
         return json({ error: "Invalid origin" }, 403);
       const documentRoute = route === "/" || !!routeBlock(route);
@@ -111,58 +135,58 @@ export function http({
         // A navigation from the public launcher omits Strict cookies. Commit a
         // document here first so the next navigation starts on the private host.
         if (route === "/open" && req.method === "GET")
-          return await file(res, "open.html");
+          return yield* file("open.html");
         if ((route === "/pair" || documentRoute) && req.method === "POST") {
           // routeBlock admits only percent-encoded paths, safe inside an attribute.
           const back = documentRoute ? route : "/";
           const cookie = auth.accept(
-            new URLSearchParams(await body(req, 512)).get("code")?.trim() || ""
+            new URLSearchParams(yield* body(req, 512)).get("code")?.trim() || ""
           );
           if (!cookie) {
-            res.writeHead(403, { "Content-Type": "text/html" });
-            res.end(`Code invalid or expired. <a href="${back}">Try again</a>`);
-            return;
+            return Response.text(
+              `Code invalid or expired. <a href="${back}">Try again</a>`,
+              { status: 403, contentType: "text/html" }
+            );
           }
-          res.writeHead(303, { "Set-Cookie": cookie, Location: back });
-          res.end();
-          return;
+          return Response.empty({
+            status: 303,
+            headers: { "set-cookie": cookie, location: back },
+          });
         }
         if (!auth.paired(req.headers.cookie)) {
           if (req.method === "GET" && documentRoute)
-            return await file(res, "pair.html");
+            return yield* file("pair.html");
           return json({ error: "Pair this device first" }, 401);
         }
       }
       // The document is useful only as a frame. Keep scripting permissions here
       // separate from the main app. Never grant the preview a same-origin identity.
       if (req.method === "GET" && route === "/visual.html") {
-        res.setHeader(
-          "Content-Security-Policy",
-          "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
-        );
-        res.setHeader(
-          "Permissions-Policy",
-          "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()"
-        );
-        res.setHeader("Referrer-Policy", "no-referrer");
-        return await file(res, "visual.html");
+        return Response.setHeaders(yield* file("visual.html"), {
+          "content-security-policy":
+            "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'",
+          "permissions-policy":
+            "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
+          "referrer-policy": "no-referrer",
+        });
       }
       if (req.method === "GET") {
         if (route === "/image") {
-          res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
-          if (req.headers["sec-fetch-site"] === "cross-site")
-            return json({ error: "Invalid origin" }, 403);
-          return await Effect.runPromise(
-            Effect.match(
-              readImage(project, url.searchParams.get("path") ?? ""),
-              {
-                onFailure: () => json({ error: "Image unavailable" }, 404),
-                onSuccess: ({ body: bytes, type }) => {
-                  res.setHeader("Content-Type", type);
-                  res.end(bytes);
-                },
-              }
-            )
+          const image =
+            req.headers["sec-fetch-site"] === "cross-site"
+              ? json({ error: "Invalid origin" }, 403)
+              : yield* Effect.match(
+                  readImage(project, url.searchParams.get("path") ?? ""),
+                  {
+                    onFailure: () => json({ error: "Image unavailable" }, 404),
+                    onSuccess: ({ body: bytes, type }) =>
+                      Response.uint8Array(bytes, { contentType: type }),
+                  }
+                );
+          return Response.setHeader(
+            image,
+            "cross-origin-resource-policy",
+            "same-origin"
           );
         }
         if (route === "/project") return json({ project });
@@ -172,9 +196,7 @@ export function http({
           if (since && epoch) {
             const head = store.head();
             if (since === String(head.revision) && epoch === head.epoch) {
-              res.writeHead(204);
-              res.end();
-              return;
+              return Response.empty({ status: 204 });
             }
           }
           return json(store.read());
@@ -188,9 +210,7 @@ export function http({
             url.searchParams.get("epoch") ?? ""
           );
           if (page === "current") {
-            res.writeHead(204);
-            res.end();
-            return;
+            return Response.empty({ status: 204 });
           }
           // The reader's history is not this one, or its start has been pruned.
           if (page === "gone")
@@ -200,9 +220,9 @@ export function http({
             );
           return json(page);
         }
-        if (documentRoute) return await file(res, "index.html");
+        if (documentRoute) return yield* file("index.html");
         if (/^\/assets\/[\w.-]+\.(js|css|woff2)$/.test(route))
-          return await file(res, route.slice(1));
+          return yield* file(route.slice(1));
         return json({ error: "Missing asset" }, 404);
       }
       if (
@@ -230,7 +250,7 @@ export function http({
       )
         return json({ error: "Reload to update Folio." }, 426);
       if (route === "/changes") {
-        const data = JSON.parse(await body(req, 10_000_000));
+        const data = JSON.parse(yield* body(req, 10_000_000));
         const revision = store.apply(data);
         runs.drain(store);
         return json({ epoch: store.head().epoch, revision });
@@ -238,15 +258,15 @@ export function http({
       if (route === "/workspace") {
         if (auth && !store.head().revision)
           return json({ error: "Initialize on desktop first" }, 409);
-        const revision = store.save(JSON.parse(await body(req, 10_000_000)));
+        const revision = store.save(JSON.parse(yield* body(req, 10_000_000)));
         if (!revision) return json({ error: "Stale revision" }, 409);
         return json({ epoch: store.head().epoch, revision });
       }
       if (route !== "/stop") return json({ error: "Unknown operation" }, 404);
-      const { runId } = Schema.decodeUnknownSync(RunRef)(
-        JSON.parse(await body(req, 500000))
+      const { runId } = yield* Schema.decodeUnknownEffect(RunRef)(
+        JSON.parse(yield* body(req, 500000))
       );
-      const stopped = await Effect.runPromise(runs.stop(runId, store));
+      const stopped = yield* runs.stop(runId, store);
       if (stopped === "unknown")
         return json(
           { error: "Run unavailable. Check any worktree before retrying." },
@@ -257,37 +277,35 @@ export function http({
           { error: "Run stopped but not saved yet. Check the Folio log." },
           503
         );
-      json({});
-    } catch (e) {
-      if (res.destroyed || res.headersSent) return;
-      if (e instanceof Conflict)
-        return json({ error: "Conflicting edits" }, 409);
-      if (e instanceof BodyTooLarge)
-        return json({ error: "Request too large. Select fewer sources." }, 413);
-      if (e instanceof MissingAsset)
-        return json({ error: "Missing asset" }, 404);
-      if (
-        req.method === "POST" &&
-        (e instanceof SyntaxError ||
-          Schema.isSchemaError(e) ||
-          e instanceof InvalidTree)
-      )
-        return json({ error: "Invalid request body" }, 400);
-      // Avoid logging request bodies, pairing codes, URLs or workspace content.
-      console.error(
-        "Folio request failed",
-        req.method,
-        e instanceof InvalidStoredWorkspace
-          ? e.message
-          : e instanceof Error
-            ? e.name
-            : "Unknown error",
-        (e as NodeJS.ErrnoException)?.code,
-        e instanceof Error
-          ? e.stack?.split("\n").find((line) => line.startsWith("    at "))
-          : undefined
-      );
-      return json({ error: "Server error. Check the Folio log." }, 500);
-    }
+      return json({});
+    });
   }
+}
+function failure(method: string, e: unknown) {
+  if (e instanceof Conflict) return json({ error: "Conflicting edits" }, 409);
+  if (e instanceof BodyTooLarge)
+    return json({ error: "Request too large. Select fewer sources." }, 413);
+  if (e instanceof MissingAsset) return json({ error: "Missing asset" }, 404);
+  if (
+    method === "POST" &&
+    (e instanceof SyntaxError ||
+      Schema.isSchemaError(e) ||
+      e instanceof InvalidTree)
+  )
+    return json({ error: "Invalid request body" }, 400);
+  // Avoid logging request bodies, pairing codes, URLs or workspace content.
+  console.error(
+    "Folio request failed",
+    method,
+    e instanceof InvalidStoredWorkspace
+      ? e.message
+      : e instanceof Error
+        ? e.name
+        : "Unknown error",
+    (e as NodeJS.ErrnoException)?.code,
+    e instanceof Error
+      ? e.stack?.split("\n").find((line) => line.startsWith("    at "))
+      : undefined
+  );
+  return json({ error: "Server error. Check the Folio log." }, 500);
 }

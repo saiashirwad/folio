@@ -37,3 +37,5 @@ jobs:
       - run: pnpm smoke:stress
       - run: pnpm smoke:phone
       - run: pnpm smoke:connect
+      - run: npm exec --yes --package=bun@1.4.5 -- bun scripts/compile.mjs
+      - run: pnpm smoke:binary
