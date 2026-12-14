@@ -143,3 +143,28 @@ test("quick asks are scoped to the passage, read-only and never sticky", () => {
   const next = registry.get(treeAtom);
   assert.equal(next.blocks[next.blocks.root.children[0]].activity, undefined);
 });
+
+test("session titles stay separate from the prompt, including after rename", async () => {
+  const { registry, actions } = setup(() =>
+    Effect.succeed({
+      text: "Folio title: Learning through gradients\n\nA useful answer.",
+    })
+  );
+  actions.newRoot();
+  actions.setDraft("Teach me about derivatives");
+  assert.match(registry.get(promptPreviewAtom), /Folio title:/);
+  actions.submit();
+  await new Promise((resolve) => {
+    setTimeout(resolve);
+  });
+  const t = registry.get(treeAtom),
+    root = t.blocks[t.roots[0]];
+  assert.equal(root.title, "Learning through gradients");
+  assert.equal(t.blocks[root.children[0]].text, "A useful answer.");
+  actions.edit(root.id, "Gradients");
+  assert.equal(
+    registry.get(treeAtom).blocks[root.id].text,
+    "Teach me about derivatives"
+  );
+  assert.equal(registry.get(treeAtom).blocks[root.id].title, "Gradients");
+});

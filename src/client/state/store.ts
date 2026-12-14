@@ -3,7 +3,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { RequestData, Answer } from "../../domain/contract.ts";
 import { addExample, type Example } from "../../domain/example.ts";
-import { importAnswer } from "../../domain/markdown.ts";
+import { finishAnswer } from "../../domain/markdown.ts";
 import { activities, type Activity, promptFor } from "../../domain/prompt.ts";
 import {
   insert,
@@ -67,7 +67,6 @@ export type Actions = {
   cancel(): void;
   stop(id: string): void;
   retry(id: string): void;
-  // New root uses the prompt as title.
   newRoot(): void;
   combine(): void;
   setProvider(p: Provider): void;
@@ -150,7 +149,7 @@ export function createStore(
           }
           q.state = undefined;
           q.worktree = exit.value.worktree;
-          importAnswer(t, id, exit.value.text);
+          finishAnswer(t, id, exit.value.text);
         });
       },
     });
@@ -251,6 +250,10 @@ export function createStore(
       if (tree().blocks[id])
         change((t) => {
           const b = t.blocks[id];
+          if (b.kind === "root" && (b.settings || b.title)) {
+            if (text.trim()) b.title = text.trim().replace(/\s+/g, " ");
+            return;
+          }
           const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
           if (heading) {
             b.heading = heading[1].length;

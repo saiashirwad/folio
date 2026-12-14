@@ -4,11 +4,13 @@ import type React from "react";
 import type { Block } from "../../domain/tree.ts";
 
 export const line = (b: Block | undefined, max = 64) => {
-  const t = (b?.text || "").split("\n")[0].trim() || "Untitled";
+  const t = (b?.title || b?.text || "").split("\n")[0].trim() || "Untitled";
   return t.length > max ? t.slice(0, max - 1) + "…" : t;
 };
 export const control = (e: React.MouseEvent) =>
-  (e.target as HTMLElement).closest("button,a,textarea,input,select,label");
+  (e.target as HTMLElement).closest(
+    "button,details,a,textarea,input,select,label"
+  );
 
 export function useGrow(value: string) {
   const ref = useRef<HTMLTextAreaElement>(null);

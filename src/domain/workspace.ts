@@ -14,6 +14,7 @@ export type Playground = typeof Playground.Type;
 export const BlockSchema = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
+  title: Schema.optional(Schema.String),
   kind: Schema.Literals(["root", "note", "question", "answer"]),
   children: Schema.mutable(Schema.Array(Schema.String)),
   heading: Schema.optional(

@@ -8,7 +8,7 @@ import { Schema } from "effect";
 
 import { Change, applyChange, Conflict } from "../domain/changes.ts";
 import { Start, type Answer } from "../domain/contract.ts";
-import { importAnswer } from "../domain/markdown.ts";
+import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
 import type { Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
@@ -179,7 +179,7 @@ export function workspace(
           delete b.state;
           delete b.error;
           b.worktree = result.worktree;
-          importAnswer(tree, b.id, result.text);
+          finishAnswer(tree, b.id, result.text);
         }
         write(tree, state.revision + 1);
       }

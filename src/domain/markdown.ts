@@ -22,6 +22,25 @@ export function fencedCode(info: string, source: string) {
   return fence + info + "\n" + source + "\n" + fence;
 }
 
+// The opening prompt stays intact for follow-ups, search and retries.
+export function finishAnswer(tree: Tree, id: string, answer: string) {
+  const block = tree.blocks[id];
+  if (block.kind === "root") {
+    const title = /^Folio title:[ \t]*([^\r\n]{1,100})\r?\n+/i.exec(
+      answer.trimStart()
+    );
+    if (
+      title &&
+      title[1].trim() &&
+      answer.trimStart().slice(title[0].length).trim()
+    ) {
+      block.title ??= title[1].trim();
+      answer = answer.trimStart().slice(title[0].length);
+    }
+  }
+  importAnswer(tree, id, answer);
+}
+
 // Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
 // Blocks render and move alone, so each block's text has to parse without its neighbors.
 export function importAnswer(tree: Tree, parent: string, markdown: string) {

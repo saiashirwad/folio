@@ -74,8 +74,10 @@ export function Sidebar({
     }
     return byRoot;
   }, [blocks, roots]);
-  const matching = roots.filter((id) =>
-    blocks[id].text.toLowerCase().includes(term)
+  const matching = roots.filter(
+    (id) =>
+      blocks[id].text.toLowerCase().includes(term) ||
+      blocks[id].title?.toLowerCase().includes(term)
   );
   const archiveCount = roots.filter((k) => blocks[k].archived).length;
   const archived = matching.filter((id) => blocks[id].archived);

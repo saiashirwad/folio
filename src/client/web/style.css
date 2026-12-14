@@ -1629,3 +1629,19 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
     height: 32px;
   }
 }
+.opening {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--dim);
+}
+.opening summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.opening > div {
+  margin-top: 6px;
+  color: var(--ink2);
+  font-size: 15px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

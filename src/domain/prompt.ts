@@ -35,7 +35,8 @@ export function promptFor(tree: Tree, id: string) {
     q.sources ?? (parent ? [parent] : []),
     id,
     q.settings,
-    q.playground
+    q.playground,
+    q.kind === "root"
   );
 }
 export function formatPrompt(
@@ -45,7 +46,8 @@ export function formatPrompt(
   sources: string[],
   exclude?: string,
   settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">,
-  playground?: Block["playground"]
+  playground?: Block["playground"],
+  nameSession = false
 ) {
   const format = (b: Block) => ({
     text: b.text,
@@ -74,6 +76,9 @@ export function formatPrompt(
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
   return [
     outlineInstruction,
+    nameSession
+      ? "Start with a separate line ‘Folio title: <title>’, then a blank line and the answer. Write a specific 3–8 word title capturing the topic in the reader’s language. Avoid repeating the request or adding another title."
+      : "",
     activity === "quiz"
       ? "If the reader is answering your question, give specific feedback on their reasoning and explain the result. Do not start another quiz."
       : "",

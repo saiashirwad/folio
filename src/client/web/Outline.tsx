@@ -28,6 +28,7 @@ export default function Outline() {
   const v = useView();
   const { blocks, roots, focus, actions, composer } = v;
   const f = blocks[focus] as Block | undefined;
+  const session = f?.kind === "root" && (f.settings || f.title);
   const trail = f ? path({ blocks, roots }, focus) : [];
   const [side, setSide] = useState(() => matchMedia(wide).matches);
   useEffect(() => {
@@ -206,17 +207,26 @@ export default function Outline() {
                     aria-level={1}
                     className={
                       "text" +
-                      (f.text.length > 120 || f.text.includes("\n")
+                      (!session &&
+                      (f.text.length > 120 || f.text.includes("\n"))
                         ? " long"
                         : "")
                     }
                   >
-                    {f.text ? (
+                    {session ? (
+                      f.title || line(f, 64)
+                    ) : f.text ? (
                       <Prose id={focus} text={f.text} />
                     ) : (
                       <p className="blank">Untitled</p>
                     )}
                   </div>
+                )}
+                {session && (
+                  <details key={focus} className="opening">
+                    <summary>Original prompt</summary>
+                    <div>{f.text}</div>
+                  </details>
                 )}
                 <Status b={f} v={v} />
                 <div className="headtools">

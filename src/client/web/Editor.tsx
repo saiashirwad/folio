@@ -13,8 +13,9 @@ export function Editor({
   title?: boolean;
 }) {
   const [value, setValue] = useState(
-    (v.blocks[id].heading ? "#".repeat(v.blocks[id].heading!) + " " : "") +
-      v.blocks[id].text
+    v.blocks[id].title ??
+      (v.blocks[id].heading ? "#".repeat(v.blocks[id].heading!) + " " : "") +
+        v.blocks[id].text
   );
   const ref = useGrow(value);
   // Enter, Tab and Escape hand off themselves; the blur they cause must not commit again.
