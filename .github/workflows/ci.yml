@@ -30,6 +30,7 @@ jobs:
       - run: pnpm smoke:visuals
       - run: pnpm smoke:jobs
       - run: pnpm smoke:sync
+      - run: pnpm smoke:forms
       - run: pnpm smoke:cleanup
       - run: pnpm smoke:stress
       - run: pnpm smoke:phone
