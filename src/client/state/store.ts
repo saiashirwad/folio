@@ -24,6 +24,7 @@ import {
   draftAtom,
   editingAtom,
   focusAtom,
+  keyboardAtom,
   modelAtom,
   modelsAtom,
   providerAtom,
@@ -116,19 +117,31 @@ export function createStore(
   }
   function activate(id: string) {
     registry.set(activeAtom, id);
+    registry.set(keyboardAtom, false);
   }
   function cursor(id: string) {
     activate(id);
     ports.reveal(id);
+  }
+  function closeComposer() {
+    registry.set(composerAtom, null);
+    registry.set(draftAtom, "");
+    registry.set(writeAtom, false);
+  }
+  // Close the editor or composer of a block that is gone, leaving others open.
+  // New and combine composers stand alone; only a follow-up hangs from its target.
+  function release(gone: (id: string) => boolean) {
+    const editing = registry.get(editingAtom);
+    if (editing && gone(editing)) registry.set(editingAtom, null);
+    const composer = registry.get(composerAtom);
+    if (composer?.mode === "ask" && gone(composer.target)) closeComposer();
   }
   function cancel() {
     const editing = registry.get(editingAtom);
     const b = editing ? tree().blocks[editing] : undefined;
     if (editing && !b?.text && !b?.children.length) actions.remove(editing);
     registry.set(editingAtom, null);
-    registry.set(composerAtom, null);
-    registry.set(draftAtom, "");
-    registry.set(writeAtom, false);
+    closeComposer();
   }
   function zoom(id: string) {
     if (!tree().blocks[id]) return;
@@ -318,7 +331,7 @@ export function createStore(
         ids.filter((k) => !removed.includes(k))
       );
       activate(p);
-      registry.set(editingAtom, null);
+      release((k) => removed.includes(k));
     },
     restore(id) {
       const b = tree().blocks[id];
@@ -509,11 +522,9 @@ export function createStore(
         );
     },
     replaceTree(next) {
-      const has = (id: string | null | undefined) => !!id && !!next.blocks[id];
+      const has = (id: string) => !!next.blocks[id];
       const view = settle(next, focus(), registry.get(activeAtom));
-      if (!has(registry.get(editingAtom))) registry.set(editingAtom, null);
-      if (!has(registry.get(composerAtom)?.target))
-        registry.set(composerAtom, null);
+      release((id) => !has(id));
       registry.update(selectedAtom, (ids) =>
         ids.every(has) ? ids : ids.filter(has)
       );

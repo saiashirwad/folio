@@ -89,14 +89,12 @@ export default function Outline() {
       layoutOrigin.current = focus;
     }
     actions.setLayout(next);
-    if (
-      v.layout === "Focus" &&
-      layoutOrigin.current &&
-      trail.includes(layoutOrigin.current)
-    ) {
-      actions.zoom(layoutOrigin.current);
+    if (v.layout !== "Focus") return;
+    const origin = layoutOrigin.current;
+    layoutOrigin.current = null;
+    if (origin && trail.includes(origin)) {
+      actions.zoom(origin);
       actions.cursor(focus);
-      layoutOrigin.current = null;
     }
   };
   const closeOverlay = () => {

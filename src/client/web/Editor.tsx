@@ -41,7 +41,12 @@ export function Editor({
       aria-label={title ? "Edit title" : "Edit block"}
       placeholder={title ? "Untitled" : ""}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => handled.current || actions.edit(id, value)}
+      onBlur={(e) => {
+        // A blank field keeps focus when only the window blurs, as for the browser's
+        // Back button. Leaving it open lets navigation drop the unused block.
+        if (document.activeElement === e.currentTarget && !value.trim()) return;
+        if (!handled.current) actions.edit(id, value);
+      }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
         const structured = isStructured(value);

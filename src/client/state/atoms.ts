@@ -24,6 +24,8 @@ export type Layout = "Steps" | "Flat" | "Focus";
 export const layoutAtom = state<Layout>("Steps");
 export const focusAtom = state("");
 export const activeAtom = state("");
+// The keyboard placed the cursor, which holds a compact prompt under it open.
+export const keyboardAtom = state(false);
 export const editingAtom = state<string | null>(null);
 export const composerAtom = state<Composer | null>(null);
 export const draftAtom = state("");
@@ -73,6 +75,7 @@ export type View = Tree & {
   layout: Layout;
   focus: string;
   active: string;
+  keyboard: boolean;
   selected: string[];
   editing: string | null;
   composer: Composer | null;
@@ -82,6 +85,7 @@ export const viewAtom = Atom.make((get): View => ({
   layout: get(layoutAtom),
   focus: get(focusAtom),
   active: get(activeAtom),
+  keyboard: get(keyboardAtom),
   selected: get(selectedAtom),
   editing: get(editingAtom),
   composer: get(composerAtom),
