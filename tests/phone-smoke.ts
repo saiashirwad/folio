@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash, X509Certificate } from "node:crypto";
 import { once } from "node:events";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request, type Server } from "node:http";
@@ -15,7 +16,8 @@ import { pairing } from "../src/server/pair.ts";
 import { workspace } from "../src/server/workspace.ts";
 
 const tmp = mkdtempSync(join(tmpdir(), "folio-smoke-"));
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let store: ReturnType<typeof workspace> | undefined;
 const servers: Server[] = [];
 async function start(server: Server) {
   servers.push(server);
@@ -28,7 +30,7 @@ async function start(server: Server) {
 try {
   const project = tmp;
   copyFileSync("public/icon-192.png", join(tmp, "icon.png"));
-  const store = workspace(project, tmp);
+  store = workspace(project, tmp);
   const auth = pairing();
   const key = join(tmp, "test.key"),
     cert = join(tmp, "test.crt");
@@ -52,6 +54,17 @@ try {
     ],
     { stdio: "ignore" }
   );
+  // Chromium checks service worker TLS separately from page navigation.
+  // Trust only this test's ephemeral certificate.
+  const publicKey = new X509Certificate(readFileSync(cert)).publicKey.export({
+    type: "spki",
+    format: "der",
+  });
+  const pin = createHash("sha256").update(publicKey).digest("base64");
+  browser = await chromium.launch({
+    executablePath: process.env.CHROME,
+    args: ["--ignore-certificate-errors-spki-list=" + pin],
+  });
   let gateway: number;
   const tls = createServer(
     { key: readFileSync(key), cert: readFileSync(cert) },
@@ -87,7 +100,6 @@ try {
   await once(desktop, "listening");
   const computer = await browser.newPage();
   const mobile = await browser.newPage({
-    ignoreHTTPSErrors: true,
     hasTouch: true,
     isMobile: true,
     viewport: { width: 390, height: 844 },
@@ -96,7 +108,17 @@ try {
     page.setDefaultTimeout(8500);
     page.on("pageerror", (err) => console.error(err.message));
   }
-  await computer.goto(local);
+  const asset = computer.waitForResponse(
+    (response) =>
+      response.url().startsWith(local + "/assets/") &&
+      response.url().endsWith(".js")
+  );
+  const shell = await computer.goto(local);
+  assert.equal(shell?.headers()["cache-control"], "no-store");
+  assert.match(
+    (await asset).headers()["cache-control"],
+    /private, .*immutable/
+  );
   await computer
     .getByText("Keep a history of edits", { exact: true })
     .first()
@@ -179,14 +201,30 @@ try {
   await launch();
   await mobile.getByText("From desktop", { exact: true }).first().waitFor();
   assert.equal(await mobile.getByLabel("Pairing code").count(), 0);
+  // A lost connection should show only the offline instructions. Retrying
+  // after reconnection should reuse the existing private session.
+  await mobile.unroute(launcher);
+  await mobile.reload();
+  await mobile.waitForFunction(() => !!navigator.serviceWorker.controller);
+  await mobile.context().setOffline(true);
+  await mobile.reload();
+  await mobile.getByText(/Can’t reach your computer/).waitFor();
+  assert.equal(
+    await mobile.getByText("From desktop", { exact: true }).count(),
+    0
+  );
+  await mobile.context().setOffline(false);
+  await mobile.getByRole("link", { name: "Try again" }).click();
+  await mobile.getByText("From desktop", { exact: true }).first().waitFor();
   await computer.goto(local + "/b/constructor");
   await computer.locator(".route-notice").waitFor();
   assert.equal(computer.url(), local + branch);
   console.log(
-    "HTTPS pairing, phone and desktop sync in both directions, manifest and service worker passed"
+    "HTTPS pairing, phone and desktop sync in both directions, manifest and offline recovery passed"
   );
 } finally {
-  await browser.close();
+  await browser?.close();
   for (const server of servers) server.close();
+  store?.close();
   rmSync(tmp, { recursive: true, force: true });
 }

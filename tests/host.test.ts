@@ -47,37 +47,41 @@ test("only a paired device can read or change a private workspace", async (t) =>
   const { port } = address;
   const { request } = await import("node:http");
   function send(route: string, body?: string, cookie = "", from = origin) {
-    return new Promise<{ status: number; cookie?: string; data: string }>(
-      (accept, reject) => {
-        const req = request(
-          {
-            host: "127.0.0.1",
-            port,
-            path: route,
-            method: body ? "POST" : "GET",
-            headers: {
-              host: new URL(origin).host,
-              origin: from,
-              cookie,
-              "content-type": "application/json",
-            },
+    return new Promise<{
+      status: number;
+      cookie?: string;
+      data: string;
+      cache?: string;
+    }>((accept, reject) => {
+      const req = request(
+        {
+          host: "127.0.0.1",
+          port,
+          path: route,
+          method: body ? "POST" : "GET",
+          headers: {
+            host: new URL(origin).host,
+            origin: from,
+            cookie,
+            "content-type": "application/json",
           },
-          (res) => {
-            let data = "";
-            res.on("data", (chunk) => (data += chunk));
-            res.on("end", () =>
-              accept({
-                status: res.statusCode!,
-                cookie: res.headers["set-cookie"]?.[0],
-                data,
-              })
-            );
-          }
-        );
-        req.on("error", reject);
-        req.end(body);
-      }
-    );
+        },
+        (res) => {
+          let data = "";
+          res.on("data", (chunk) => (data += chunk));
+          res.on("end", () =>
+            accept({
+              status: res.statusCode!,
+              cache: res.headers["cache-control"],
+              cookie: res.headers["set-cookie"]?.[0],
+              data,
+            })
+          );
+        }
+      );
+      req.on("error", reject);
+      req.end(body);
+    });
   }
   for (const path of [
     "/project",
@@ -134,4 +138,33 @@ test("only a paired device can read or change a private workspace", async (t) =>
     JSON.parse((await send("/workspace", undefined, cookie)).data).revision,
     2
   );
+
+  const read = () => send("/workspace", undefined, cookie);
+  assert.equal((await read()).cache, "no-store");
+  assert.equal(
+    (await send("/assets/missing-12345678.js", undefined, cookie)).status,
+    404
+  );
+  for (const invalid of ["{", "{}"]) {
+    assert.equal((await send("/changes", invalid, cookie)).status, 400);
+  }
+  const logs = t.mock.method(console, "error", () => {});
+  const fail = () => {
+    throw Error("Simulated storage failure");
+  };
+  t.mock.method(store, "read", fail);
+  t.mock.method(store, "apply", fail);
+  for (const reply of [
+    await read(),
+    await send(
+      "/changes",
+      JSON.stringify({ id: crypto.randomUUID(), blocks: [] }),
+      cookie
+    ),
+  ]) {
+    assert.equal(reply.status, 500);
+    assert.doesNotMatch(reply.data, /Simulated/);
+    assert.equal(reply.cache, "no-store");
+  }
+  assert.equal(logs.mock.calls.length, 2);
 });

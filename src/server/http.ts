@@ -14,7 +14,7 @@ import { routeBlock } from "../domain/routes.ts";
 import { readImage } from "./image.ts";
 import type { pairing } from "./pair.ts";
 import { createRuns } from "./runs.ts";
-import type { workspace } from "./workspace.ts";
+import { InvalidTree, type workspace } from "./workspace.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -39,19 +39,26 @@ const publicFiles = [
   "/icon-512.png",
   "/sw.js",
 ];
+class BodyTooLarge extends Error {}
 async function body(req: IncomingMessage, max: number) {
   let text = "";
   req.setEncoding("utf8");
   for await (const chunk of req) {
     text += chunk;
-    if (text.length > max) throw RangeError();
+    if (text.length > max) throw new BodyTooLarge();
   }
   return text;
 }
+class MissingAsset extends Error {}
 async function file(res: ServerResponse, name: string) {
   const content = await readFile(
     new URL("../../dist/" + name, import.meta.url)
-  );
+  ).catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") throw new MissingAsset();
+    throw error;
+  });
+  if (/^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2)$/.test(name))
+    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
   res.setHeader("Content-Type", types[extname(name)]);
   res.end(content);
 }
@@ -244,10 +251,28 @@ export function http({
       if (res.destroyed || res.headersSent) return;
       if (e instanceof Conflict)
         return json({ error: "Conflicting edits" }, 409);
-      if (e instanceof RangeError)
+      if (e instanceof BodyTooLarge)
         return json({ error: "Request too large. Select fewer sources." }, 413);
-      if (req.method === "GET") return json({ error: "Missing asset" }, 404);
-      return json({ error: "Invalid request body or failed save" }, 400);
+      if (e instanceof MissingAsset)
+        return json({ error: "Missing asset" }, 404);
+      if (
+        req.method === "POST" &&
+        (e instanceof SyntaxError ||
+          Schema.isSchemaError(e) ||
+          e instanceof InvalidTree)
+      )
+        return json({ error: "Invalid request body" }, 400);
+      // Avoid logging request bodies, pairing codes, URLs or workspace content.
+      console.error(
+        "Folio request failed",
+        req.method,
+        e instanceof Error ? e.name : "Unknown error",
+        (e as NodeJS.ErrnoException)?.code,
+        e instanceof Error
+          ? e.stack?.split("\n").find((line) => line.startsWith("    at "))
+          : undefined
+      );
+      return json({ error: "Server error. Check the Folio log." }, 500);
     }
   }
 }

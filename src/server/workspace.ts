@@ -12,6 +12,7 @@ import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
 import { runSettings, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
+export class InvalidTree extends Error {}
 // Reject broken references, duplicate parents and cycles before replacing the saved tree.
 function validate(value: unknown): { tree: Tree; revision: number } {
   const { tree, revision } = Schema.decodeUnknownSync(Workspace.save)(value);
@@ -26,12 +27,12 @@ function validate(value: unknown): { tree: Tree; revision: number } {
       b.id !== id ||
       b.sources?.some((s) => !Object.hasOwn(tree.blocks, s))
     )
-      throw Error("Invalid tree");
+      throw new InvalidTree("Invalid tree");
     seen.add(id);
     for (const child of b.children) pending.push(child);
   }
   if (seen.size !== Object.keys(tree.blocks).length)
-    throw Error("Detached blocks");
+    throw new InvalidTree("Detached blocks");
   return { revision, tree };
 }
 export function workspace(
@@ -70,10 +71,14 @@ export function workspace(
   function read() {
     if (cache.revision !== revision()) {
       const row = db.prepare("SELECT revision, tree FROM workspace").get()!;
-      cache = validate({
-        revision: row.revision,
-        tree: JSON.parse(String(row.tree)),
-      });
+      try {
+        cache = validate({
+          revision: row.revision,
+          tree: JSON.parse(String(row.tree)),
+        });
+      } catch (cause) {
+        throw new Error("Invalid stored workspace", { cause });
+      }
     }
     return cache;
   }
