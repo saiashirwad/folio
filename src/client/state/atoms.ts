@@ -1,12 +1,14 @@
 import { Atom } from "effect/reactivity";
 
 import { formatPrompt } from "../../domain/prompt.ts";
-import type { Tree } from "../../domain/tree.ts";
+import { playgroundLinks, type Tree } from "../../domain/tree.ts";
+import type { Playground } from "../../domain/workspace.ts";
 import { defaultModels, type Provider, type Session } from "./session.ts";
 
 export type Composer = {
   target: string;
   quote?: string;
+  playground?: Playground;
   mode: "ask" | "new" | "combine";
 };
 
@@ -14,6 +16,9 @@ export type Composer = {
 const state = <A>(value: A) => Atom.keepAlive(Atom.make(value));
 
 export const treeAtom = state<Tree>({ blocks: {}, roots: [] });
+export const playgroundLinksAtom = Atom.make((get) =>
+  playgroundLinks(get(treeAtom))
+);
 export type Layout = "Steps" | "Flat" | "Focus";
 export const layoutAtom = state<Layout>("Steps");
 export const focusAtom = state("");
@@ -50,7 +55,8 @@ export const promptPreviewAtom = Atom.make((get) => {
         ? get(selectedAtom)
         : [],
     undefined,
-    { provider: get(providerAtom), write: get(writeAtom) }
+    { provider: get(providerAtom), write: get(writeAtom) },
+    composer?.playground
   );
 });
 

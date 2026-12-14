@@ -19,8 +19,12 @@ export function Composer({ v }: { v: ViewProps }) {
   const write = useAtomValue(writeAtom);
   const ref = useGrow(draft);
   useEffect(() => ref.current?.focus(), [c.mode, c.target, ref]);
-  const label =
-    c.mode === "ask"
+  const revise = c.playground?.mode === "revise";
+  const label = c.playground
+    ? revise
+      ? "Revise playground"
+      : "Ask about this state"
+    : c.mode === "ask"
       ? "Ask about this branch"
       : c.mode === "new"
         ? "New topic"
@@ -43,7 +47,32 @@ export function Composer({ v }: { v: ViewProps }) {
         <i />
       </span>
       <div className="body">
-        {c.mode !== "ask" && <div className="label">{label}</div>}
+        {(c.mode !== "ask" || c.playground) && (
+          <div className="label">{label}</div>
+        )}
+        {c.playground &&
+          (c.playground.values.length ? (
+            <div className="snapshot">
+              <details>
+                <summary>
+                  Captured state · {c.playground.values.length} values
+                </summary>
+                <dl>
+                  {c.playground.values.map(([key, value], i) => (
+                    <div key={i}>
+                      <dt>{key}</dt>
+                      <dd>{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </details>
+              <button type="button" onClick={() => actions.omitSnapshot()}>
+                Remove state
+              </button>
+            </div>
+          ) : (
+            <small>Source only · no state attached</small>
+          ))}
         {c.quote && <blockquote className="quote">{c.quote}</blockquote>}
         {c.mode === "combine" && (
           <ul className="picked">
@@ -58,11 +87,15 @@ export function Composer({ v }: { v: ViewProps }) {
           value={draft}
           aria-label={label}
           placeholder={
-            c.mode === "ask"
-              ? "Ask a follow-up about this branch…"
-              : c.mode === "new"
-                ? "What do you want to explore?"
-                : "What should the agent make of these?"
+            revise
+              ? "What should change in the new version?"
+              : c.playground
+                ? "What would you like to understand?"
+                : c.mode === "ask"
+                  ? "Ask a follow-up about this branch…"
+                  : c.mode === "new"
+                    ? "What do you want to explore?"
+                    : "What should the agent make of these?"
           }
           onChange={(e) => actions.setDraft(e.target.value)}
           onKeyDown={(e) => {
@@ -127,11 +160,13 @@ export function Composer({ v }: { v: ViewProps }) {
             }
             className="send"
           >
-            {c.mode === "combine"
-              ? "Combine"
-              : c.mode === "new"
-                ? "Create"
-                : "Ask"}
+            {revise
+              ? "Revise"
+              : c.mode === "combine"
+                ? "Combine"
+                : c.mode === "new"
+                  ? "Create"
+                  : "Ask"}
             <kbd>↵</kbd>
           </button>
         </div>

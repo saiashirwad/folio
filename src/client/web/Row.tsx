@@ -106,6 +106,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
             <div className="text">
               {b.text ? (
                 <Prose
+                  id={id}
                   text={
                     b.heading
                       ? "#".repeat(Math.max(2, b.heading)) + " " + b.text

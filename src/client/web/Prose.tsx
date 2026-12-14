@@ -8,6 +8,7 @@ import math from "remark-math";
 
 import { mathMarkdown } from "../../domain/math.ts";
 import InlineImage from "./InlineImage.tsx";
+import { BlockId } from "./Interactive.tsx";
 import RichCode from "./RichCode.tsx";
 
 const plugins = [gfm, math];
@@ -36,12 +37,16 @@ const components: Components = {
   ),
 };
 
-export const Prose = React.memo(({ text }: { text: string }) => (
-  <Markdown
-    remarkPlugins={plugins}
-    rehypePlugins={[[katex, { trust: false, maxSize: 20 }]]}
-    components={components}
-  >
-    {mathMarkdown(text)}
-  </Markdown>
-));
+export const Prose = React.memo(
+  ({ text, id }: { text: string; id: string }) => (
+    <BlockId.Provider value={id}>
+      <Markdown
+        remarkPlugins={plugins}
+        rehypePlugins={[[katex, { trust: false, maxSize: 20 }]]}
+        components={components}
+      >
+        {mathMarkdown(text)}
+      </Markdown>
+    </BlockId.Provider>
+  )
+);

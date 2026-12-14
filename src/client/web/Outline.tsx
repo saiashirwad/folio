@@ -212,7 +212,7 @@ export default function Outline() {
                     }
                   >
                     {f.text ? (
-                      <Prose text={f.text} />
+                      <Prose id={focus} text={f.text} />
                     ) : (
                       <p className="blank">Untitled</p>
                     )}

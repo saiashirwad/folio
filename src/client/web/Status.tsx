@@ -17,6 +17,14 @@ export function Status({ b, v }: { b: Block; v: ViewProps }) {
           working
         </span>
       )}
+      {b.playground && (
+        <span>
+          {b.playground.mode === "revise" ? "Revision" : "Playground"}
+          {b.playground.values.length
+            ? " · " + b.playground.values.length + " values"
+            : ""}
+        </span>
+      )}
       {s && (
         <span>
           {[s.provider, s.model, s.write ? "write" : "read-only"]

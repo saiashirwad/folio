@@ -126,6 +126,42 @@
         parent.postMessage({ folioError: true }, "*")
       );
 
+      // Only collect state on explicit request. Skip free text, files and passwords.
+      addEventListener("message", ({ source, data, ports }) => {
+        if (source !== parent || data !== "folio:capture" || !ports[0]) return;
+        const values = [];
+        function add(label, value) {
+          if (
+            values.length >= 32 ||
+            !["string", "number", "boolean"].includes(typeof value)
+          )
+            return;
+          values.push([
+            String(label).trim().slice(0, 160),
+            String(value).slice(0, 160),
+          ]);
+        }
+        for (const el of document.querySelectorAll("input,select,output")) {
+          if (el.closest("[data-private], [hidden]")) continue;
+          if (
+            el.tagName === "INPUT" &&
+            !["number", "range", "checkbox", "radio"].includes(el.type)
+          )
+            continue;
+          if (el.type === "radio" && !el.checked) continue;
+          const label =
+            el.getAttribute("aria-label") ||
+            el.name ||
+            el.id ||
+            el.labels?.[0]?.innerText ||
+            el.type;
+          add(label, el.type === "checkbox" ? el.checked : el.value);
+        }
+        for (const [key, value] of Object.entries(window.folioState ?? {}))
+          add(key, value);
+        ports[0].postMessage(values);
+        ports[0].close();
+      });
       addEventListener("message", ({ source, data }) => {
         if (source !== parent || !data?.folioTheme) return;
         const root = document.documentElement;

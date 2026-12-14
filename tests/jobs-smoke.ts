@@ -29,9 +29,17 @@ try {
 prompt=$(cat)
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"commentary","text":"Hidden progress"}}'
 case "$prompt" in
+  *"Revise the selected playground"*)
+    printf '%s' "$prompt" > revision
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~html-live\\n<button>Changed</button>\\n~~~"}}'
+    exit 0 ;;
+  *"Answer about the selected playground"*)
+    printf '%s' "$prompt" > explanation
+    echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"The input changed."}}'
+    exit 0 ;;
   *"Build a small interactive playground"*)
     printf '%s' "$prompt" > playground
-    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~html-live\\n<button onclick=this.textContent=42>Try</button>\\n~~~"}}'
+    printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~html-live\\n<input type=range id=weight value=5><input type=password><input type=text><button onclick=this.textContent=42>Try</button><script>window.folioState={steps:7}</script>\\n~~~"}}'
     exit 0 ;;
   *"Ask exactly one short question"*)
     echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"What would change if the input doubled?"}}'
@@ -215,6 +223,37 @@ echo '{"type":"turn.completed"}'
   assert.equal(updated.blocks[source.children[0]].activity, "playground");
   await fresh.reload();
   await toy.waitFor();
+  const original = fresh.frameLocator("iframe").first();
+  await original.locator("#weight").press("ArrowRight");
+  await original.locator("input[type=password]").fill("excluded-value");
+  await original.locator("input[type=text]").fill("excluded-text");
+  await fresh.getByRole("button", { name: "Ask about this state" }).click();
+  await fresh.locator(".snapshot summary").click();
+  assert.match(await fresh.locator(".snapshot dl").innerText(), /weight\s*6/);
+  await fresh.locator(".composer textarea").fill("What happened?");
+  await fresh.locator(".composer textarea").press("Enter");
+  await fresh.getByText("The input changed.").waitFor();
+  const explanation = await file("explanation");
+  assert.match(explanation, /\["weight","6"\]/);
+  assert.match(explanation, /\["steps","7"\]/);
+  assert.doesNotMatch(explanation, /excluded-value|excluded-text/);
+  await fresh.getByRole("button", { name: "Revise", exact: true }).click();
+  await fresh.getByRole("button", { name: "Remove state" }).click();
+  await fresh.locator(".composer textarea").fill("Change the button");
+  await fresh.locator(".composer textarea").press("Enter");
+  await fresh.frameLocator("iframe").nth(1).getByText("Changed").waitFor();
+  const revision = await file("revision");
+  assert.match(revision, /this.textContent=42/);
+  assert.doesNotMatch(revision, /Playground snapshot|The input changed/);
+  await fresh.getByLabel("Open revision").selectOption({ index: 1 });
+  await fresh.getByRole("button", { name: /Previous/ }).click();
+  assert.equal(await original.locator("#weight").inputValue(), "6");
+  await fresh.reload();
+  await fresh.getByLabel("Open revision").waitFor();
+  await fresh.frameLocator("iframe").nth(1).getByText("Changed").waitFor();
+  console.log(
+    "Captured state, privacy exclusions, source-only revision and version links passed"
+  );
   await fresh.setViewportSize({ width: 360, height: 740 });
   await options.click();
   const bounds = await fresh.locator(".ask-menu").boundingBox();

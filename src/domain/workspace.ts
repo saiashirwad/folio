@@ -2,6 +2,15 @@ import { Schema } from "effect";
 
 import { Ask, RunId } from "./contract.ts";
 
+const field = Schema.String.check(Schema.isMaxLength(160));
+export const Playground = Schema.Struct({
+  mode: Schema.Literals(["explain", "revise"]),
+  values: Schema.Array(Schema.Tuple([field, field])).check(
+    Schema.isMaxLength(32)
+  ),
+});
+export type Playground = typeof Playground.Type;
+
 export const BlockSchema = Schema.Struct({
   id: Schema.String,
   text: Schema.String,
@@ -25,6 +34,7 @@ export const BlockSchema = Schema.Struct({
   activity: Schema.optional(
     Schema.Literals(["playground", "quiz", "brainstorm"])
   ),
+  playground: Schema.optional(Playground),
   quote: Schema.optional(Schema.String),
   sources: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
   settings: Schema.optional(

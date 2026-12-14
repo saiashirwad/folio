@@ -73,3 +73,35 @@ export function move(tree: Tree, focus: string, id: string, dir: Direction) {
       siblings.splice(to, 0, ...siblings.splice(i, 1));
   }
 }
+
+// Revisions are ordinary child questions. Derive their links so moving or
+// deleting a branch never leaves a separate version history out of sync.
+export function playgroundLinks(tree: Tree) {
+  const links = new Map<
+    string,
+    { parent?: string; children: { key: string; title: string }[] }
+  >();
+  function entry(id: string) {
+    let value = links.get(id);
+    if (!value) {
+      value = { children: [] };
+      links.set(id, value);
+    }
+    return value;
+  }
+  for (const source of Object.values(tree.blocks)) {
+    if (!/^[`~]{3,}html-live\b/m.test(source.text)) continue;
+    for (const id of source.children) {
+      const q = tree.blocks[id];
+      if (q.playground?.mode !== "revise") continue;
+      for (const child of q.children) {
+        const b = tree.blocks[child];
+        if (b.kind === "answer" && /^[`~]{3,}html-live\b/m.test(b.text)) {
+          entry(source.id).children.push({ key: child, title: q.text });
+          entry(child).parent = source.id;
+        }
+      }
+    }
+  }
+  return links;
+}

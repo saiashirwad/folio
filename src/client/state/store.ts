@@ -14,6 +14,7 @@ import {
   type Direction,
   type Tree,
 } from "../../domain/tree.ts";
+import type { Playground } from "../../domain/workspace.ts";
 import {
   layoutAtom,
   type Layout,
@@ -59,7 +60,8 @@ export type Actions = {
   add(id: string, child: boolean, quote?: string): void;
   move(id: string, dir: Direction): void;
   remove(id: string): void;
-  ask(id: string, quote?: string): void;
+  ask(id: string, quote?: string, playground?: Playground): void;
+  omitSnapshot(): void;
   explore(id: string, activity: Activity, quote?: string): void;
   submit(activity?: Activity): void;
   cancel(): void;
@@ -313,13 +315,32 @@ export function createStore(
       activate(p);
       registry.set(editingAtom, null);
     },
-    ask(id, quote) {
+    omitSnapshot() {
+      registry.update(composerAtom, (c) =>
+        c?.playground
+          ? { ...c, playground: { ...c.playground, values: [] } }
+          : c
+      );
+    },
+    ask(id, quote, playground) {
+      if (!tree().blocks[id]) return;
+      if (
+        playground &&
+        registry.get(draftAtom).trim() &&
+        !ports.confirm("Discard your draft and ask about this playground?")
+      )
+        return;
       cancel();
       activate(id);
       change((t) => {
         t.blocks[id].collapsed = false;
       });
-      registry.set(composerAtom, { mode: "ask", target: id, quote });
+      registry.set(composerAtom, {
+        mode: "ask",
+        target: id,
+        quote,
+        playground,
+      });
     },
     newRoot() {
       cancel();
@@ -373,6 +394,7 @@ export function createStore(
           q.settings = settings;
           if (activity) q.activity = activity;
           q.quote = composer.quote;
+          if (composer.playground) q.playground = composer.playground;
           if (composer.mode === "combine") q.sources = selected;
         });
         if (!parent) {

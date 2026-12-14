@@ -64,6 +64,7 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
         const utilization = arrival / capacity * 100
         el('arrivalValue').textContent = arrival + ' photos/s'
         el('workerValue').textContent = workers
+        window.folioState = {capacity, spare, utilization, minutes: spare > 0 ? 120 / spare : 'never'}
         el('capacity').textContent = capacity + ' photos/s'
         el('spare').textContent = (spare > 0 ? '+' : '') + spare + ' photos/s'
         el('fill').style.width = Math.min(100, utilization) + '%'

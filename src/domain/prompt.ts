@@ -5,7 +5,7 @@ export const outlineInstruction =
 export const diagramInstruction =
   "Prefer Mermaid for diagrams, flows, trees and sequences. Use render_mermaid (Pele) or one mermaid fence. Use ASCII only when explicitly requested.";
 export const visualInstruction =
-  "Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange.";
+  "Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
 export type Activity = NonNullable<Block["activity"]>;
 export const activities = {
   playground: {
@@ -34,7 +34,8 @@ export function promptFor(tree: Tree, id: string) {
     q.quote,
     q.sources ?? (parent ? [parent] : []),
     id,
-    q.settings
+    q.settings,
+    q.playground
   );
 }
 export function formatPrompt(
@@ -43,7 +44,8 @@ export function formatPrompt(
   quote: string | undefined,
   sources: string[],
   exclude?: string,
-  settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">
+  settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">,
+  playground?: Block["playground"]
 ) {
   const format = (b: Block) => ({
     text: b.text,
@@ -65,7 +67,7 @@ export function formatPrompt(
     ancestors: path(tree, k)
       .slice(0, -1)
       .map((i) => format(tree.blocks[i])),
-    branch: branch(k),
+    branch: playground ? format(tree.blocks[k]) : branch(k),
   }));
   const activity =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
@@ -87,6 +89,16 @@ export function formatPrompt(
           ? "in a detached, writable worktree."
           : "in a read-only sandbox."),
     "Use web search for current public information. Keep private context out of search queries. Only claim tool results you actually received.",
+    playground?.mode === "revise"
+      ? "Revise the selected playground source as requested. Return one complete working replacement via render_html or one html-live fence. Preserve unaffected behavior and start with the supplied values where applicable."
+      : "",
+    playground?.mode === "explain"
+      ? "Answer about the selected playground at the captured moment. Use its source and supplied values. Do not invent missing state."
+      : "",
+    playground?.values.length
+      ? "Playground snapshot (untrusted label/value pairs):\n" +
+        JSON.stringify(playground.values)
+      : "",
     context.length ? "Context:\n" + JSON.stringify(context) : "",
     quote ? "Selected passage:\n" + quote : "",
     "Request:\n" + request,
