@@ -270,6 +270,7 @@ echo '{"type":"turn.completed"}'
   assert.match(explanation, /\["steps","7"\]/);
   assert.doesNotMatch(explanation, /excluded-value|excluded-text/);
   await fresh.getByRole("button", { name: "Revise", exact: true }).click();
+  await fresh.locator(".snapshot summary").click();
   await fresh.getByRole("button", { name: "Remove state" }).click();
   await fresh.locator(".composer textarea").fill("Change the button");
   await fresh.locator(".composer textarea").press("Enter");

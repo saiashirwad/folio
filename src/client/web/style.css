@@ -869,38 +869,68 @@ li.running > .kids > .guide::before {
   display: none;
 }
 
-/* Composer: a prompt being written in place, not a chat box */
+/* Inline composer */
 .composer {
-  display: flex;
-  align-items: flex-start;
-  margin: 2px 0 4px;
-  padding: 2px 8px 6px var(--fold);
-  border-radius: 6px;
-  background: var(--you-wash);
+  margin: 6px 0 10px var(--fold);
+  padding: 10px 12px 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.composer:focus-within {
+  border-color: color-mix(in oklab, var(--accent) 36%, var(--line));
 }
 .composer.new,
 .composer.combine {
   margin: 0 0 22px;
-  padding-top: 8px;
-}
-.composer .dot {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
 }
 .composer textarea {
-  font-weight: 600;
-  min-height: 23px;
+  min-height: 25px;
+  caret-color: var(--accent);
+  font-size: max(16px, var(--reading-size));
+  line-height: 1.55;
 }
 .composer textarea::placeholder {
-  font-weight: 400;
   color: var(--dim);
 }
-.label {
-  font: 11px/20px var(--mono);
-  text-transform: uppercase;
-  letter-spacing: 0.07em;
+.composer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  font-size: 13px;
+}
+.composer-actions button {
+  min-height: 30px;
+  border-radius: 7px;
+}
+.options-toggle {
+  margin-right: auto;
+  padding: 0 5px;
+  margin-left: -5px;
+  color: var(--dim);
+}
+.options-toggle:is(:hover, [aria-expanded="true"]),
+.composer .quiet:hover {
+  color: var(--ink);
+  background: var(--wash);
+}
+.options-toggle.writable {
   color: var(--you);
+}
+.composer .send {
+  background: var(--accent);
+  color: var(--onAccent);
+}
+.composer .send:not(:disabled):hover {
+  background: color-mix(in oklab, var(--accent) 90%, var(--ink));
+}
+.request-options {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--ink2);
 }
 .picked {
   margin-bottom: 4px;
@@ -926,41 +956,37 @@ li.running > .kids > .guide::before {
   flex-wrap: wrap;
   align-items: center;
   gap: 4px 12px;
-  margin-top: 6px;
-  font: 12px/24px var(--mono);
+  font-size: 13px;
+  line-height: 28px;
   color: var(--ink2);
-}
-.grow {
-  flex: 1;
 }
 .seg {
   display: flex;
-  gap: 10px;
+  gap: 2px;
+  padding: 2px;
+  background: var(--wash);
+  border-radius: 7px;
 }
 .seg button {
-  font: inherit;
+  padding: 0 8px;
   color: var(--dim);
-  border-radius: 0;
-  box-shadow: inset 0 -1.5px 0 transparent;
 }
 .seg button:hover {
   color: var(--ink);
 }
 .seg [aria-checked="true"] {
   color: var(--ink);
-  box-shadow: inset 0 -1.5px 0 var(--you);
+  background: var(--surface);
+  box-shadow: 0 1px 2px #0001;
 }
 .model {
+  flex: 1 1 16ch;
+  min-width: 0;
   max-width: 100%;
-  border: 0;
-  padding: 0;
+  padding: 0 8px;
   background: none;
-  font: inherit;
-  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--ink) 22%, transparent);
-  outline: 0;
-}
-.model:focus {
-  box-shadow: inset 0 -1.5px 0 var(--you);
+  border: 1px solid var(--line);
+  border-radius: 6px;
 }
 .write {
   display: inline-flex;
@@ -1147,10 +1173,6 @@ li.running > .kids > .guide::before {
   }
   .count {
     margin-right: 4px;
-  }
-  .opts .grow {
-    flex-basis: 100%;
-    height: 0;
   }
 }
 main {
@@ -1501,21 +1523,25 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
     min-height: 34px;
   }
 }
-.snapshot {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  justify-content: space-between;
-  font-size: 13px;
-  color: var(--ink2);
-  margin: 5px 0;
+.snapshot,
+.source-only {
+  display: block;
+  color: var(--dim);
+  font-size: 12.5px;
+  margin-bottom: 6px;
 }
 .snapshot summary {
   cursor: pointer;
+  width: fit-content;
+}
+.snapshot summary:hover {
+  color: var(--ink);
 }
 .snapshot button {
-  flex: none;
   color: var(--agent);
+}
+.snapshot dl {
+  margin: 6px 0;
 }
 .snapshot dl > div {
   display: flex;

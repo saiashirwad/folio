@@ -18,7 +18,7 @@ Open any sidebar **Example** to add an editable session. Try the queue simulator
 
 Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
 
-Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request or double-click the title to rename it. Search matches both. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
+Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or double-click the title to rename it. Search matches both. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
 
 Open the arrow beside **Ask** on a block or highlighted passage. These actions run read-only and survive a reload.
 
@@ -55,7 +55,7 @@ Use GFM footnotes such as `Claim[^source]` with a matching `[^source]: Explanati
 
 ## Interactive answers and images
 
-**Ask about this state** captures the controls at the moment you click. Expand **Captured state** to review the values, or choose **Remove state** to send the source alone. Nothing is sent until you submit. The snapshot is saved with the question. Reloading a playground runs its source again from its initial values.
+**Ask about this state** captures the controls at the moment you click. Expand **Captured state** to review the values, then choose **Remove state** to send the source alone. Nothing is sent until you submit. The snapshot is saved with the question. Reloading a playground runs its source again from its initial values.
 
 **Revise** opens a prompt for a new version. Try “Add a second line so I can compare the two strategies.” Folio keeps the original and adds the new playground as a child. Choose **Revisions** to visit a branch or **Previous** to return. Revising the original again creates a sibling version.
 
@@ -77,7 +77,7 @@ Folio gives each request a private, temporary MCP endpoint on loopback. Agents c
 **Preview prompt** describes the selected provider’s tools. Codex gets live web search and its sandboxed command runner. OpenCode Go gets its native `websearch` tool and project reads, with shell and edits denied. Search queries can go to an external service and are subject to provider availability and billing. Folio does not change global CLI configuration.
 
 - Codex uses the CLI’s ChatGPT login (`codex login`). OpenCode Go uses your installed `opencode` and Go credentials. Check `opencode auth list` and `opencode models`. Models are editable.
-- Open **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
+- Open **Options** to change the provider, model or access. When writing is enabled, **New worktree** stays visible even with options closed. Expand **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
 - Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. On macOS, Stop interrupts the Effect fiber and terminates the CLI process group, escalating after a one-second grace period. Check `git worktree list` after interruptions. CLI permissions are not a VM.
 - The server saves a question and its job together in SQLite. You can close every browser window while the job runs. The server adds the complete answer to its branch once, even when several tabs are watching.
 - The Mac must stay running. A server restart picks up queued jobs. A CLI interrupted mid-run leaves a retryable question. Check for partial edits before retrying a write.

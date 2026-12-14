@@ -19,7 +19,7 @@ import { Prose } from "./Prose.tsx";
 import { ReadingMap } from "./ReadingMap.tsx";
 import { Kids } from "./Row.tsx";
 import { Sidebar } from "./Sidebar.tsx";
-import { Status } from "./Status.tsx";
+import { RunDetails, Status } from "./Status.tsx";
 import { usePick } from "./usePick.ts";
 
 // Matches the sidebar breakpoint in style.css. Below it the sidebar overlays the page.
@@ -228,6 +228,7 @@ export default function Outline() {
                   <details key={focus} className="opening">
                     <summary>Original prompt</summary>
                     <div>{f.text}</div>
+                    {f.settings && <RunDetails settings={f.settings} />}
                   </details>
                 )}
                 <Status b={f} v={v} />

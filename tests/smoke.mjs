@@ -128,6 +128,17 @@ try {
       .click({ modifiers: ["Meta"] });
   }
   await p.getByRole("button", { name: "Combine", exact: true }).click();
+  const options = p.getByRole("button", { name: "Request options" });
+  const model = p.locator(".composer .model");
+  assert.equal(await model.isVisible(), false);
+  await options.click();
+  await model.waitFor();
+  await p.locator(".write input").check();
+  await options.click();
+  assert.equal(await options.innerText(), "New worktree");
+  assert.equal(await model.isVisible(), false);
+  await options.click();
+  await p.locator(".write input").uncheck();
   await p.getByText("Preview prompt").click();
   const preview = await p.locator("details pre").textContent();
   assert.match(preview, /First question/);

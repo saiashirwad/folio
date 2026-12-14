@@ -5,9 +5,23 @@ import type { Block } from "../../domain/tree.ts";
 import type { ViewProps } from "../react.ts";
 import { line } from "./helpers.ts";
 
+export function RunDetails({
+  settings: s,
+}: {
+  settings: NonNullable<Block["settings"]>;
+}) {
+  return (
+    <span>
+      {[s.provider, s.model, s.write ? "write" : "read-only"]
+        .filter(Boolean)
+        .join(" · ")}
+    </span>
+  );
+}
+
 // Run state, settings and worktree live on the question (or a root made from a prompt).
 export function Status({ b, v }: { b: Block; v: ViewProps }) {
-  const s = b.settings;
+  const s = b.kind === "root" ? undefined : b.settings;
   if (
     !b.previous &&
     !b.summary &&
@@ -47,13 +61,7 @@ export function Status({ b, v }: { b: Block; v: ViewProps }) {
             : ""}
         </span>
       )}
-      {s && (
-        <span>
-          {[s.provider, s.model, s.write ? "write" : "read-only"]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
-      )}
+      {s && <RunDetails settings={s} />}
       {b.worktree && (
         <span className="worktree" title={b.worktree}>
           <GitBranch />
