@@ -18,7 +18,7 @@ createServer(async (req, res) => {
   const url = req.url || "/";
   res.setHeader(
     "Content-Security-Policy",
-    "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
+    "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'",
   );
   res.setHeader("Cache-Control", "no-store");
   const json = (value: unknown, status = 200) => {

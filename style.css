@@ -292,7 +292,7 @@ main {
   position: relative;
   padding: 0 72px 10px var(--rail);
 }
-.head h1 {
+.head [role="heading"] {
   margin: 0;
   font-size: 28px;
   line-height: 1.18;
@@ -300,7 +300,7 @@ main {
   letter-spacing: -0.022em;
   text-wrap: balance;
 }
-.head h1.long {
+.head [role="heading"].long {
   font-size: 17px;
   line-height: 1.45;
   font-weight: 550;
@@ -531,7 +531,7 @@ li.running > .kids > .guide::before {
   font-size: 1em;
   font-weight: 650;
 }
-.head h1 > * {
+.head [role="heading"] > * {
   margin: 0;
   font: inherit;
 }
@@ -975,7 +975,7 @@ li.running > .kids > .guide::before {
   .head {
     padding-right: 64px;
   }
-  .head h1,
+  .head [role="heading"],
   .head .edit {
     font-size: 23px;
   }
@@ -1122,4 +1122,83 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   li[data-heading] > .row .text h2 {
     font-size: 20px;
   }
+}
+.rich {
+  margin: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--side);
+}
+.rich figcaption {
+  display: flex;
+  align-items: center;
+  padding: 5px 10px 5px 14px;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink2);
+  font: 12px var(--mono);
+  gap: 10px;
+}
+.rich figcaption span {
+  margin-right: auto;
+}
+.rich button {
+  gap: 5px;
+  font:
+    500 12px DM,
+    sans-serif;
+  padding: 5px;
+}
+.rich button:hover {
+  color: var(--ink);
+  background: var(--wash);
+}
+.rich img {
+  max-width: 100%;
+  width: 100%;
+  display: block;
+  background: #fff;
+  padding: 12px;
+}
+.rich small {
+  display: block;
+  padding: 12px;
+}
+.text .rich pre {
+  background: transparent;
+  margin: 0;
+  padding: 14px;
+  tab-size: 2;
+  white-space: pre;
+  overflow-wrap: normal;
+  line-height: 1.5;
+}
+.text .rich pre code {
+  font-size: 13px;
+}
+.hljs-keyword,
+.hljs-selector-tag,
+.hljs-literal {
+  color: light-dark(#893f95, #db9eed);
+}
+.hljs-string,
+.hljs-attr {
+  color: light-dark(#11624c, #96dabc);
+}
+.hljs-title,
+.hljs-number,
+.hljs-built_in {
+  color: var(--agent);
+}
+.hljs-comment {
+  color: var(--dim);
+  font-style: italic;
+}
+.text table {
+  max-width: 100%;
+  overflow-wrap: normal;
+  font-variant-numeric: tabular-nums;
+}
+.text table :is(td, th)[align="right"] {
+  text-align: right;
 }

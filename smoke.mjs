@@ -5,6 +5,10 @@ try {
   const p = await b.newPage({ viewport: { width: 1380, height: 900 } });
   p.setDefaultTimeout(4000);
   const errors = [];
+  p.on("console", (m) => {
+    if (m.type() === "error" || m.type() === "warning")
+      console.log(m.text().slice(0, 250));
+  });
   p.on("pageerror", (e) => errors.push(e.message));
   const pending = [];
   await p.route("**/ask", (route) => {
@@ -153,13 +157,11 @@ try {
     pending.at(-1).request().postDataJSON().prompt,
     /Selected passage:\nTry a local flavor/,
   );
-  await pending
-    .at(-1)
-    .fulfill({
-      json: {
-        text: "Try two batches. Keep the recipe simple.\n\n## Listen for differences\n\nOffer samples. Compare notes.\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |",
-      },
-    });
+  await pending.at(-1).fulfill({
+    json: {
+      text: "Try two batches. Keep the recipe simple.\n\n## Listen for differences\n\nOffer samples. Compare notes.\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |",
+    },
+  });
   await p.getByRole("cell", { name: "₹3" }).waitFor();
   const h = await p
     .getByRole("heading", { name: "Listen for differences" })
@@ -168,6 +170,55 @@ try {
   assert.equal(h.x, para.x);
   if (process.env.SCREENSHOT)
     await p.screenshot({ path: "/tmp/folio-branch.png" });
+  await p.locator(".bar .new").click();
+  await p.locator(".composer textarea").fill("Test structured replies");
+  await p.locator(".composer textarea").press("Enter");
+  for (let i = 0; i < 40 && pending.length < 5; i++) await p.waitForTimeout(30);
+  await pending
+    .at(-1)
+    .fulfill({
+      json: {
+        text: [
+          "## Processing",
+          "",
+          "~~~mermaid",
+          "flowchart LR",
+          "  A[Read] --> B[Ask]",
+          "~~~",
+          "",
+          "~~~ts",
+          "const a = 42",
+          "",
+          "console.log(a)",
+          "~~~",
+          "",
+          "~~~text",
+          "A---B",
+          "|   |",
+          "C---D",
+          "~~~",
+        ].join("\n"),
+      },
+    });
+  await p.waitForFunction(
+    () => document.querySelector(".rich img")?.naturalWidth > 0,
+    undefined,
+    { timeout: 12000 },
+  );
+  assert.equal(await p.locator(".rich").count(), 3);
+  await p.getByRole("button", { name: "Source", exact: true }).click();
+  await p.getByText("flowchart LR", { exact: false }).waitFor();
+  await p.getByRole("button", { name: "Diagram", exact: true }).click();
+  assert.equal(
+    await p.locator(".rich pre").first().innerText(),
+    "const a = 42\n\nconsole.log(a)",
+  );
+  await p
+    .locator(".row[data-heading],li[data-heading] > .row")
+    .first()
+    .getByRole("button", { name: "Fold", exact: true })
+    .click();
+  assert.equal(await p.locator(".rich").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Fold, zoom, add, indent, outdent, reload, parallel replies, nested import and mobile width passed",

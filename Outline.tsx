@@ -1,3 +1,4 @@
+import RichCode from "./RichCode.tsx";
 import PromptPreview from "./PromptPreview.tsx";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Markdown from "react-markdown";
@@ -23,6 +24,20 @@ const Prose = React.memo(({ text }: { text: string }) => (
   <Markdown
     remarkPlugins={[gfm]}
     components={{
+      pre: ({ node, children }) => {
+        const code = node?.children[0];
+        if (code?.type !== "element" || code.tagName !== "code")
+          return <pre>{children}</pre>;
+        const source = code.children
+          .map((child) => (child.type === "text" ? child.value : ""))
+          .join("")
+          .replace(/\n$/, "");
+        const language =
+          String(code.properties.className || "")
+            .match(/language-([^ ,]+)/)?.[1]
+            ?.toLowerCase() || "";
+        return <RichCode language={language} source={source} />;
+      },
       img: ({ alt }) => <em>{alt}</em>,
       a: ({ href, children }) => (
         <a href={href} target="_blank" rel="noreferrer">
@@ -130,6 +145,21 @@ function Editor({
       onBlur={() => handled.current || actions.edit(id, value)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
+        const structured = /^\s*(```|~~~|\|)|\n\s*\|? *:?-+ *\|/.test(value);
+        if (structured && e.key === "Enter") {
+          if (e.ctrlKey || e.metaKey) {
+            e.preventDefault();
+            hand(() => actions.edit(id, value));
+          }
+          return;
+        }
+        if (structured && e.key === "Tab" && !e.shiftKey) {
+          e.preventDefault();
+          const el = e.currentTarget;
+          el.setRangeText("  ", el.selectionStart, el.selectionEnd, "end");
+          setValue(el.value);
+          return;
+        }
         if (e.key === "Escape") {
           e.preventDefault();
           hand(() => actions.cancel());
@@ -659,7 +689,9 @@ export default function Outline(v: ViewProps) {
                 {v.editing === focus ? (
                   <Editor id={focus} v={v} title />
                 ) : (
-                  <h1
+                  <div
+                    role="heading"
+                    aria-level={1}
                     className={
                       "text" +
                       (f.text.length > 120 || f.text.includes("\n")
@@ -672,7 +704,7 @@ export default function Outline(v: ViewProps) {
                     ) : (
                       <p className="blank">Untitled</p>
                     )}
-                  </h1>
+                  </div>
                 )}
                 <Status b={f} v={v} />
                 <div className="headtools">

@@ -94,15 +94,7 @@ If a friend adds a sentence while you’re typing, your Undo should leave their 
 
 // Older imports discarded Markdown markers. Recover them from original pages when
 // available, keeping local edits, follow-ups and block IDs in the working tree.
-export function restorePresentation(
-  tree: Tree,
-  previous: Legacy[] = [],
-  protectedIds: string[] = [],
-) {
-  const referenced = new Set([
-    ...protectedIds,
-    ...Object.values(tree.blocks).flatMap((b) => b.sources || []),
-  ]);
+export function restorePresentation(tree: Tree, previous: Legacy[] = []) {
   const hints = new Map<string, Map<string, Block>>();
   const parentOf = parents(tree);
   for (const p of previous) {
@@ -132,19 +124,61 @@ export function restorePresentation(
         !/[.!?]$/.test(b.text)
       )
         b.heading = 2;
-      if (!/^\s*\|/.test(b.text)) continue;
-      const rows = [b];
-      for (const k of parent.children.slice(i + 1)) {
-        const r = tree.blocks[k];
-        if (r.kind !== "answer" || !/^\s*\|/.test(r.text)) break;
-        rows.push(r);
-      }
-      if (rows.length < 2 || !/^\|[ :|-]+$/.test(rows[1].text)) continue;
-      const rest = rows.slice(1);
-      if (rest.some((r) => r.children.length || referenced.has(r.id))) continue;
-      b.text = rows.map((r) => r.text).join("\n");
-      parent.children.splice(i + 1, rest.length);
-      for (const r of rest) delete tree.blocks[r.id];
     }
   }
+  return repairTables(tree);
+}
+
+// Attach any existing conversations to the joined table and retain their original row as a quote.
+export function repairTables(tree: Tree) {
+  const aliases = new Map<string, string>();
+  for (const parent of Object.values(tree.blocks)) {
+    const ids = parent.children;
+    for (let i = 0; i < ids.length - 1; i++) {
+      const head = tree.blocks[ids[i]];
+      const delimiter = tree.blocks[ids[i + 1]];
+      if (
+        head.kind !== "answer" ||
+        delimiter.kind !== "answer" ||
+        head.text.includes("\n") ||
+        !head.text.includes("|") ||
+        !delimiter.text.includes("|") ||
+        !/^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/.test(delimiter.text)
+      )
+        continue;
+      let end = i + 2;
+      while (end < ids.length) {
+        const row = tree.blocks[ids[end]];
+        if (
+          row.kind !== "answer" ||
+          row.heading ||
+          row.text.includes("\n") ||
+          !row.text.includes("|")
+        )
+          break;
+        if (
+          head.text.trimStart().startsWith("|") &&
+          !row.text.trimStart().startsWith("|")
+        )
+          break;
+        end++;
+      }
+      head.heading = undefined;
+      for (const k of ids.splice(i + 1, end - i - 1)) {
+        const row = tree.blocks[k];
+        head.text += "\n" + row.text;
+        for (const child of row.children) {
+          tree.blocks[child].quote ??= row.text;
+          head.children.push(child);
+        }
+        row.children = [];
+        aliases.set(k, head.id);
+        delete tree.blocks[k];
+      }
+    }
+  }
+  for (const b of Object.values(tree.blocks))
+    if (b.sources)
+      b.sources = [...new Set(b.sources.map((id) => aliases.get(id) ?? id))];
+  return aliases;
 }

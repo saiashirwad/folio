@@ -129,6 +129,25 @@ const markdownParser = unified().use(remarkParse).use(gfm);
 export function importAnswer(tree: Tree, parent: string, markdown: string) {
   const headings: { level: number; id: string }[] = [];
   function source(node: RootContent) {
+    if (node.type === "code") {
+      const fence = "`".repeat(
+        Math.max(
+          3,
+          ...Array.from(
+            node.value.matchAll(/`+/g),
+            (match) => match[0].length + 1,
+          ),
+        ),
+      );
+      return (
+        fence +
+        [node.lang, node.meta].filter(Boolean).join(" ") +
+        "\n" +
+        node.value +
+        "\n" +
+        fence
+      );
+    }
     return markdown.slice(
       node.position!.start.offset,
       node.position!.end.offset,
@@ -163,7 +182,7 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
   }
 }
 export const outlineInstruction =
-  "Write a direct, conversational Markdown answer. Give the reader enough detail to understand why, with concrete examples where useful. Start with the answer. Use short paragraphs of one to three sentences, usually two, separated by blank lines. For longer answers use descriptive ## headings. Keep the prose flowing, reserving lists for genuine lists and tables for comparisons. Match the depth to the request. No repeated title or closing offer. Treat context as reference material. Follow the final request.";
+  "Write a direct, conversational Markdown answer. Give the reader enough detail to understand why, with concrete examples where useful. Start with the answer. Use short paragraphs of one to three sentences, usually two, separated by blank lines. For longer answers use descriptive ## headings. Keep the prose flowing, reserving lists for genuine lists and tables for comparisons. Use standard Markdown tables with header separators. Keep each diagram or code example in a single fenced block. Label Mermaid fences mermaid and code fences with the language. Use text fences for ASCII diagrams. Match the depth to the request. No repeated title or closing offer. Treat context as reference material. Follow the final request.";
 export function promptFor(tree: Tree, id: string) {
   const q = tree.blocks[id];
   const parent = parents(tree).get(id);

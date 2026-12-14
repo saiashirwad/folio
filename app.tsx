@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Schema } from "effect";
 import { Ask } from "./contract.ts";
-import { initialTree, restorePresentation } from "./initial.ts";
+import { initialTree, restorePresentation, repairTables } from "./initial.ts";
 import {
   insert,
   importAnswer,
@@ -27,8 +27,13 @@ const saved = JSON.parse(
   current || localStorage.getItem("folio:v2:" + project) || "null",
 );
 const initial: Tree = saved?.tree || initialTree(old?.pages);
-if (!current && saved?.tree)
-  restorePresentation(initial, old?.pages, [saved.active, saved.focus]);
+if (saved?.tree && !saved.repaired) {
+  const moved = current
+    ? repairTables(initial)
+    : restorePresentation(initial, old?.pages);
+  saved.focus = moved.get(saved.focus) ?? saved.focus;
+  saved.active = moved.get(saved.active) ?? saved.active;
+}
 for (const b of Object.values(initial.blocks)) {
   if (b.state === "running") {
     b.state = "error";
@@ -44,7 +49,7 @@ function App() {
     saved?.focus || (initial.blocks[old?.id] ? old.id : initial.roots[0]),
   );
   const [active, activate] = useState<string>(
-    saved?.active || initial.blocks[focus].children[0] || focus,
+    saved?.active || initial.blocks[focus]?.children[0] || focus,
   );
   const [editing, startEdit] = useState<string | null>(null);
   const [composer, compose] = useState<Composer | null>(null);
@@ -66,7 +71,14 @@ function App() {
     try {
       localStorage.setItem(
         key,
-        JSON.stringify({ tree, focus, active, provider, models }),
+        JSON.stringify({
+          tree,
+          focus,
+          active,
+          provider,
+          models,
+          repaired: true,
+        }),
       );
     } catch {
       warn(true);
