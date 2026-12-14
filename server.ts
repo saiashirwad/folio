@@ -36,9 +36,15 @@ local.once("error", (error) => {
   console.error("Could not start Folio at " + origin + ": " + error.message);
   process.exitCode = 1;
 });
-local.listen(port, loopback, () => {
-  store.recover();
-  runs.drain(store);
-  console.log("Folio at " + origin + " · " + project);
-  if (gateway) stopRemote = Fiber.interrupt(Effect.runFork(gateway.serve));
-});
+try {
+  // Before listening, so a server without the project never takes a request.
+  store.own();
+  local.listen(port, loopback, () => {
+    store.recover();
+    runs.drain(store);
+    console.log("Folio at " + origin + " · " + project);
+    if (gateway) stopRemote = Fiber.interrupt(Effect.runFork(gateway.serve));
+  });
+} catch (error) {
+  local.emit("error", error);
+}
