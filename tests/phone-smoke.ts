@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { createHash, X509Certificate } from "node:crypto";
-import { once } from "node:events";
-import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, readFileSync } from "node:fs";
 import { request, type Server } from "node:http";
 import { createServer } from "node:https";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 // Exercise the loopback gateway through a disposable HTTPS proxy, with no tailnet changes.
@@ -14,18 +12,15 @@ import { chromium } from "playwright";
 import { http } from "../src/server/http.ts";
 import { pairing } from "../src/server/pair.ts";
 import { workspace } from "../src/server/workspace.ts";
+import { bindLoopback, listen, tempDir } from "./disposable.ts";
 
-const tmp = mkdtempSync(join(tmpdir(), "folio-smoke-"));
+const tmp = tempDir("folio-smoke-");
 let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
 let store: ReturnType<typeof workspace> | undefined;
 const servers: Server[] = [];
 async function start(server: Server) {
   servers.push(server);
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
-  if (!address || typeof address === "string") throw Error();
-  return address.port;
+  return listen(server);
 }
 try {
   const project = tmp;
@@ -65,6 +60,10 @@ try {
     executablePath: process.env.CHROME,
     args: ["--ignore-certificate-errors-spki-list=" + pin],
   });
+  // Nothing here starts an agent. If a change ever does, keep real CLIs and
+  // logins out of reach.
+  process.env.PATH = "/usr/bin:/bin";
+  process.env.HOME = tmp;
   let gateway: number;
   const tls = createServer(
     { key: readFileSync(key), cert: readFileSync(cert) },
@@ -87,17 +86,10 @@ try {
   );
   const remote = "https://127.0.0.1:" + (await start(tls));
   gateway = await start(http({ project, store, auth, origin: remote }));
-  const desktopServer = createServer({
-    key: readFileSync(key),
-    cert: readFileSync(cert),
-  });
-  const port = await start(desktopServer);
-  await desktopServer[Symbol.asyncDispose]();
-  const local = "http://127.0.0.1:" + port;
-  const desktop = http({ project, store, origin: local });
-  servers.push(desktop);
-  desktop.listen(port, "127.0.0.1");
-  await once(desktop, "listening");
+  const desktop = await bindLoopback();
+  servers.push(desktop.server);
+  const local = desktop.origin;
+  desktop.serve(http({ project, store, origin: local }));
   const computer = await browser.newPage();
   const mobile = await browser.newPage({
     hasTouch: true,
@@ -224,7 +216,9 @@ try {
   );
 } finally {
   await browser?.close();
-  for (const server of servers) server.close();
+  for (const server of servers) {
+    server.close();
+    server.closeAllConnections();
+  }
   store?.close();
-  rmSync(tmp, { recursive: true, force: true });
 }

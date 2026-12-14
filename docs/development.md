@@ -15,6 +15,8 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 ## Checks
 
+GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and every smoke test on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
+
 `pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. The lint rules use Oxlint correctness checks plus selected Ultracite rules for imports, React hooks and asynchronous code. Effect's unstable API notice is disabled because the pinned built-in Atom and AI APIs are intentional dependencies. Markdown examples are runtime input and retain their source formatting.
 
 Run `pnpm smoke:sync` after building to check migration, conflicts, expired pairing and damaged or full browser storage against disposable servers and browser profiles.
@@ -23,7 +25,7 @@ Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of re
 
 Run `pnpm check`, `pnpm test` and `pnpm build`. `pnpm test` needs no build or Bun. CLI tests also run under Bun when it is installed. The test that loads a real LaunchAgent is off by default. On macOS, after building, run `FOLIO_TEST_LAUNCHD=1 node --test tests/cli.test.ts` to install, restart and remove a disposable `dev.folio.test.*` service.
 
-For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable, then run `pnpm smoke`, `pnpm smoke:visuals`, `pnpm smoke:jobs`, `pnpm smoke:cleanup` and `pnpm smoke:phone` after building. Each starts its own server on an ephemeral port with a disposable SQLite database, so none of them touches a running Folio. Agent requests go to fake CLIs. Set SCREENSHOT to a `.png` path to capture the reading view from `pnpm smoke`, with the highlighted branch saved beside it. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Runner tests use fake CLIs with real temporary Git repositories.
+For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable, then run `pnpm smoke`, `pnpm smoke:visuals`, `pnpm smoke:jobs`, `pnpm smoke:cleanup` and `pnpm smoke:phone` after building. Each starts its own server on an ephemeral port with a disposable SQLite database, so none of them touches a running Folio. Agent requests go to fake CLIs, and a temporary `HOME` and a minimal `PATH` keep your logins and real CLIs out of reach. `tests/disposable.ts` owns that setup: use `disposableFolio` for a whole host, or `tempDir` and `bindLoopback` for the parts, so temporary files are removed on failure and no port is guessed in advance. Set SCREENSHOT to a `.png` path to capture the reading view from `pnpm smoke`, with the highlighted branch saved beside it. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Runner tests use fake CLIs with real temporary Git repositories.
 
 ## Folio Connect
 

@@ -1,11 +1,7 @@
 // Browser sync and storage failure paths. Run after `pnpm build`.
 // Every scenario gets its own server, database and browser profile.
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
@@ -16,7 +12,7 @@ import type { Tree } from "../src/domain/tree.ts";
 import { http } from "../src/server/http.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
-
+import { bindLoopback, tempDir } from "./disposable.ts";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 
 function session(id: string, text: string): Tree {
@@ -40,20 +36,19 @@ async function until(check: () => unknown, what: string) {
 }
 
 async function fixture(t: TestContext, tree?: Tree) {
-  const dir = mkdtempSync(join(tmpdir(), "folio-sync-"));
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  assert.ok(address && typeof address !== "string");
-  const origin = "http://127.0.0.1:" + address.port;
-  await probe[Symbol.asyncDispose]();
+  const dir = tempDir("folio-sync-");
+  const front = await bindLoopback();
+  const { origin, server } = front;
+  t.after(async () => {
+    server.closeAllConnections();
+    await server[Symbol.asyncDispose]();
+  });
   const store = workspace(dir, dir);
   if (tree) store.save({ revision: 0, tree });
   // Jobs stay queued: no scenario starts a model CLI.
   const runs = { ...createRuns(dir), drain() {} };
-  const server = http({ origin, project: dir, store, runs });
-  server.listen(address.port, "127.0.0.1");
-  await once(server, "listening");
+  front.serve(http({ origin, project: dir, store, runs }));
+  t.after(() => store.close());
   const context = await browser.newContext({
     serviceWorkers: "block",
     acceptDownloads: true,
@@ -64,10 +59,6 @@ async function fixture(t: TestContext, tree?: Tree) {
   page.on("pageerror", (e) => errors.push(e.message));
   t.after(async () => {
     await context.close();
-    server.closeAllConnections();
-    server.close();
-    store.close();
-    rmSync(dir, { recursive: true, force: true });
     assert.deepEqual(errors, []);
   });
   const name = encodeURIComponent(dir);

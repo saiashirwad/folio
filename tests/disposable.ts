@@ -9,7 +9,8 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { createServer } from "node:net";
+import { createServer, type Server } from "node:http";
+import type { Server as NetServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -20,11 +21,50 @@ import { http } from "../src/server/http.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
 
+const temps: string[] = [];
+process.once("exit", () => {
+  for (const dir of temps) rmSync(dir, { recursive: true, force: true });
+});
+
+// Removed at process exit, after every cleanup hook, and also when setup fails
+// or Ctrl+C stops a browser test.
+export function tempDir(prefix: string) {
+  const dir = mkdtempSync(join(tmpdir(), prefix));
+  temps.push(dir);
+  return dir;
+}
+
+export async function listen(server: NetServer) {
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw Error("No port");
+  return address.port;
+}
+
+// A Folio handler checks Host against an origin it is given up front. Bind first
+// and forward to it, so no other process can take the port in between.
+export async function bindLoopback() {
+  let app: Server;
+  const server = createServer((req, res) => {
+    app.emit("request", req, res);
+  });
+  const origin = "http://127.0.0.1:" + (await listen(server));
+  return {
+    origin,
+    server,
+    serve(next: Server) {
+      app = next;
+    },
+  };
+}
+
 // A real Folio host that cannot reach your data or agents: throwaway SQLite, an
 // ephemeral port and a PATH whose only `codex` and `opencode` are fakes that
-// wait for the test to answer. It needs a built app in dist/.
-export async function disposableFolio() {
-  const dir = mkdtempSync(join(tmpdir(), "folio-smoke-"));
+// wait for the test to answer. It needs a built app in dist/. Pass a script to
+// replace the fake `codex`.
+export async function disposableFolio(codex?: string) {
+  const dir = tempDir("folio-smoke-");
   const bin = join(dir, "bin"),
     calls = join(dir, "calls");
   for (const path of [bin, calls]) mkdirSync(path);
@@ -36,39 +76,33 @@ case "$0" in
 esac
 echo "\${0##*/}" > "$call/cli"
 mv "$call/input" "$call/prompt"
-while ! test -f "$call/reply"; do sleep 0.03; done
+while ! test -f "$call/reply"; do kill -0 "$PPID" || exit; sleep 0.03; done
 cat "$call/reply"
 `;
   for (const name of ["codex", "opencode"])
-    writeFileSync(join(bin, name), fake, { mode: 0o755 });
+    writeFileSync(join(bin, name), (name === "codex" && codex) || fake, {
+      mode: 0o755,
+    });
   process.env.PATH = bin + ":/usr/bin:/bin";
   process.env.HOME = dir;
 
-  const probe = createServer().listen(0, "127.0.0.1");
-  await once(probe, "listening");
-  const address = probe.address();
-  if (!address || typeof address === "string") throw Error("No port");
-  await probe[Symbol.asyncDispose]();
-  const { port } = address;
-  const origin = "http://127.0.0.1:" + port;
+  const front = await bindLoopback();
+  const { origin } = front;
 
-  async function serve(data: string) {
+  function open(data: string) {
     const store = workspace(dir, data);
     const runs = createRuns(dir);
-    const server = http({ origin, project: dir, store, runs });
-    server.listen(port, "127.0.0.1");
-    await once(server, "listening");
+    front.serve(http({ origin, project: dir, store, runs }));
     return {
       store,
       async close() {
         await Effect.runPromise(runs.shutdown());
-        server.closeAllConnections();
-        await server[Symbol.asyncDispose]();
+        front.server.closeAllConnections();
         store.close();
       },
     };
   }
-  let host = await serve(dir);
+  let host = open(dir);
   const seen = new Set<string>();
 
   return {
@@ -116,11 +150,15 @@ cat "$call/reply"
     // Same address and project, empty database: only browsers still have the sessions.
     async reset() {
       await host.close();
-      host = await serve(mkdtempSync(join(dir, "db-")));
+      host = open(mkdtempSync(join(dir, "db-")));
     },
     async close() {
-      await host.close();
-      rmSync(dir, { recursive: true, force: true });
+      try {
+        await host.close();
+      } finally {
+        front.server.closeAllConnections();
+        front.server.close();
+      }
     },
   };
 }

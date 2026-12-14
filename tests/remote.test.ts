@@ -1,16 +1,9 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { request } from "node:http";
 import { createServer } from "node:net";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -21,6 +14,7 @@ import { TestClock } from "effect/testing";
 import { remote } from "../src/server/remote.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
+import { tempDir } from "./disposable.ts";
 
 for (const [online, occupied, port] of [
   [false, [], 0],
@@ -33,8 +27,7 @@ for (const [online, occupied, port] of [
       (online ? "running, occupied ports " + occupied.join(",") : "stopped"),
     { timeout: 15000 },
     async (t) => {
-      const tmp = mkdtempSync(join(tmpdir(), "folio-remote-"));
-      t.after(() => rmSync(tmp, { recursive: true, force: true }));
+      const tmp = tempDir("folio-remote-");
       const listener = createServer().listen(0, "127.0.0.1");
       await once(listener, "listening");
       const address = listener.address();
@@ -114,7 +107,7 @@ async function until(done: () => boolean) {
 }
 
 test("a paired phone stays paired when Serve drops and reconnects", async (t) => {
-  const tmp = mkdtempSync(join(tmpdir(), "folio-reconnect-"));
+  const tmp = tempDir("folio-reconnect-");
   const path = process.env.PATH;
   const store = workspace(tmp, tmp);
   const runs = createRuns(tmp);
@@ -122,7 +115,6 @@ test("a paired phone stays paired when Serve drops and reconnects", async (t) =>
     process.env.PATH = path;
     await Effect.runPromise(runs.shutdown());
     store.close();
-    rmSync(tmp, { recursive: true, force: true });
   });
   // The first Serve exits once "drop" exists. The retry stays up.
   writeFileSync(

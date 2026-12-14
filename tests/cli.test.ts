@@ -6,18 +6,18 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
-import { homedir, tmpdir } from "node:os";
+import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 
 import { parseStatus, plist } from "../src/cli/launchd.ts";
+import { tempDir } from "./disposable.ts";
 
 // Every process here uses an ephemeral port and a temporary HOME, so a running
 // Folio and ~/Library/LaunchAgents stay untouched. The launchd test is opt-in.
@@ -69,29 +69,28 @@ async function answers(port: number) {
   throw Error("Nothing answered on " + port);
 }
 // launchd starts the disposable service with the login user's home directory.
-function scratchProject(t: { after(fn: () => void): void }) {
-  const project = scratch(t);
+function scratchProject() {
+  const project = scratch();
   const file = join(
     homedir(),
     ".folio",
     "projects",
     createHash("sha256").update(project).digest("hex") + ".sqlite"
   );
-  t.after(() => {
+  // At exit, so the uninstall hook has stopped the service first.
+  process.once("exit", () => {
     for (const suffix of ["", "-wal", "-shm"])
       rmSync(file + suffix, { force: true });
     rmSync(file.replace(/sqlite$/, "lock.sqlite"), { force: true });
   });
   return project;
 }
-function scratch(t: { after(fn: () => void): void }) {
-  const dir = mkdtempSync(join(tmpdir(), "folio-cli-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
-  return dir;
-}
+// Not a t.after hook: those run first-in first-out, which would delete a HOME
+// while a later hook still has to stop what runs in it.
+const scratch = () => tempDir("folio-cli-");
 // A copy of the sources with no dist/, so serve is tested without a build.
-function checkout(t: { after(fn: () => void): void }) {
-  const dir = scratch(t);
+function checkout() {
+  const dir = scratch();
   for (const entry of ["cli.ts", "server.ts", "package.json", "src"])
     cpSync(join(root, entry), join(dir, entry), { recursive: true });
   symlinkSync(
@@ -173,8 +172,8 @@ for (const [name, runtime] of runtimes) {
       `${name} serve with ${mode} runs Node and stops on ${signal}`,
       { timeout: 30_000 },
       async (t) => {
-        const dir = checkout(t);
-        const home = scratch(t);
+        const dir = checkout();
+        const home = scratch();
         const port = await freePort();
         const flags = ["serve", "--port", String(port), "--project", home];
         const unbuilt = folio(runtime, flags, { cwd: dir, HOME: home });
@@ -236,7 +235,7 @@ for (const [name, runtime] of runtimes) {
     name + " serve fallback passes on the server's failure",
     { timeout: 30_000 },
     async (t) => {
-      const dir = checkout(t);
+      const dir = checkout();
       build(dir);
       const hook = join(dir, "preload.mjs");
       writeFileSync(hook, "delete process.execve;");
@@ -369,8 +368,8 @@ test(
       (process.platform !== "darwin" && "launchd is macOS only"),
   },
   async (t) => {
-    const home = scratch(t);
-    const project = scratchProject(t);
+    const home = scratch();
+    const project = scratchProject();
     const port = await freePort();
     const label = "dev.folio.test." + process.pid;
     const secret = "folio-test-secret-" + process.pid;

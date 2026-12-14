@@ -41,9 +41,9 @@ before(() => {
     `#!/bin/sh
 prompt=$(cat)
 name=\${prompt##*job:}
-echo $$ > "${calls}/$name.pid"
+host=$PPID
 pwd > "${calls}/$name"
-while ! test -f "${calls}/$name.do"; do sleep 0.03; done
+while ! test -f "${calls}/$name.do"; do kill -0 "$host" 2>/dev/null || exit; sleep 0.03; done
 . "${calls}/$name.do"
 `,
     { mode: 0o755 }
@@ -227,7 +227,6 @@ test("a killed host leaves the worktree path for the next one", async (t) => {
   const exited = once(other, "exit");
   other.kill("SIGKILL");
   await exited;
-  process.kill(Number(readFileSync(join(calls, "a.pid"), "utf8")), "SIGKILL");
   store.recover();
   assert.equal(block("a").worktree, path);
   assert.equal(
