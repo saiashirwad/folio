@@ -1,15 +1,26 @@
 import assert from "node:assert/strict";
+import { copyFileSync, mkdirSync } from "node:fs";
+import { join } from "node:path";
 
 import { chromium } from "playwright";
+
+import { disposableFolio } from "./disposable.ts";
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const folio = await disposableFolio();
 try {
+  mkdirSync(join(folio.project, "public"));
+  copyFileSync(
+    "public/icon-192.png",
+    join(folio.project, "public", "icon-192.png")
+  );
   const page = await browser.newPage({
     viewport: { width: 1100, height: 880 },
+    serviceWorkers: "block",
   });
-  const errors = [];
+  const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  page.setDefaultTimeout(3500);
-  await page.route("**/workspace*", (route) => route.fulfill({ status: 204 }));
+  page.setDefaultTimeout(8500);
   let external = 0;
   await page.route("https://example.org/chart.png", async (route) => {
     external++;
@@ -78,11 +89,13 @@ try {
     "",
     "![Remote chart](https://example.org/chart.png)",
   ].join("\n");
-  await page.route("**/ask", (route) => route.fulfill({ json: { text } }));
-  await page.goto("http://127.0.0.1:4317");
+  await page.goto(folio.origin);
   await page.locator(".bar .new").click();
   await page.locator(".composer textarea").fill("Show a pricing calculator.");
   await page.locator(".composer textarea").press("Enter");
+  const first = await folio.agent();
+  assert.equal(first.cli, "codex");
+  first.reply(text);
   await page.locator(".katex-display .mfrac").first().waitFor();
   assert.equal(await page.locator(".katex-display").count(), 7);
   assert.equal(await page.locator(".katex").count(), 9);
@@ -95,11 +108,12 @@ try {
     .locator("[data-footnote-ref], [data-footnote-backref]")
     .evaluateAll((links) =>
       links.map((link) => {
-        const target = document.getElementById(link.hash.slice(1));
+        const anchor = link as HTMLAnchorElement;
+        const target = document.getElementById(anchor.hash.slice(1));
         return (
-          target &&
-          link.closest(".row") === target.closest(".row") &&
-          !link.target
+          !!target &&
+          anchor.closest(".row") === target.closest(".row") &&
+          !anchor.target
         );
       })
     );
@@ -122,7 +136,7 @@ try {
   await formula
     .locator(".mfrac")
     .first()
-    .evaluate((el) => getSelection().selectAllChildren(el));
+    .evaluate((el) => getSelection()!.selectAllChildren(el));
   await page.locator(".pick [data-action=ask-quote]").click();
   assert.equal(
     await page.locator(".composer .quote").textContent(),
@@ -137,12 +151,12 @@ try {
   assert.equal(await frame.locator("output").innerText(), "Margin 5");
   const settings = page.getByRole("dialog", { name: "Settings" });
   await page.locator(".settings-open").click();
-  const click = async (name) =>
+  const click = async (name: string) =>
     settings.getByRole("button", { name, exact: true }).click();
-  const checkTheme = async (scheme) => {
+  const checkTheme = async (scheme: string) => {
     const bg = await page
       .locator("iframe")
-      .evaluate((el) => getComputedStyle(el.closest(".row")).backgroundColor);
+      .evaluate((el) => getComputedStyle(el.closest(".row")!).backgroundColor);
     const root = frame.locator("body");
     await frame.locator("#slope").evaluate(async (el, expected) => {
       for (
@@ -172,7 +186,8 @@ try {
       bg
     );
     const colors = await frame.locator("#slope").evaluate((el) => {
-      const style = (selector) => getComputedStyle(el.querySelector(selector));
+      const style = (selector: string) =>
+        getComputedStyle(el.querySelector(selector)!);
       return [
         style("input").accentColor,
         style(".primary").backgroundColor,
@@ -196,12 +211,12 @@ try {
     assert.deepEqual(colors, [...expected, "rgb(16, 104, 92)"]);
     assert.equal(await frame.locator("output").innerText(), "Margin 5");
     await page.waitForFunction(() => {
-      const img = document.querySelector("img.mermaid");
+      const img = document.querySelector<HTMLImageElement>("img.mermaid");
       return (
         img &&
         decodeURIComponent(img.src).includes(
           "--pele-bg:" +
-            getComputedStyle(img.closest(".row")).backgroundColor +
+            getComputedStyle(img.closest(".row")!).backgroundColor +
             ";"
         )
       );
@@ -253,7 +268,7 @@ try {
     "grid"
   );
   const boundary = await frame.locator("output").evaluate(async () => {
-    const canRead = (fn) => {
+    const canRead = (fn: () => unknown) => {
       try {
         fn();
         return true;
@@ -294,15 +309,20 @@ try {
   );
   await page.waitForFunction(
     () =>
-      document.querySelector('img[src^="data:image/svg+xml"]')?.naturalWidth > 0
+      document.querySelector<HTMLImageElement>('img[src^="data:image/svg+xml"]')
+        ?.naturalWidth
   );
   await page.waitForFunction(
-    () => document.querySelector('img[alt="Local icon"]')?.naturalWidth > 0
+    () =>
+      document.querySelector<HTMLImageElement>('img[alt="Local icon"]')
+        ?.naturalWidth
   );
   assert.equal(external, 0);
   await page.getByRole("button", { name: /Load from example[.]org/ }).click();
   await page.waitForFunction(
-    () => document.querySelector('img[alt="Remote chart"]')?.naturalWidth > 0
+    () =>
+      document.querySelector<HTMLImageElement>('img[alt="Remote chart"]')
+        ?.naturalWidth
   );
   assert.equal(external, 1);
   await page.reload();
@@ -336,26 +356,25 @@ try {
   await page.locator(".scrim").click({ position: { x: 370, y: 400 } });
   assert.deepEqual(errors, []);
   // A broken answer should leave its source and the rest of the outline usable.
-  await page.route("**/ask", (route) =>
-    route.fulfill({
-      json: {
-        text: [
-          "~~~html-live",
-          '<script>throw Error("bad visual")</script>',
-          "~~~",
-          "",
-          "~~~svg",
-          "<svg>",
-          "~~~",
-          "",
-          "![Broken image](missing.png)",
-        ].join("\n"),
-      },
-    })
-  );
   await page.locator(".bar .new").click();
   await page.locator(".composer textarea").fill("Test rendering errors");
   await page.locator(".composer textarea").press("Enter");
+  // Settings selected OpenCode Go above.
+  const second = await folio.agent();
+  assert.equal(second.cli, "opencode");
+  second.reply(
+    [
+      "~~~html-live",
+      '<script>throw Error("bad visual")</script>',
+      "~~~",
+      "",
+      "~~~svg",
+      "<svg>",
+      "~~~",
+      "",
+      "![Broken image](missing.png)",
+    ].join("\n")
+  );
   await page.getByText(/This visual reported an error/).waitFor();
   await page.getByText(/Couldn’t draw this diagram/).waitFor();
   await page
@@ -370,4 +389,5 @@ try {
   );
 } finally {
   await browser.close();
+  await folio.close();
 }

@@ -1,18 +1,12 @@
 import assert from "node:assert/strict";
-import { once } from "node:events";
-import { mkdtempSync, rmSync } from "node:fs";
-import { createServer } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 
 import { chromium } from "playwright";
 
 import { insert, type Tree } from "../src/domain/tree.ts";
-import { http } from "../src/server/http.ts";
-import { workspace } from "../src/server/workspace.ts";
-const dir = mkdtempSync(join(tmpdir(), "folio-stress-"));
+import { disposableFolio } from "./disposable.ts";
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
-const store = workspace(dir, dir);
+const folio = await disposableFolio();
 const tree: Tree = { roots: [], blocks: {} };
 for (let n = 1; n <= 500; n++) {
   const root = insert(
@@ -66,27 +60,22 @@ insert(
   "~~~ts\nconst longValue = '" + "x".repeat(180) + "'\n~~~",
   parent
 );
-store.save({ tree, revision: 0 });
-const probe = createServer().listen(0, "127.0.0.1");
-await once(probe, "listening");
-const address = probe.address();
-assert.ok(address && typeof address !== "string");
-await probe[Symbol.asyncDispose]();
-const origin = "http://127.0.0.1:" + address.port;
-const server = http({ origin, project: dir, store });
+folio.store.save({ tree, revision: 0 });
 try {
-  server.listen(address.port, "127.0.0.1");
-  await once(server, "listening");
-  const p = await browser.newPage({
+  const context = await browser.newContext({
     viewport: { width: 1280, height: 850 },
     serviceWorkers: "block",
   });
+  let p = await context.newPage();
   const errors: string[] = [];
-  p.on("pageerror", (e) => errors.push(e.message));
-  p.setDefaultTimeout(10000);
+  const watch = () => {
+    p.on("pageerror", (e) => errors.push(e.message));
+    p.setDefaultTimeout(10000);
+  };
+  watch();
   const start = Date.now();
-  await p.goto(origin);
-  const rows = p.locator(".roots li");
+  await p.goto(folio.origin);
+  let rows = p.locator(".roots li");
   await rows.nth(499).waitFor({ state: "attached" });
   console.log(
     "500 sessions, " +
@@ -94,7 +83,7 @@ try {
       " blocks. Initial render ms",
     Date.now() - start
   );
-  const search = p.getByLabel("Find a session");
+  let search = p.getByLabel("Find a session");
   await search.fill("Session 123 ");
   assert.equal(await rows.count(), 1);
   await p.getByRole("button", { name: /Archive Session 123 / }).click();
@@ -109,13 +98,30 @@ try {
     const s = await (await fetch("/workspace")).json();
     return s.revision >= 2;
   });
-  const saved = workspace(dir, dir).read().tree!;
-  assert.equal(saved.blocks[tree.roots[377]].archived, true);
-  // Remove the test server snapshot from the browser's view. Reopen from IndexedDB alone.
-  await p.route("**/workspace*", (r) => r.fulfill({ status: 204 }));
-  await p.reload();
+  assert.equal(folio.store.read().tree!.blocks[tree.roots[377]].archived, true);
+  // Empty the database. The session in IndexedDB is now the only copy.
+  await p.close();
+  await folio.reset();
+  assert.equal(folio.store.read().tree, null);
+  p = await context.newPage();
+  watch();
+  await p.goto(folio.origin);
+  search = p.getByLabel("Find a session");
+  rows = p.locator(".roots li");
+  await rows.nth(498).waitFor({ state: "attached" });
+  const restored = folio.store.read().tree!;
+  assert.equal(
+    Object.keys(restored.blocks).length,
+    Object.keys(tree.blocks).length
+  );
+  assert.equal(restored.blocks[tree.roots[377]].archived, true);
   await search.fill("Session 123 ");
   await p.getByRole("button", { name: /Restore Session 123 / }).click();
+  await p.waitForFunction(
+    async (id) =>
+      !(await (await fetch("/workspace")).json()).tree.blocks[id].archived,
+    tree.roots[377]
+  );
   await search.fill("Session 499 ");
   await rows.first().locator("button").first().click();
   await p.locator(".row").nth(349).waitFor({ state: "attached" });
@@ -202,6 +208,5 @@ try {
   );
 } finally {
   await browser.close();
-  server.close();
-  rmSync(dir, { recursive: true, force: true });
+  await folio.close();
 }
