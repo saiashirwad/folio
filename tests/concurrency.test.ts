@@ -241,6 +241,21 @@ function summarize(db: ReturnType<typeof workspace>, id: string) {
   return job.runId;
 }
 
+test("stopping a stale summary clears its run marker before retry", (t) => {
+  const { db } = saved(t);
+  const run = summarize(db, "p");
+  db.apply(
+    change(db.read().tree!, (next) => {
+      next.blocks.b.text = "edited";
+    })
+  );
+  assert.equal(db.read().tree!.blocks.p.staleRun, run);
+  db.finish(run, { error: "Stopped." });
+  assert.equal(db.read().tree!.blocks.p.staleRun, undefined);
+  db.finish(summarize(db, "p"), { text: "Updated" });
+  assert.equal(db.read().tree!.blocks.p.summary, "Updated");
+});
+
 const during: [string, (t: Tree) => void, string?][] = [
   ["a child is edited", (next) => (next.blocks.b.text = "newer")],
   ["a grandchild is added", (next) => insert(next, "note", "n", "b")],

@@ -16,7 +16,7 @@ import {
 import { resolveModel, Start, type Answer } from "../domain/contract.ts";
 import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
-import { intact, runSettings, type Tree } from "../domain/tree.ts";
+import { intact, runSettings, type Block, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 export class InvalidTree extends Error {}
 export class ProjectInUse extends Error {
@@ -60,9 +60,8 @@ export function workspace(
     revision: 0,
   };
   // The read cache takes a write only once SQLite has committed it.
-  function transaction<A>(
-    fn: (write: (tree: Tree, version: number) => number) => A
-  ) {
+  type Write = (tree: Tree, version: number) => number;
+  function transaction<A>(fn: (write: Write) => A) {
     let written: typeof cache | undefined;
     function write(tree: Tree, version: number) {
       // Validate exactly what is stored, which is what a fresh read would decode.
@@ -144,6 +143,8 @@ export function workspace(
         if (old?.runId && !equal(next.rewrite, old.rewrite))
           throw new Conflict();
         if (!next.runId || next.runId === old?.runId) continue;
+        // A retry must not report the previous attempt's worktree as its own.
+        if (!next.rewrite) delete next.worktree;
         const settings = runSettings(next);
         if (
           next.state !== "running" ||
@@ -176,34 +177,83 @@ export function workspace(
       return version;
     });
   }
-  function finish(id: string, result: Answer | { error: string }) {
-    transaction((write) => {
-      const job = db
-        .prepare("SELECT block FROM jobs WHERE id=? AND status='running'")
-        .get(id);
-      if (!job) return;
-      const state = read(),
-        tree = structuredClone(state.tree);
-      const b = tree?.blocks[String(job.block)];
-      if (tree && b?.runId === id) {
-        delete b.runId;
-        if ("error" in result) {
-          b.state = "error";
-          b.error = result.error;
-          if (!b.rewrite && b.settings?.write)
-            b.error += " Check ~/.folio/worktrees for partial edits.";
-        } else {
-          delete b.state;
-          delete b.error;
-          if (!b.rewrite) b.worktree = result.worktree;
-          finishAnswer(tree, b.id, result.text, id);
-          dropStaleSummaries(state.tree!, tree);
-        }
-        write(tree, state.revision + 1);
+  // Changes the block a job still owns. False once the job has left `status`.
+  function update(
+    write: Write,
+    id: string,
+    status: "queued" | "running",
+    change: (b: Block, tree: Tree) => void
+  ) {
+    const job = db
+      .prepare("SELECT block FROM jobs WHERE id=? AND status=?")
+      .get(id, status);
+    if (!job) return false;
+    const state = read(),
+      tree = structuredClone(state.tree);
+    const b = tree?.blocks[String(job.block)];
+    if (tree && b?.runId === id) {
+      change(b, tree);
+      dropStaleSummaries(state.tree!, tree);
+      write(tree, state.revision + 1);
+    }
+    return true;
+  }
+  function settle(
+    write: Write,
+    id: string,
+    status: "queued" | "running",
+    result: Answer | { error: string; worktree?: string }
+  ) {
+    const found = update(write, id, status, (b, tree) => {
+      delete b.runId;
+      if ("error" in result) {
+        b.state = "error";
+        delete b.staleRun;
+        b.error = result.error;
+        // A rewrite never writes, so any worktree on its block is older.
+        if (b.rewrite) return;
+        const worktree = result.worktree ?? b.worktree;
+        if (worktree) {
+          b.worktree = worktree;
+          b.error += " (worktree kept at " + worktree + ")";
+        } else if (status === "running" && b.settings?.write)
+          // The host can die between creating a worktree and recording it.
+          b.error += " Check ~/.folio/worktrees for partial edits.";
+      } else {
+        delete b.state;
+        delete b.error;
+        if (!b.rewrite) b.worktree = result.worktree;
+        finishAnswer(tree, b.id, result.text, id);
       }
+    });
+    if (found)
       db.prepare(
         "UPDATE jobs SET status=?,request=NULL,owner=NULL WHERE id=?"
       ).run("error" in result ? "error" : "done", id);
+  }
+  function finish(
+    id: string,
+    result: Answer | { error: string; worktree?: string }
+  ) {
+    transaction((write) => settle(write, id, "running", result));
+  }
+  // Saved while the run is live, so a crash cannot lose the path.
+  function keep(id: string, worktree: string) {
+    transaction((write) =>
+      update(write, id, "running", (b) => {
+        b.worktree = worktree;
+      })
+    );
+  }
+  // Stops a job that has no process yet. Returns the status it had.
+  function cancel(id: string) {
+    return transaction((write) => {
+      const status = db
+        .prepare("SELECT status FROM jobs WHERE id=?")
+        .get(id)?.status;
+      if (status === "queued")
+        settle(write, id, "queued", { error: "Stopped." });
+      return status;
     });
   }
   // An open transaction in a second database is the server's claim on this
@@ -232,15 +282,15 @@ export function workspace(
       .all())
       finish(String(row.id), { error: "Host restarted. Retry to run again." });
   }
-  function claim() {
+  // Oldest first. A negative limit claims the whole queue.
+  function claim(limit = -1) {
     own();
-    // Servers from before the project lock still read owner as a live PID.
     return transaction(() =>
       db
         .prepare(
-          "UPDATE jobs SET status='running', owner=? WHERE status='queued' RETURNING request"
+          "UPDATE jobs SET status='running', owner=? WHERE id IN (SELECT id FROM jobs WHERE status='queued' ORDER BY rowid LIMIT ?) RETURNING request"
         )
-        .all(process.pid)
+        .all(process.pid, limit)
         .map((row) =>
           Schema.decodeSync(Schema.fromJsonString(Start))(String(row.request))
         )
@@ -250,5 +300,16 @@ export function workspace(
     lock?.close();
     db.close();
   }
-  return { read, save, apply, claim, finish, own, recover, close };
+  return {
+    read,
+    save,
+    apply,
+    claim,
+    keep,
+    cancel,
+    finish,
+    own,
+    recover,
+    close,
+  };
 }

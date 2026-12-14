@@ -27,8 +27,14 @@ const saved = {
   HOME: process.env.HOME,
   FOLIO_PROJECT: process.env.FOLIO_PROJECT,
 };
-async function run(input: Parameters<typeof execute>[0], signal: AbortSignal) {
-  const exit = await Effect.runPromiseExit(execute(input), { signal });
+async function run(
+  input: Parameters<typeof execute>[0],
+  signal: AbortSignal,
+  keep?: Parameters<typeof execute>[2]
+) {
+  const exit = await Effect.runPromiseExit(execute(input, undefined, keep), {
+    signal,
+  });
   if (Exit.isSuccess(exit)) return exit.value;
   if (Cause.hasInterrupts(exit.cause))
     throw new DOMException("Stopped", "AbortError");
@@ -198,10 +204,15 @@ test("errors: non-zero exit, missing CLI, empty prompt, unknown provider", async
     write: false,
   } as const;
   await assert.rejects(run(input, never), /codex failed \(3\): boom/);
+  const kept: string[] = [];
   await assert.rejects(
-    run({ ...input, write: true }, never),
-    /boom \(worktree kept at .*\.folio/
+    run({ ...input, write: true }, never, (path) =>
+      Effect.sync(() => void kept.push(path))
+    ),
+    /codex failed \(3\): boom$/
   );
+  assert.equal(kept.length, 1);
+  assert.ok(existsSync(join(kept[0], "a.txt")));
   rmSync(join(bin, "opencode"), { force: true });
   process.env.PATH = bin;
   await assert.rejects(

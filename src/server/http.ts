@@ -6,7 +6,7 @@ import {
 } from "node:http";
 import { extname } from "node:path";
 
-import { Effect, Schema, Fiber } from "effect";
+import { Effect, Schema } from "effect";
 
 import { Conflict } from "../domain/changes.ts";
 import { RunRef } from "../domain/contract.ts";
@@ -213,14 +213,17 @@ export function http({
       const { runId } = Schema.decodeUnknownSync(RunRef)(
         JSON.parse(await body(req, 500000))
       );
-      const job = runs.get(runId);
-      if (!job)
+      const stopped = await Effect.runPromise(runs.stop(runId, store));
+      if (stopped === "unknown")
         return json(
           { error: "Run unavailable. Check any worktree before retrying." },
           404
         );
-      // Resolves once the stopped run is saved.
-      await Effect.runPromise(Fiber.interrupt(job));
+      if (stopped === "unsaved")
+        return json(
+          { error: "Run stopped but not saved yet. Check the Folio log." },
+          503
+        );
       json({});
     } catch (e) {
       if (res.destroyed || res.headersSent) return;
