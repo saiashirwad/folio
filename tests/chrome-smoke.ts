@@ -297,8 +297,12 @@ try {
   await p.getByRole("button", { name: "Page outline" }).click();
   await outline.getByText("Section 7").click();
   await outline.waitFor({ state: "hidden" });
+  // Verify the jump before widening the page reflows the paragraphs.
+  await rail
+    .locator('[aria-label="Section 7"][aria-current]')
+    .waitFor({ state: "attached" });
   await p.setViewportSize({ width: 1200, height: 800 });
-  await rail.locator('[aria-label="Section 7"][aria-current]').waitFor();
+  await rail.locator("[aria-current]").waitFor();
 
   // The rail follows stops added while it is mounted.
   await p.evaluate(() =>
