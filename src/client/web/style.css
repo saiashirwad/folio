@@ -1656,3 +1656,17 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .branch-summary .word {
   margin-top: 6px;
 }
+
+.footnotes {
+  color: var(--ink2);
+  font-size: 0.88em;
+  line-height: 1.45;
+  font-weight: 400;
+}
+.footnotes :is(ol, p) {
+  margin: 0;
+}
+.footnotes li,
+[data-footnote-ref] {
+  scroll-margin-top: 60px;
+}

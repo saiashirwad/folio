@@ -49,7 +49,9 @@ Type `## Heading` in a block to create a heading. Markdown tables, fenced code a
 
 ## Mathematics
 
-Write inline math as `$e=d+c$` or `\(e=d+c\)`. For a display equation use `\[ ... \]` or put `$$` on its own line above and below the expression. KaTeX renders the equation locally. Edit the block to see its source.
+Write inline math as `$e=d+c$` or `\(e=d+c\)`. For a display equation use `\[ ... \]` or put `$$` on its own line above and below the expression. KaTeX renders the equation locally. Edit the block to see its source. Selecting part of a rendered formula quotes the whole expression once as LaTeX.
+
+Use GFM footnotes such as `Claim[^source]` with a matching `[^source]: Explanation` below the paragraph. Each block keeps the definitions it needs, so its notes and return links work when you zoom in or move the block.
 
 ## Interactive answers and images
 

@@ -121,3 +121,111 @@ ${code}
     ]
   );
 });
+
+test("standalone equals signs in the chain rule and attention stay inside math, never headings", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Study");
+  const formulas = [
+    String.raw`\frac{dL}{da}
+=
+\frac{dL}{de}
+\times
+\frac{de}{dd}
+\times
+\frac{dd}{da}`,
+    String.raw`\text{Attention}(Q,K,V)
+=
+\text{softmax}\left(
+\frac{QK^T}{\sqrt{d_k}}
+\right)V`,
+  ];
+  importAnswer(
+    t,
+    root.id,
+    formulas
+      .map(
+        (body, i) =>
+          "## Section " +
+          i +
+          "\n\n### Formula\n\n\\[\n" +
+          body +
+          "\n\\]\n\nExplanation."
+      )
+      .join("\n\n")
+      .replaceAll("\n", "\r\n")
+  );
+  assert.equal(root.children.length, 2);
+  for (const [i, id] of root.children.entries()) {
+    const section = t.blocks[id];
+    assert.equal(section.heading, 2);
+    const formula = t.blocks[section.children[0]];
+    assert.equal(formula.heading, 3);
+    assert.deepEqual(
+      formula.children.map((k) => t.blocks[k].text),
+      ["$$\n" + formulas[i] + "\n$$", "Explanation."]
+    );
+  }
+});
+
+test("display math preserves list and quote boundaries and escaped delimiters", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Nested");
+  importAnswer(
+    t,
+    root.id,
+    String.raw`1. \[x=y\]
+2. Compare
+   \[
+   a
+   =
+   b
+   \]
+
+> \[
+> a = b
+> \]
+
+\\[literal\\] and ` + "`\\(literal\\)`"
+  );
+  const [first, second, quote, literal] = root.children.map(
+    (id) => t.blocks[id]
+  );
+  assert.equal(first.text, "$$\nx=y\n$$");
+  assert.equal(second.marker, "2.");
+  assert.equal(t.blocks[second.children[0]].text, "$$\na\n=\nb\n$$");
+  assert.equal(quote.text, "> $$\n> a = b\n> $$");
+  assert.equal(literal.text, "\\\\[literal\\\\] and `\\(literal\\)`");
+});
+
+test("footnotes follow each referring block with their link definitions and no blank rows", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "References");
+  const defs = "[^a]: Read [more][doc].\n\n[doc]: https://example.org";
+  importAnswer(
+    t,
+    root.id,
+    "One[^a].\n\nTwo[^a].\n\n" + defs + "\n\n[^b]: Unused."
+  );
+  assert.deepEqual(
+    root.children.map((k) => t.blocks[k].text),
+    ["One[^a].\n\n" + defs, "Two[^a].\n\n" + defs]
+  );
+});
+
+test("equations keep table cells and headings intact, and a missing fence leaves later sections readable", () => {
+  const tree: Tree = { blocks: {}, roots: [] };
+  const root = insert(tree, "root", "Mixed markdown");
+  importAnswer(
+    tree,
+    root.id,
+    "## Solve \\[x=y\\]\n\n| Formula | Example |\n|---|---|\n| $$a+b$$ | `$10` and \\[x=2\\] |\n\n$$\nunfinished\n\n## Next\n\nStill here."
+  );
+  const [first, next] = root.children.map((id) => tree.blocks[id]);
+  assert.equal(first.text, "Solve $x=y$");
+  assert.equal(
+    tree.blocks[first.children[0]].text,
+    "| Formula | Example |\n|---|---|\n| $a+b$ | `$10` and $x=2$ |"
+  );
+  assert.equal(next.text, "Next");
+  assert.equal(tree.blocks[next.children[0]].text, "Still here.");
+});

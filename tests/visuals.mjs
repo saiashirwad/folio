@@ -30,6 +30,22 @@ try {
     "",
     "[ e = d + c ]",
     "",
+    String.raw`\[
+\frac{dL}{da}
+=
+\frac{dL}{de}\times\frac{de}{dd}\times\frac{dd}{da}
+\]`,
+    "",
+    "> \\[x = y\\]",
+    "",
+    "1. \\[x = 3\\]",
+    "",
+    "Price estimate[^cost].",
+    "",
+    "Second estimate[^cost].",
+    "",
+    "[^cost]: Excludes shipping.",
+    "",
     "Literal `$x$` and [brackets].",
     "",
     "$$" + "a+b+".repeat(32) + "c$$",
@@ -66,10 +82,27 @@ try {
   await page.locator(".bar .new").click();
   await page.locator(".composer textarea").fill("Show a pricing calculator.");
   await page.locator(".composer textarea").press("Enter");
-  await page.locator(".katex-display .mfrac").waitFor();
-  assert.equal(await page.locator(".katex-display").count(), 4);
-  assert.equal(await page.locator(".katex").count(), 6);
+  await page.locator(".katex-display .mfrac").first().waitFor();
+  assert.equal(await page.locator(".katex-display").count(), 7);
+  assert.equal(await page.locator(".katex").count(), 9);
   assert.equal(await page.locator(".katex-error").count(), 0);
+  await page.locator("blockquote .katex-display").waitFor();
+  await page.locator("li[data-list] .katex-display").waitFor();
+  assert.equal(await page.locator(".katex-display .mfrac").count(), 5);
+  assert.equal(await page.locator(".footnotes").count(), 2);
+  const references = await page
+    .locator("[data-footnote-ref], [data-footnote-backref]")
+    .evaluateAll((links) =>
+      links.map((link) => {
+        const target = document.getElementById(link.hash.slice(1));
+        return (
+          target &&
+          link.closest(".row") === target.closest(".row") &&
+          !link.target
+        );
+      })
+    );
+  assert.deepEqual(references, [true, true, true, true]);
   await page.getByText(/compare \$5 and \$10/).waitFor();
   await page.locator("code").filter({ hasText: "$x$" }).waitFor();
   await page.evaluate(() => document.fonts.ready);
@@ -80,6 +113,21 @@ try {
       )
     )
   );
+  const formula = page
+    .locator(".katex-display")
+    .filter({ hasText: "dL}{da}" })
+    .first();
+  await formula.scrollIntoViewIfNeeded();
+  await formula
+    .locator(".mfrac")
+    .first()
+    .evaluate((el) => getSelection().selectAllChildren(el));
+  await page.locator(".pick [data-action=ask-quote]").click();
+  assert.equal(
+    await page.locator(".composer .quote").textContent(),
+    await formula.locator("annotation").textContent()
+  );
+  await page.locator(".composer textarea").press("Escape");
   const frame = page.frameLocator("iframe");
   await frame.locator("output").waitFor();
   assert.equal(await page.locator("iframe").count(), 1);

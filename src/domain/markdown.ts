@@ -7,7 +7,11 @@ import { unified } from "unified";
 import { mathMarkdown } from "./math.ts";
 import { insert, type Tree } from "./tree.ts";
 
-const markdownParser = unified().use(remarkParse).use(gfm).use(math);
+export const markdownPlugins = [gfm, math];
+const markdownParser = unified().use(remarkParse).use(markdownPlugins);
+export function prepareMarkdown(markdown: string) {
+  return mathMarkdown(markdown.replace(/\r\n?/g, "\n"));
+}
 function each(node: Nodes, visit: (node: Nodes) => void) {
   visit(node);
   if ("children" in node) for (const child of node.children) each(child, visit);
@@ -77,7 +81,7 @@ export function finishAnswer(tree: Tree, id: string, answer: string) {
 // Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
 // Blocks render and move alone, so each block's text has to parse without its neighbors.
 export function importAnswer(tree: Tree, parent: string, markdown: string) {
-  markdown = mathMarkdown(markdown);
+  markdown = prepareMarkdown(markdown);
   const root = markdownParser.parse(markdown);
   const headings: { level: number; id: string }[] = [];
   function source(node: RootContent) {
@@ -95,32 +99,47 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
         "\n"
       );
   }
-  const definitions = new Map<string, string>();
+  // Blocks render independently, so carry each referenced definition with
+  // its block, including links inside a footnote. First definition wins.
+  const definitions = new Map<string, RootContent>();
+  const notes = new Map<string, RootContent>();
   each(root, (node) => {
     if (node.type === "definition" && !definitions.has(node.identifier))
-      definitions.set(node.identifier, source(node));
+      definitions.set(node.identifier, node);
+    if (node.type === "footnoteDefinition" && !notes.has(node.identifier))
+      notes.set(node.identifier, node);
   });
-  // Reference links resolve against the whole reply, so a block takes the definitions it uses.
   function add(node: RootContent, owner: string, text = source(node)) {
-    const used = new Set<string>();
-    each(node, (child) => {
-      if (child.type !== "linkReference" && child.type !== "imageReference")
-        return;
-      const definition = definitions.get(child.identifier);
-      if (definition) used.add(definition);
-    });
+    const used = new Set<RootContent>();
+    function collect(child: Nodes) {
+      if (
+        child.type === "footnoteReference" ||
+        child.type === "linkReference" ||
+        child.type === "imageReference"
+      ) {
+        const map = child.type === "footnoteReference" ? notes : definitions;
+        const definition = map.get(child.identifier);
+        if (definition) used.add(definition);
+      }
+    }
+    each(node, collect);
+    for (const definition of used) each(definition, collect);
     return insert(
       tree,
       "answer",
-      used.size ? text + "\n\n" + [...used].join("\n") : text,
+      used.size ? text + "\n\n" + [...used].map(source).join("\n\n") : text,
       owner
     );
   }
   function append(node: RootContent, owner: string) {
-    if (node.type === "definition") return;
+    if (node.type === "definition" || node.type === "footnoteDefinition")
+      return;
     if (node.type === "list") {
       node.children.forEach((item, i) => {
-        const [first, ...rest] = item.children;
+        const [first, ...rest] = item.children.filter(
+          (child) =>
+            child.type !== "definition" && child.type !== "footnoteDefinition"
+        );
         const b = first ? add(first, owner) : insert(tree, "answer", "", owner);
         b.marker = node.ordered ? String((node.start ?? 1) + i) + "." : "•";
         if (item.checked != null)
