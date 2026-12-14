@@ -1,6 +1,6 @@
 import { providers, Website } from "@alchemy.run/cloudflare";
 import { localState, Stack } from "alchemy";
-import { Effect } from "effect";
+import { Config, Effect } from "effect";
 
 export default Stack(
   "FolioConnect",
@@ -9,8 +9,12 @@ export default Stack(
     state: localState(),
   },
   Effect.gen(function* () {
+    const domain = yield* Config.String("FOLIO_CONNECT_DOMAIN").pipe(
+      Config.withDefault("")
+    );
     const site = yield* Website.StaticSite("Connect", {
       name: "folio-connect",
+      domain: domain || undefined,
       command: "pnpm build:connect",
       outdir: "connect/dist",
       memo: false,

@@ -4,7 +4,7 @@ Read an agent’s answer like an article. Select a sentence to ask a follow-up, 
 
 Folio runs on your computer and uses your **Codex** or **OpenCode Go** login. The built-in examples work without a model account.
 
-[Set up with an agent](#set-up-with-an-agent) · [Run locally](#run-locally) · [Keep it running on macOS](#keep-it-running-on-macos) · [Pair a phone](docs/guide.md#pair-a-phone) · [Open Folio Connect](https://folio-connect.texoport.workers.dev/) · [Development](docs/development.md)
+[Set up with an agent](#set-up-with-an-agent) · [Run locally](#run-locally) · [Keep it running on macOS](#keep-it-running-on-macos) · [Pair a phone](docs/guide.md#pair-a-phone) · [Open Folio Connect](https://folio.texoport.in/) · [Development](docs/development.md)
 
 ## Set up with an agent
 
