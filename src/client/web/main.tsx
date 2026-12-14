@@ -44,14 +44,12 @@ function mount(
       // The shared tree may come from another device.
       ...settle(sync.tree, local.focus, local.active),
     },
-    sync.managed
-      ? {
-          ...browserPorts,
-          ask: undefined,
-          stop: (runId) =>
-            sync.flush().pipe(Effect.andThen(browserPorts.stop(runId))),
-        }
-      : browserPorts
+    {
+      ...browserPorts,
+      // The host can only stop a run it has received.
+      stop: (runId) =>
+        sync.flush().pipe(Effect.andThen(browserPorts.stop(runId))),
+    }
   );
   const { registry, actions } = store;
 

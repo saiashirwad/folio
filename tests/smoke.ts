@@ -1,35 +1,39 @@
 import assert from "node:assert/strict";
 
-import { chromium } from "playwright";
+import { chromium, type Page } from "playwright";
+
+import type { Tree } from "../src/domain/tree.ts";
+import { disposableFolio } from "./disposable.ts";
+
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const folio = await disposableFolio();
 try {
-  const p = await browser.newPage({ viewport: { width: 1380, height: 900 } });
-  p.setDefaultTimeout(4000);
-  const errors = [];
-  p.on("console", (m) => {
-    if (m.type() === "error" || m.type() === "warning")
-      console.log(m.text().slice(0, 250));
-  });
-  p.on("pageerror", (e) => errors.push(e.message));
-  await p.route("**/workspace*", (route) => route.fulfill({ status: 204 }));
-  const pending = [];
-  await p.route("**/ask", (route) => {
-    pending.push(route);
-  });
-  await p.goto("http://127.0.0.1:4317");
-  const row = (text) =>
+  const errors: string[] = [];
+  async function open(width: number, height: number) {
+    const page = await browser.newPage({ viewport: { width, height } });
+    page.setDefaultTimeout(8500);
+    page.on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning")
+        console.log(m.text().slice(0, 250));
+    });
+    page.on("pageerror", (e) => errors.push(e.message));
+    return page;
+  }
+  let p: Page = await open(1380, 900);
+  await p.goto(folio.origin);
+  const row = (text: string) =>
     p.locator("[data-block]").filter({ hasText: text }).last();
-  const press = (k) => p.keyboard.press(k);
+  const press = (k: string) => p.keyboard.press(k);
   await row("Keep a history").waitFor();
   await p.evaluate(() => document.fonts.ready);
   if (process.env.SCREENSHOT)
     await p.screenshot({ path: process.env.SCREENSHOT });
   const snapshot = () =>
-    p.evaluate(() =>
+    p.evaluate((): { focus: string; active: string; tree: Tree } =>
       JSON.parse(
         localStorage.getItem(
-          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:"))
-        )
+          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:"))!
+        )!
       )
     );
   const first = (await snapshot()).active;
@@ -77,12 +81,13 @@ try {
   let state = await snapshot();
   const mine = Object.values(state.tree.blocks).find(
     (b) => b.text === "My own thought"
-  );
+  )!;
   assert.ok(state.tree.blocks[first].children.includes(mine.id));
   await press("Shift+Tab");
   await p.reload();
   await row("My own thought").waitFor();
   assert.ok((await snapshot()).tree.blocks.demo.children.includes(mine.id));
+  assert.ok(folio.store.read().tree!.blocks.demo.children.includes(mine.id));
   for (const [text, q] of [
     ["Keep a history", "First question"],
     ["Decide what happens", "Second question"],
@@ -95,19 +100,15 @@ try {
     await press("Enter");
     await row(q).waitFor();
   }
-  for (let i = 0; i < 50 && pending.length < 2; i++) await p.waitForTimeout(40);
-  assert.equal(pending.length, 2);
-  for (const route of pending.reverse()) {
-    const prompt = route.request().postDataJSON().prompt;
-    const question = prompt.split("Request:\n").pop();
-    await route.fulfill({
-      json: { text: "- Reply to " + question + "\n  - A nested example" },
-    });
+  const parallel = [await folio.agent(), await folio.agent()];
+  for (const run of parallel.reverse()) {
+    const question = run.prompt.split("Request:\n").pop()!;
+    run.reply("- Reply to " + question + "\n  - A nested example");
     await row("Reply to " + question).waitFor();
   }
-  const paper = (label) =>
+  const paper = (label: string) =>
     row(label).evaluate((el) => getComputedStyle(el).backgroundColor);
-  for (const colorScheme of ["light", "dark"]) {
+  for (const colorScheme of ["light", "dark"] as const) {
     await p.emulateMedia({ colorScheme });
     await p.waitForFunction(
       (scheme) => document.documentElement.style.colorScheme === scheme,
@@ -140,7 +141,7 @@ try {
   await p.emulateMedia({ colorScheme: "light" });
   const { blocks } = (await snapshot()).tree;
   for (const q of ["First question", "Second question"]) {
-    const question = Object.values(blocks).find((b) => b.text === q);
+    const question = Object.values(blocks).find((b) => b.text === q)!;
     const answer = blocks[question.children[0]];
     assert.equal(answer.text, "Reply to " + q);
     assert.equal(blocks[answer.children[0]].text, "A nested example");
@@ -169,14 +170,13 @@ try {
   await options.click();
   await p.locator(".write input").uncheck();
   await p.getByText("Preview prompt").click();
-  const preview = await p.locator("details pre").textContent();
+  const preview = (await p.locator("details pre").textContent())!;
   assert.match(preview, /First question/);
   assert.match(preview, /Second question/);
-  const newRequest = p.waitForRequest("**/ask");
   await p.locator(".composer textarea").press("Enter");
-  assert.equal((await newRequest).postDataJSON().prompt, preview);
-  for (let i = 0; i < 25 && pending.length < 3; i++) await p.waitForTimeout(30);
-  await pending.at(-1).fulfill({ json: { text: "- Shared insight" } });
+  const combined = await folio.agent();
+  assert.equal(combined.prompt, preview);
+  combined.reply("- Shared insight");
   await row("Shared insight").waitFor();
   await p.locator(".source").first().click();
   await p.getByRole("heading", { name: "First question" }).waitFor();
@@ -187,13 +187,13 @@ try {
   assert.ok(
     await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   );
-  await p.evaluate(() => {
-    const key = Object.keys(localStorage).find((s) =>
-      s.startsWith("folio:v3:")
-    );
-    localStorage.removeItem(key);
-    localStorage.setItem(
-      key.replace(":v3:", ":v1:"),
+  await p.close();
+  // Another browser profile, holding a session from before SQLite.
+  p = await open(390, 844);
+  await p.addInitScript(
+    ([key, value]) => localStorage.setItem(key, value),
+    [
+      "folio:v1:" + folio.project,
       JSON.stringify({
         id: "chips",
         pages: [
@@ -204,12 +204,14 @@ try {
             text: "# Potato chips\n## Research the market\n- Try a local flavor",
           },
         ],
-      })
-    );
-  });
-  await p.goto("http://127.0.0.1:4317/");
+      }),
+    ]
+  );
+  await p.goto(folio.origin);
   await row("Try a local flavor").waitFor();
   assert.equal((await snapshot()).focus, "chips");
+  const merged = folio.store.read().tree!;
+  assert.ok(merged.roots.includes("chips") && merged.roots.includes("demo"));
   await p.setViewportSize({ width: 1280, height: 800 });
   const passage = p
     .locator("[data-block]")
@@ -219,8 +221,8 @@ try {
     await passage.locator(".text").evaluate((el) => {
       const range = new Range();
       range.selectNodeContents(el);
-      getSelection().removeAllRanges();
-      getSelection().addRange(range);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
     });
   }
   await highlight();
@@ -233,59 +235,53 @@ try {
   await p.locator('[data-action="ask-quote"]').click();
   await p.locator(".composer textarea").fill("How do I test that?");
   await p.locator(".composer textarea").press("Enter");
-  for (let i = 0; i < 25 && pending.length < 4; i++) await p.waitForTimeout(30);
-  assert.match(
-    pending.at(-1).request().postDataJSON().prompt,
-    /Selected passage:\nTry a local flavor/
+  const quoted = await folio.agent();
+  assert.match(quoted.prompt, /Selected passage:\nTry a local flavor/);
+  quoted.reply(
+    "Try two batches. Keep the recipe simple.\n\n## Listen for differences\n\nOffer samples. Compare notes.\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |"
   );
-  await pending.at(-1).fulfill({
-    json: {
-      text: "Try two batches. Keep the recipe simple.\n\n## Listen for differences\n\nOffer samples. Compare notes.\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |",
-    },
-  });
   await p.getByRole("cell", { name: "₹3" }).waitFor();
   const h = await p
     .getByRole("heading", { name: "Listen for differences" })
     .boundingBox();
   const para = await row("Offer samples").locator(".text").boundingBox();
-  assert.equal(h.x, para.x);
+  assert.equal(h!.x, para!.x);
   if (process.env.SCREENSHOT)
-    await p.screenshot({ path: "/tmp/folio-branch.png" });
+    await p.screenshot({
+      path: process.env.SCREENSHOT.replace(/(\.\w+)$/, "-branch$1"),
+    });
   await p.locator(".bar .new").click();
   await p.locator(".composer textarea").fill("Test structured replies");
   await p.locator(".composer textarea").press("Enter");
-  for (let i = 0; i < 40 && pending.length < 5; i++) await p.waitForTimeout(30);
-  await pending.at(-1).fulfill({
-    json: {
-      text: [
-        "## Processing",
-        "",
-        "~~~mermaid",
-        "flowchart LR",
-        "  A[Read] --> B[Ask]",
-        "~~~",
-        "",
-        "~~~ts",
-        "const a = 42",
-        "",
-        "console.log(a)",
-        "~~~",
-        "",
-        "~~~text",
-        "A---B",
-        "|   |",
-        "C---D",
-        "~~~",
-      ].join("\n"),
-    },
-  });
+  (await folio.agent()).reply(
+    [
+      "## Processing",
+      "",
+      "~~~mermaid",
+      "flowchart LR",
+      "  A[Read] --> B[Ask]",
+      "~~~",
+      "",
+      "~~~ts",
+      "const a = 42",
+      "",
+      "console.log(a)",
+      "~~~",
+      "",
+      "~~~text",
+      "A---B",
+      "|   |",
+      "C---D",
+      "~~~",
+    ].join("\n")
+  );
   await p.waitForFunction(
-    () => document.querySelector(".rich img")?.naturalWidth > 0,
+    () => document.querySelector<HTMLImageElement>(".rich img")?.naturalWidth,
     undefined,
     { timeout: 12000 }
   );
   const diagram = await p.locator(".rich img").getAttribute("src");
-  assert.match(decodeURIComponent(diagram), /class="pele pele-flowchart"/);
+  assert.match(decodeURIComponent(diagram!), /class="pele pele-flowchart"/);
   assert.equal(await p.locator(".rich").count(), 3);
   assert.equal(await p.locator(".rich figcaption").count(), 0);
   assert.equal(await p.locator(".rich > pre:first-child").count(), 2);
@@ -314,9 +310,11 @@ try {
     .click();
   assert.equal(await p.locator(".rich").count(), 0);
   assert.deepEqual(errors, []);
+  assert.equal(folio.started(), 5);
   console.log(
     "Reading, editing, parallel replies, structured blocks, Mermaid, migration, and mobile layout passed"
   );
 } finally {
   await browser.close();
+  await folio.close();
 }
