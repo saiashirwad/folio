@@ -256,6 +256,43 @@ test("stopping a stale summary clears its run marker before retry", (t) => {
   assert.equal(db.read().tree!.blocks.p.summary, "Updated");
 });
 
+test("an offline edit invalidates the current summary even if it saw an older run", (t) => {
+  for (const offlineFirst of [true, false]) {
+    const { db } = saved(t);
+    const old = summarize(db, "p");
+    const offline = change(db.read().tree!, (next) => {
+      next.blocks.p.staleRun = old;
+      next.blocks.b.text = "offline edit";
+    });
+    db.finish(old, { error: "Stopped." });
+    const current = summarize(db, "p");
+    const online = change(db.read().tree!, (next) => {
+      next.blocks.a.text = "online edit";
+    });
+    for (const edit of offlineFirst ? [offline, online] : [online, offline])
+      db.apply(edit);
+    const { blocks } = db.read().tree!;
+    assert.equal(blocks.p.staleRun, current);
+    assert.equal(blocks.b.text, "offline edit");
+    assert.equal(blocks.a.text, "online edit");
+    db.finish(current, { text: "Outdated" });
+    assert.match(db.read().tree!.blocks.p.error!, /Branch changed/);
+  }
+});
+
+test("deleting a branch and one of its children merges in either order", (t) => {
+  for (const childFirst of [true, false]) {
+    const { db, tree } = saved(t);
+    const child = change(tree, (next) => remove(next, "a"));
+    const branch = change(tree, (next) => {
+      for (const id of ["p", "a", "b", "c"]) remove(next, id);
+    });
+    for (const edit of childFirst ? [child, branch] : [branch, child])
+      db.apply(edit);
+    assert.deepEqual(Object.keys(db.read().tree!.blocks), ["r"]);
+  }
+});
+
 const during: [string, (t: Tree) => void, string?][] = [
   ["a child is edited", (next) => (next.blocks.b.text = "newer")],
   ["a grandchild is added", (next) => insert(next, "note", "n", "b")],

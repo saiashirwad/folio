@@ -142,14 +142,26 @@ export function applyChange(tree: Tree, change: Change): Tree {
     roots: change.roots ? order(...change.roots, tree.roots) : tree.roots,
     blocks: { ...tree.blocks },
   };
+  // A concurrent branch deletion may already have removed some of these
+  // children. A child moved elsewhere still exists and must conflict.
+  const removed = new Set<string>();
+  for (const [a, b] of change.blocks)
+    if (a && !b && !tree.blocks[a.id]) removed.add(a.id);
   for (const [a, b] of change.blocks) {
     const id = a?.id ?? b?.id;
     if (!id || (b && id !== b.id) || Object.hasOwn(Object.prototype, id))
       throw new Conflict();
     const current = next.blocks[id];
-    if (a && !b && !current) continue;
     if (!a || !b || !current) {
-      if (!equal(current ?? null, a)) throw new Conflict();
+      const prior =
+        a && removed.size
+          ? {
+              ...a,
+              children: a.children.filter((child) => !removed.has(child)),
+            }
+          : a;
+      if (a && !current && (!b || equal(prior, b))) continue;
+      if (!equal(current ?? null, prior)) throw new Conflict();
       if (b) next.blocks[id] = b;
       else if (current?.state === "running") throw new Conflict();
       else delete next.blocks[id];
@@ -162,7 +174,10 @@ export function applyChange(tree: Tree, change: Change): Tree {
     for (const key of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<
       keyof Block
     >) {
-      if (key === "children" || equal(a[key], b[key])) continue;
+      // A disconnected device may have seen a different summary run.
+      // Recompute its marker below against the current branch.
+      if (key === "children" || key === "staleRun" || equal(a[key], b[key]))
+        continue;
       // A summary is derived from the branch, so dropping one loses no content.
       if (
         !(key === "summary" && b[key] === undefined) &&

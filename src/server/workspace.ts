@@ -139,6 +139,7 @@ export function workspace(
         if (!b) continue;
         const old = state.tree.blocks[b.id],
           next = tree.blocks[b.id];
+        if (!next) continue; // Already removed with its parent.
         if (old?.runId && old.runId !== next.runId) throw new Conflict();
         if (old?.runId && !equal(next.rewrite, old.rewrite))
           throw new Conflict();
