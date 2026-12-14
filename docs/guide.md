@@ -97,7 +97,7 @@ Phone mode uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-
 
 [Folio Connect](https://folio-connect.texoport.workers.dev/) is an optional address book for private instances. It requires no Folio account. Both devices still need access to the same tailnet. Update and restart older Folio servers before using the launcher so they serve the private `/open` page.
 
-1. Run `bun cli.ts pair` on the computer as described above. Paste **only the address** into Folio Connect. Include the port and select **Remember** to keep it in this browser. If an older saved address has no port, click it and choose the port printed by `folio pair`. The launcher saves that choice on this device.
+1. Run `bun cli.ts pair` on the computer as described above. Paste **only the address** into Folio Connect. Its `/open` URL works too. Include the port and select **Remember** to keep it in this browser. If an older saved address has no port, click it and choose the port printed by `folio pair`. The launcher saves that choice on this device.
 2. Choose **Open** and check that the address bar shows your computer’s exact `.ts.net` address and port printed by `folio pair` before entering the code. Never paste a code on the public site.
 3. On later visits choose a saved computer. **Forget** removes the address from this browser. It does not revoke a paired session. Restart the private server to invalidate all pairing cookies.
 
