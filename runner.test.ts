@@ -1,0 +1,207 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { GO_CONFIG, run } from "./runner.ts";
+
+// Fake `codex` and `opencode` on PATH stand in for the real CLIs: no network, no paid calls.
+const root = realpathSync(mkdtempSync(join(tmpdir(), "folio-runner-")));
+const bin = join(root, "bin");
+const home = join(root, "home");
+const repo = join(root, "repo");
+const saved = {
+  PATH: process.env.PATH,
+  HOME: process.env.HOME,
+  FOLIO_PROJECT: process.env.FOLIO_PROJECT,
+};
+const never = new AbortController().signal;
+
+function fake(name: string, script: string) {
+  writeFileSync(join(bin, name), `#!/bin/sh\n${script}\n`);
+  chmodSync(join(bin, name), 0o755);
+}
+const echo =
+  'echo "ARGS:$*"; echo "PWD:$(pwd)"; echo "CONFIG:$OPENCODE_CONFIG_CONTENT"; echo "KEY:$OPENAI_API_KEY"; cat';
+
+before(() => {
+  for (const dir of [bin, home, repo]) mkdirSync(dir);
+  const git = (...args: string[]) =>
+    execFileSync(
+      "git",
+      ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
+      { cwd: repo },
+    );
+  git("init", "-q");
+  writeFileSync(join(repo, "a.txt"), "a");
+  git("add", ".");
+  git("commit", "-qm", "init");
+  Object.assign(process.env, {
+    PATH: `${bin}:${saved.PATH}`,
+    HOME: home,
+    FOLIO_PROJECT: repo,
+    OPENAI_API_KEY: "sk-test",
+  });
+});
+after(() => {
+  Object.assign(process.env, saved);
+  delete process.env.OPENAI_API_KEY;
+  rmSync(root, { recursive: true, force: true });
+});
+
+test("codex read-only runs in the project with the prompt on stdin and no API key", async () => {
+  fake("codex", echo);
+  const { text, worktree } = await run(
+    { provider: "codex", model: "", prompt: "explain this", write: false },
+    never,
+  );
+  assert.equal(worktree, undefined);
+  assert.match(
+    text,
+    new RegExp(
+      `ARGS:exec --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --ephemeral -\n`,
+    ),
+  );
+  assert.match(text, new RegExp(`PWD:${repo}\n`));
+  assert.match(text, /KEY:\n/);
+  assert.match(text, /explain this$/);
+  const withModel = await run(
+    { provider: "codex", model: "gpt-x", prompt: "p", write: false },
+    never,
+  );
+  assert.match(withModel.text, /--model gpt-x -\n/);
+});
+
+test("codex write runs workspace-write in a new detached worktree under home, repo untouched", async () => {
+  fake("codex", `${echo}; echo x > wrote.txt`);
+  const input = {
+    provider: "codex",
+    model: "",
+    prompt: "edit",
+    write: true,
+  } as const;
+  const first = await run(input, never);
+  const second = await run(input, never);
+  assert.ok(first.worktree?.startsWith(join(home, ".folio", "worktrees")));
+  assert.notEqual(first.worktree, second.worktree);
+  assert.match(
+    first.text,
+    new RegExp(`--sandbox workspace-write --cd ${first.worktree} `),
+  );
+  assert.doesNotMatch(first.text, /--ephemeral/);
+  assert.ok(existsSync(join(first.worktree!, "wrote.txt")));
+  assert.ok(existsSync(join(first.worktree!, "a.txt")));
+  assert.ok(!existsSync(join(repo, "wrote.txt")));
+  const git = (cwd: string, ...args: string[]) =>
+    execFileSync("git", ["rev-parse", ...args], { cwd })
+      .toString()
+      .trim();
+  assert.equal(git(first.worktree!, "--abbrev-ref", "HEAD"), "HEAD"); // detached
+  assert.equal(git(first.worktree!, "HEAD"), git(repo, "HEAD"));
+});
+
+test("write fails outside a git repo and for the go provider", async () => {
+  fake("codex", echo);
+  process.env.FOLIO_PROJECT = home;
+  await assert.rejects(
+    run({ provider: "codex", model: "", prompt: "p", write: true }, never),
+    /git failed/,
+  );
+  process.env.FOLIO_PROJECT = repo;
+  await assert.rejects(
+    run({ provider: "go", model: "", prompt: "p", write: true }, never),
+    /only allowed with the codex/,
+  );
+});
+
+test("go runs the read-only agent with a default or normalized model", async () => {
+  fake(
+    "opencode",
+    `echo '{"type":"retry"}'; (${echo}) | node -e 'console.log(JSON.stringify({type:"text",part:{text:require("fs").readFileSync(0,"utf8")}}))'`,
+  );
+  const go = (model: string) =>
+    run(
+      { provider: "go", model, prompt: "--tricky prompt", write: false },
+      never,
+    );
+  const { text, worktree } = await go("");
+  assert.equal(worktree, undefined);
+  assert.match(
+    text,
+    /ARGS:run --standalone --archived --format json --agent folio-read --model opencode-go\/muse-ember-1.1-free -- --tricky prompt\n/,
+  );
+  assert.match(text, new RegExp(`PWD:${repo}\n`));
+  assert.deepEqual(JSON.parse(/CONFIG:(.*)/.exec(text)![1]), GO_CONFIG);
+  assert.match((await go("kimi-k3")).text, /--model opencode-go\/kimi-k3 /);
+  assert.match(
+    (await go("opencode-go/kimi-k3#max")).text,
+    /--model opencode-go\/kimi-k3#max /,
+  );
+  await assert.rejects(go("openai/gpt-x"), /not an OpenCode Go model/);
+});
+
+test("go agent denies edits and shell as the last matching rules", () => {
+  const rules = GO_CONFIG.agents["folio-read"].permissions;
+  for (const action of ["edit", "shell", "subagent", "anything-else"]) {
+    const last = rules.findLast(
+      (r) => (r.action === action || r.action === "*") && r.resource === "*",
+    );
+    assert.equal(last?.effect, "deny", action);
+  }
+});
+
+test("errors: non-zero exit, missing CLI, empty prompt, unknown provider", async () => {
+  fake("codex", "echo boom >&2; exit 3");
+  const input = {
+    provider: "codex",
+    model: "",
+    prompt: "p",
+    write: false,
+  } as const;
+  await assert.rejects(run(input, never), /codex failed \(3\): boom/);
+  await assert.rejects(
+    run({ ...input, write: true }, never),
+    /boom \(worktree kept at .*\.folio/,
+  );
+  rmSync(join(bin, "opencode"));
+  process.env.PATH = bin;
+  await assert.rejects(
+    run({ ...input, provider: "go" }, never),
+    /opencode is not installed/,
+  );
+  process.env.PATH = `${bin}:${saved.PATH}`;
+  await assert.rejects(
+    run({ ...input, prompt: " " }, never),
+    /prompt is empty/,
+  );
+  await assert.rejects(
+    run({ ...input, provider: "x" as "go" }, never),
+    /unknown provider/,
+  );
+});
+
+test("abort kills the child and rejects with an AbortError", async () => {
+  fake("codex", "exec sleep 30");
+  const input = {
+    provider: "codex",
+    model: "",
+    prompt: "p",
+    write: false,
+  } as const;
+  const controller = new AbortController();
+  const started = Date.now();
+  const pending = run(input, controller.signal);
+  setTimeout(() => controller.abort(), 100);
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.ok(Date.now() - started < 5000);
+  await assert.rejects(run(input, AbortSignal.abort()), { name: "AbortError" });
+});
