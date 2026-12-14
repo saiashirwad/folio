@@ -218,6 +218,18 @@ echo '{"type":"turn.completed"}'
     await file("playground"),
     /Selected passage:\nthe final answer\n/
   );
+  const bubble = fresh.getByRole("button", {
+    name: "Show prompt: Make a playground",
+  });
+  await bubble.click();
+  await fresh.getByText("Make a playground", { exact: true }).waitFor();
+  await fresh
+    .getByRole("button", { name: "Hide prompt: Make a playground" })
+    .click();
+  await fresh
+    .getByText("Make a playground", { exact: true })
+    .waitFor({ state: "hidden" });
+  await fresh.frameLocator("iframe").getByText("42").waitFor();
   const updated = store.read().tree!;
   const source = updated.blocks[updated.blocks[saved.roots[0]].children[0]];
   assert.equal(updated.blocks[source.children[0]].activity, "playground");

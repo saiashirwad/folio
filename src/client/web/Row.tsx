@@ -1,6 +1,15 @@
-import { Check, ChevronRight, ListPlus, Pencil, Plus, X } from "lucide-react";
-import React from "react";
+import {
+  Check,
+  ChevronRight,
+  MessageCircle,
+  ListPlus,
+  Pencil,
+  Plus,
+  X,
+} from "lucide-react";
+import React, { useState } from "react";
 
+import { isPlayground } from "../../domain/tree.ts";
 import type { ViewProps } from "../react.ts";
 import { AskOptions } from "./AskOptions.tsx";
 import { Composer } from "./Composer.tsx";
@@ -10,6 +19,7 @@ import { Prose } from "./Prose.tsx";
 import { Status } from "./Status.tsx";
 
 function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
+  const [revealed, reveal] = useState(false);
   const b = v.blocks[id];
   if (!b) return null;
   const { actions } = v;
@@ -23,7 +33,17 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
   const open = (!b.collapsed || composing) && !link;
   const running = b.state === "running";
   const selected = v.selected.includes(id);
+  const canHide =
+    b.kind === "question" &&
+    open &&
+    !b.state &&
+    !b.worktree &&
+    !composing &&
+    v.editing !== id &&
+    v.blocks[b.children[0]]?.kind === "answer";
+  const compact = canHide && !revealed && !selected;
   const cls = [
+    compact && "compact-prompt",
     "row",
     v.active === id && "active",
     selected && "selected",
@@ -74,15 +94,37 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
         ) : (
           <span className="fold" />
         )}
-        <button
-          className="dot"
-          data-kind={b.kind}
-          aria-label={"Zoom into " + line(b, 40)}
-          title="Zoom in (⌘↵)"
-          onClick={() => actions.zoom(id)}
-        >
-          <i />
-        </button>
+        {canHide && !selected ? (
+          <button
+            className="prompt-bubble"
+            type="button"
+            aria-expanded={!compact}
+            aria-label={
+              (compact ? "Show prompt: " : "Hide prompt: ") + line(b, 80)
+            }
+            title={compact ? line(b, 140) : "Hide prompt"}
+            onClick={(e) => {
+              if (e.metaKey || e.ctrlKey || e.shiftKey) {
+                actions.select(id);
+                return;
+              }
+              actions.activate(id);
+              reveal(!revealed);
+            }}
+          >
+            <MessageCircle />
+          </button>
+        ) : (
+          <button
+            className="dot"
+            data-kind={b.kind}
+            aria-label={"Zoom into " + line(b, 40)}
+            title="Zoom in (⌘↵)"
+            onClick={() => actions.zoom(id)}
+          >
+            <i />
+          </button>
+        )}
         <div className="body">
           {b.kind === "question" && !link && (
             <button
@@ -135,7 +177,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
             Ask
           </button>
           {v.editing !== id && <AskOptions id={id} />}
-          {b.kind === "answer" && (
+          {b.kind === "answer" && !isPlayground(b) && (
             <button
               title="Edit (E)"
               aria-label="Edit paragraph"

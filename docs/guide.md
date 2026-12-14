@@ -28,6 +28,8 @@ Open the arrow beside **Ask** on a title, block, or highlighted passage. Each ch
 
 These choices apply once. **Ask** still opens a blank prompt.
 
+In Steps and Flat, completed follow-ups show the answer inline. Click the speech bubble beside the first answer to show or hide the original prompt and selected passage. The depth button on the revealed prompt focuses that branch. Notes, running requests, failures and worktree paths stay visible. Focus keeps its branch links.
+
 | Outside an editor   | Action                                            |
 | ------------------- | ------------------------------------------------- |
 | ↑ / ↓               | Move between visible blocks                       |

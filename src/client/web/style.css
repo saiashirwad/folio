@@ -1578,3 +1578,52 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   border-radius: 5px;
   padding: 5px;
 }
+
+/* The prompt shares the first reply's gutter. Revealing it leaves the
+   reply tree mounted, including any in-progress playground. */
+.prompt-bubble {
+  flex: none;
+  width: var(--dot);
+  height: 29px;
+  color: var(--you);
+}
+.prompt-bubble:hover,
+.prompt-bubble[aria-expanded="true"] {
+  background: var(--you-wash);
+}
+.prompt-bubble svg {
+  width: 14px;
+  height: 14px;
+}
+.row.compact-prompt {
+  height: 0;
+  margin: 0;
+  z-index: 1;
+}
+.row.compact-prompt > :not(.prompt-bubble) {
+  display: none;
+}
+.compact-prompt > .prompt-bubble {
+  position: absolute;
+  left: var(--fold);
+  top: 3px;
+}
+.compact-prompt.active .prompt-bubble svg {
+  fill: color-mix(in srgb, var(--you) 20%, transparent);
+}
+.compact-prompt + .kids > ul > li:first-child > .row > .dot {
+  visibility: hidden;
+}
+.compact-prompt + .kids > .guide {
+  top: 32px;
+}
+.compact-prompt + .kids > ul > li:first-child > .row {
+  margin-top: 0;
+}
+@media (hover: none) {
+  .prompt-bubble {
+    width: 26px;
+    margin-inline: -4px;
+    height: 32px;
+  }
+}

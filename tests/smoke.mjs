@@ -99,7 +99,13 @@ try {
     assert.equal(blocks[answer.children[0]].text, "A nested example");
   }
   for (const label of ["First question", "Second question"]) {
-    await row(label)
+    const bubble = p.getByRole("button", { name: "Show prompt: " + label });
+    await bubble.waitFor();
+    await bubble.click();
+    await p.getByText(label, { exact: true }).waitFor();
+    await p
+      .locator(".row[data-kind=question]")
+      .filter({ hasText: label })
       .locator(".text")
       .click({ modifiers: ["Meta"] });
   }

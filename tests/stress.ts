@@ -129,7 +129,9 @@ try {
       const measured = await p.evaluate(() => {
         const m = document.querySelector("main")!;
         const widths = Array.from(
-          document.querySelectorAll(".row[data-kind=question] .body"),
+          document.querySelectorAll(
+            "li[data-kind=question] > .kids > ul > li:first-child > .row > .body"
+          ),
           (n) => n.clientWidth
         );
         return {
@@ -144,7 +146,7 @@ try {
       assert.ok(measured.min > width * 0.45);
     }
   }
-  await p.locator(".row[data-kind=question]").nth(9).locator(".text").click();
+  await p.locator(".prompt-bubble").nth(9).click();
   await p.getByLabel("Reply layout").selectOption("Focus");
   await p.getByRole("heading", { name: /Follow-up 10 / }).waitFor();
   await p.locator(".enter-branch").click();
@@ -169,7 +171,7 @@ try {
     () => document.querySelector<HTMLImageElement>("img.mermaid")?.naturalWidth
   );
   await example(/split the service/);
-  await p.locator(".row[data-kind=question]").nth(13).waitFor();
+  await p.locator(".prompt-bubble").nth(13).waitFor();
   await p.waitForFunction(
     () => document.querySelector<HTMLImageElement>(".rich img")?.naturalWidth
   );
