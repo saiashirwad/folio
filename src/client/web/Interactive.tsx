@@ -33,7 +33,13 @@ const isFailure = Schema.is(
 );
 
 // Only accept sizing and failure signals from this specific opaque frame.
-export function Interactive({ source }: { source: string }) {
+export function Interactive({
+  source,
+  paper,
+}: {
+  source: string;
+  paper: string;
+}) {
   const [revision, restart] = useState(0);
   const frame = useRef<HTMLIFrameElement>(null);
   const id = useContext(BlockId);
@@ -67,11 +73,11 @@ export function Interactive({ source }: { source: string }) {
   function sendTheme() {
     // Opaque origins require "*". Only send public palette data.
     frame.current?.contentWindow?.postMessage(
-      { folioTheme: palette, scheme },
+      { folioTheme: { ...palette, bg: paper, surface: paper }, scheme },
       "*"
     );
   }
-  useLayoutEffect(sendTheme, [palette, scheme]);
+  useLayoutEffect(sendTheme, [palette, scheme, paper]);
   const [height, resize] = useState(320);
   const [failed, fail] = useState(false);
   useLayoutEffect(() => {

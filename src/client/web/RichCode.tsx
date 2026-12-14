@@ -1,12 +1,39 @@
 import { Effect } from "effect";
 import { Check, Copy, Code2, ChartNoAxesCombined } from "lucide-react";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 
 import { useAtomValue } from "../react.ts";
 import { paletteAtom } from "../state/themes.ts";
 import { Interactive } from "./Interactive.tsx";
 
-function Diagram({ source, svg }: { source: string; svg: boolean }) {
+// CSS inheritance stops at the sandbox and at SVG image boundaries. Read
+// the actual reply color, including nesting, selection and the tint setting.
+function usePaper(enabled: boolean) {
+  const ref = useRef<HTMLElement>(null);
+  const [paper, setPaper] = useState<string>();
+  useLayoutEffect(() => {
+    if (!enabled || !ref.current) return;
+    const root = document.documentElement;
+    const row = ref.current.closest(".row") ?? root;
+    const sync = () => setPaper(getComputedStyle(row).backgroundColor);
+    const observer = new MutationObserver(sync);
+    observer.observe(root, { attributeFilter: ["style", "data-tint"] });
+    if (row !== root) observer.observe(row, { attributeFilter: ["class"] });
+    sync();
+    return () => observer.disconnect();
+  }, [enabled]);
+  return { ref, paper };
+}
+
+function Diagram({
+  source,
+  svg,
+  paper,
+}: {
+  source: string;
+  svg: boolean;
+  paper: string;
+}) {
   const palette = useAtomValue(paletteAtom);
   const [picture, setPicture] = useState<string>();
   const [failed, fail] = useState(false);
@@ -14,7 +41,7 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
     // Keep both hand-authored and Pele-generated SVG outside the app DOM.
     const drawing = svg
       ? Effect.succeed(
-          Object.entries(palette).reduce(
+          Object.entries({ ...palette, bg: paper, surface: paper }).reduce(
             (markup, [role, value]) =>
               markup.replaceAll("var(--" + role + ")", value),
             source
@@ -23,9 +50,9 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
       : Effect.tryPromise(async () => {
           const { render } = await import("pele");
           // An SVG loaded as an image cannot inherit the surrounding CSS.
-          const { bg, ink, dim, side, agent, surface } = palette;
+          const { ink, dim, side, agent, surface } = palette;
           const colors = {
-            bg,
+            bg: paper,
             fg: ink,
             muted: dim,
             line: ink,
@@ -54,7 +81,7 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
       { signal: controller.signal }
     );
     return () => controller.abort();
-  }, [source, svg, palette]);
+  }, [source, svg, palette, paper]);
   if (failed)
     return (
       <>
@@ -110,12 +137,13 @@ export default function RichCode({
   language: string;
 }) {
   const diagram = language === "mermaid" || language === "svg";
+  const { ref, paper } = usePaper(diagram || language === "html-live");
   const [raw, toggle] = useState(false);
   const [copy, label] = useState("Copy");
   if (language === "html-live")
     return (
-      <figure className="playground">
-        <Interactive key={source} source={source} />
+      <figure className="playground" ref={ref}>
+        {paper && <Interactive key={source} source={source} paper={paper} />}
       </figure>
     );
   async function copySource() {
@@ -128,7 +156,7 @@ export default function RichCode({
     setTimeout(() => label("Copy"), 1600);
   }
   return (
-    <figure className="rich">
+    <figure className={diagram && !raw ? "rich drawing" : "rich"} ref={ref}>
       <figcaption>
         <span>{language || "text"}</span>
         {diagram && (
@@ -142,10 +170,11 @@ export default function RichCode({
           {copy}
         </button>
       </figcaption>
-      {diagram && !raw && (
+      {diagram && !raw && paper && (
         <Diagram
           key={language + source}
           source={source}
+          paper={paper}
           svg={language === "svg"}
         />
       )}

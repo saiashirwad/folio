@@ -36,9 +36,9 @@ try {
     "",
     "",
     "~~~html-live",
-    '<label>Price <input type="range" min="1" max="20" value="12"></label>',
-    "<style>output { background:var(--bg); color:var(--ink); }</style>",
-    '<output class="metric"></output>',
+    '<div id="slope" style="max-width:520px;margin:auto;background:var(--bg)"><label>Price <input type="range" min="1" max="20" value="12"></label>',
+    "<style>output { background:var(--surface); color:var(--ink); }</style>",
+    '<output class="metric"></output></div>',
     "<script>",
     'const price=document.querySelector("input"), result=document.querySelector("output");',
     'price.oninput=()=>{result.textContent="Margin "+(price.value-8)}; price.oninput();',
@@ -92,24 +92,25 @@ try {
     settings.getByRole("button", { name, exact: true }).click();
   const checkTheme = async (scheme) => {
     const bg = await page
-      .locator("html")
-      .evaluate((el) => getComputedStyle(el).backgroundColor);
+      .locator("iframe")
+      .evaluate((el) => getComputedStyle(el.closest(".row")).backgroundColor);
     const root = frame.locator("body");
-    await root.evaluate(
-      async (el, expected) => {
-        for (
-          let n = 0;
-          n < 60 &&
-          getComputedStyle(el).getPropertyValue("--bg").trim() !== expected;
-          n++
-        )
-          await new Promise((resolve) => {
-            requestAnimationFrame(resolve);
-          });
-      },
-      await page
-        .locator("html")
-        .evaluate((el) => getComputedStyle(el).getPropertyValue("--bg").trim())
+    await frame.locator("#slope").evaluate(async (el, expected) => {
+      for (
+        let i = 0;
+        i < 60 && getComputedStyle(el).backgroundColor !== expected;
+        i++
+      ) {
+        await new Promise((resolve) => {
+          requestAnimationFrame(resolve);
+        });
+      }
+    }, bg);
+    assert.equal(
+      await frame
+        .locator("#slope")
+        .evaluate((el) => getComputedStyle(el).backgroundColor),
+      bg
     );
     assert.equal(
       await root.evaluate((el) => getComputedStyle(el).colorScheme),
@@ -122,16 +123,23 @@ try {
       bg
     );
     assert.equal(await frame.locator("output").innerText(), "Margin 5");
-    await page.waitForFunction(() =>
-      decodeURIComponent(
-        document.querySelector("img.mermaid")?.src ?? ""
-      ).includes(
-        "--pele-bg:" +
-          getComputedStyle(document.documentElement)
-            .getPropertyValue("--bg")
-            .trim() +
-          ";"
-      )
+    await page.waitForFunction(() => {
+      const img = document.querySelector("img.mermaid");
+      return (
+        img &&
+        decodeURIComponent(img.src).includes(
+          "--pele-bg:" +
+            getComputedStyle(img.closest(".row")).backgroundColor +
+            ";"
+        )
+      );
+    });
+    assert.equal(
+      await page
+        .locator(".drawing")
+        .first()
+        .evaluate((el) => getComputedStyle(el).borderTopWidth),
+      "0px"
     );
   };
   for (const mode of ["Light", "Dark"]) {
@@ -157,6 +165,10 @@ try {
   await settings.getByText("Dark theme").waitFor();
   await checkTheme("dark");
   await click("Reading");
+  await settings.getByLabel("Tint reply branches").uncheck();
+  await checkTheme("dark");
+  await settings.getByLabel("Tint reply branches").check();
+  await checkTheme("dark");
   await settings.getByLabel("Text size").selectOption("18");
   await settings.getByLabel("Page width").selectOption("700");
   await settings.getByLabel("Wrap code lines").check();
