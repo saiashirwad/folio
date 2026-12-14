@@ -219,6 +219,96 @@ try {
   await p.locator(".status button", { hasText: "Stop" }).click();
   await p.locator(".status .bad").waitFor();
   step("stop: " + (await p.locator(".status .bad").textContent()));
+  // Request options: the preview follows the draft and the provider is used.
+  await row("An answer.").hover();
+  await row("An answer.").locator('[data-action="ask"]').click();
+  const draft = p.locator(".composer textarea");
+  await draft.waitFor();
+  await p.keyboard.type("Through OpenCode");
+  await p.getByLabel("Request options").click();
+  await p.locator(".request-options summary").click();
+  const preview = p.locator(".request-options pre");
+  await preview.filter({ hasText: "Through OpenCode" }).waitFor();
+  await draft.pressSequentially(" now");
+  await preview.filter({ hasText: "Through OpenCode now" }).waitFor();
+  await p.getByRole("radio", { name: "OpenCode Go" }).click();
+  await draft.press("Enter");
+  // The stopped request's run was never answered, so it may come first.
+  let go = await folio.agent();
+  while (!go.prompt.includes("Through OpenCode now")) go = await folio.agent();
+  assert.equal(go.cli, "opencode");
+  go.reply("```js\nconst answer = 42;\n```\n\nFrom OpenCode.");
+  await row("From OpenCode.").waitFor();
+  await p.locator("figure.rich code .hljs-keyword").waitFor();
+  step("request options, prompt preview, provider and highlighted reply");
+  // Settings: appearance and reading apply at once and survive a reload.
+  const shown = () =>
+    p.evaluate(() => {
+      const { style } = document.documentElement;
+      return [
+        style.colorScheme,
+        style.getPropertyValue("--bg"),
+        style.getPropertyValue("--reading-size"),
+      ];
+    });
+  await p.getByLabel("Toggle outlines").click();
+  await p.locator(".app.side-open").waitFor();
+  await p.locator(".settings-open").click();
+  const settings = p.locator("dialog.settings");
+  await settings.getByRole("button", { name: "Dark" }).click();
+  await settings.getByRole("button", { name: "Reading" }).click();
+  await settings.getByLabel("Text size").selectOption("18");
+  await settings.getByRole("button", { name: "Agents" }).click();
+  // The composer's choice of agent is the one Settings shows.
+  assert.equal(await settings.getByLabel("Provider").inputValue(), "go");
+  await settings.getByLabel("Provider").selectOption("codex");
+  await settings.getByLabel("Close settings").click();
+  await settings.waitFor({ state: "hidden" });
+  assert.deepEqual(await shown(), ["dark", "#0a0a0a", "18px"]);
+  await p.reload();
+  await row("From OpenCode.").waitFor();
+  assert.deepEqual(await shown(), ["dark", "#0a0a0a", "18px"]);
+  step("settings applied and kept across reload");
+  // Sidebar: search, an example, the reading map, the crumb menu and archive.
+  const side = p.locator(".side");
+  const sessions = side.locator(".roots > li");
+  const all = await sessions.count();
+  await side.getByLabel("Find a session").fill("named");
+  await p.waitForFunction(
+    () => document.querySelectorAll(".side .roots > li").length === 1
+  );
+  await side.getByLabel("Find a session").press("Escape");
+  await p.waitForFunction(
+    (n) => document.querySelectorAll(".side .roots > li").length === n,
+    all
+  );
+  const example = "When will the queue drain?";
+  await side.locator(".samples").getByText(example).click();
+  await p.locator(".head").filter({ hasText: example }).waitFor();
+  assert.equal(await side.locator(".samples").getByText(example).count(), 0);
+  await p.locator(".reading-map .ticks button").nth(1).waitFor();
+  await p.locator(".crumbs > li > button").first().click();
+  await p
+    .locator(".crumb-menu:popover-open")
+    .getByRole("button", { name: "Named" })
+    .click();
+  await p.locator(".head").filter({ hasText: "Named" }).waitFor();
+  await side.getByLabel("Archive " + example).click();
+  await sessions.filter({ hasText: example }).waitFor({ state: "hidden" });
+  await synced();
+  assert.equal(
+    Object.values(tree().blocks).find((b) => b.example === example)?.archived,
+    true
+  );
+  step("sidebar search, example, reading map, crumb menu and archive");
+  // Below the breakpoint the sidebar overlays the page and closes on a choice.
+  await p.setViewportSize({ width: 600, height: 800 });
+  await p.locator(".app:not(.side-open)").waitFor();
+  await p.getByLabel("Toggle outlines").click();
+  await p.locator(".app.side-open").waitFor();
+  await sessions.first().locator("button").first().click();
+  await p.locator(".app:not(.side-open)").waitFor();
+  step("narrow sidebar overlay");
   if (process.env.SCREENSHOT)
     await p.screenshot({ path: process.env.SCREENSHOT });
   assert.deepEqual(errors, []);
