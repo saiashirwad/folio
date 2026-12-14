@@ -158,7 +158,6 @@ export default function RichCode({
   return (
     <figure className={diagram && !raw ? "rich drawing" : "rich"} ref={ref}>
       <figcaption>
-        <span>{language || "text"}</span>
         {diagram && (
           <button type="button" onClick={() => toggle(!raw)}>
             {raw ? <ChartNoAxesCombined /> : <Code2 />}

@@ -229,6 +229,11 @@ try {
   const diagram = await p.locator(".rich img").getAttribute("src");
   assert.match(decodeURIComponent(diagram), /class="pele pele-flowchart"/);
   assert.equal(await p.locator(".rich").count(), 3);
+  assert.deepEqual(await p.locator(".rich figcaption").allTextContents(), [
+    "SourceCopy",
+    "Copy",
+    "Copy",
+  ]);
   await p.getByRole("button", { name: "Source", exact: true }).click();
   await p.getByText("flowchart LR", { exact: false }).waitFor();
   await p.getByRole("button", { name: "Diagram", exact: true }).click();
