@@ -33,7 +33,7 @@ These choices apply once. **Ask** still opens a blank prompt.
 
 When zoomed in, use the arrows beside the breadcrumbs to open the previous sibling, parent or next sibling. Headings step between sections and questions step between follow-ups under the same parent. Hover an arrow to see its destination. Click a breadcrumb to choose a sibling at that level, or choose the checked item to open that ancestor. The first breadcrumb lists sessions. Use ↑ and ↓ to move, Enter to open and Escape to close.
 
-In Steps and Flat, completed follow-ups show the answer inline. Click the speech bubble beside the first answer to show or hide the original prompt and selected passage. The depth button on the revealed prompt focuses that branch. Notes, running requests, failures and worktree paths stay visible. Focus keeps its branch links.
+In Steps and Flat, completed follow-ups show the answer inline. Click the speech bubble beside the first answer to show or hide the original prompt and selected passage. The depth button on the revealed prompt focuses that branch. Moving the keyboard cursor onto a hidden prompt shows it until the cursor leaves. Notes, running requests, failures and worktree paths stay visible. Focus keeps its branch links.
 
 | Outside an editor   | Action                                            |
 | ------------------- | ------------------------------------------------- |
@@ -47,7 +47,9 @@ In Steps and Flat, completed follow-ups show the answer inline. Click the speech
 | Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
 | Shift+Space         | Select or deselect for a combined request         |
 
-Type `## Heading` in a block to create a heading. Markdown tables, fenced code and diagrams are single blocks. Use a `mermaid` fence for diagrams rendered exclusively by [Pele](https://pele.run) or a `text` fence to preserve ASCII drawings. Use **Source** below a diagram to inspect it. Invalid diagrams show the source. Inside fenced code and pipe tables, Enter inserts a line. Cmd/Ctrl+Enter saves.
+When a button or link has focus, Enter, Space and Tab belong to it.
+
+Type `## Heading` in a block to create a heading. Markdown tables, fenced code and diagrams are single blocks. Use a `mermaid` fence for diagrams rendered exclusively by [Pele](https://pele.run) or a `text` fence to preserve ASCII drawings. Use **Source** below a diagram to inspect it. Invalid diagrams show the source. Inside fenced code, display math and pipe tables, Enter inserts a line. Cmd/Ctrl+Enter saves.
 
 ## Mathematics
 

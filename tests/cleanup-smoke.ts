@@ -1,0 +1,374 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { copyFileSync, mkdtempSync, rmSync } from "node:fs";
+import type { AddressInfo } from "node:net";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { chromium, type Page } from "playwright";
+
+import { insert, type Tree } from "../src/domain/tree.ts";
+import { http } from "../src/server/http.ts";
+import { workspace } from "../src/server/workspace.ts";
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const cleanups: (() => void)[] = [];
+
+function sample() {
+  const tree: Tree = { blocks: {}, roots: [] };
+  insert(tree, "root", "Topic", undefined, "root");
+  insert(tree, "answer", "[A link](https://example.invalid/)", "root", "link");
+  insert(tree, "answer", "Second paragraph", "root", "second");
+  insert(tree, "answer", "Nested paragraph", "second", "nested");
+  insert(tree, "question", "A follow-up", "second", "question").children = [];
+  insert(tree, "answer", "Its reply", "question", "reply");
+  insert(tree, "answer", "Last paragraph", "root", "last");
+  return tree;
+}
+
+// A disposable server, project and database on an ephemeral port. `shared` false
+// leaves the tree in this browser, as when no workspace is configured.
+async function open(tree: Tree, { shared = true, height = 850 } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "folio-cleanup-"));
+  copyFileSync("public/icon-192.png", join(dir, "50%off.png"));
+  const probe = createServer().listen(0, "127.0.0.1");
+  await once(probe, "listening");
+  const { port } = probe.address() as AddressInfo;
+  await probe[Symbol.asyncDispose]();
+  const origin = "http://127.0.0.1:" + port;
+  const store = shared ? workspace(dir, dir) : undefined;
+  store?.save({ tree, revision: 0 });
+  const server = http({ origin, project: dir, store });
+  server.listen(port, "127.0.0.1");
+  await once(server, "listening");
+  const context = await browser.newContext({
+    viewport: { width: 1280, height },
+    serviceWorkers: "block",
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(4000);
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  if (!shared)
+    await context.addInitScript(
+      ([project, value]) => {
+        localStorage.setItem("folio:v3:" + project, value);
+      },
+      [
+        dir,
+        JSON.stringify({
+          tree,
+          focus: "root",
+          active: "second",
+          repaired: true,
+        }),
+      ]
+    );
+  await page.goto(origin);
+  cleanups.push(() => {
+    server.closeAllConnections();
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  return {
+    page,
+    errors,
+    origin,
+    tree: () => store!.read().tree!,
+    // Another device saves a new tree.
+    remote: (change: (t: Tree) => void) => {
+      const { tree: current, revision } = store!.read();
+      const next = structuredClone(current!);
+      change(next);
+      assert.ok(store!.save({ tree: next, revision }));
+    },
+  };
+}
+const row = (page: Page, id: string) => page.locator(`[data-block="${id}"]`);
+const count = (tree: Tree) => Object.keys(tree.blocks).length;
+const settle = (page: Page) => page.waitForTimeout(250);
+async function until(check: () => boolean | Promise<boolean>, what: string) {
+  for (let i = 0; i < 60; i++) {
+    if (await check()) return;
+    await new Promise((done) => {
+      setTimeout(done, 50);
+    });
+  }
+  assert.fail(what);
+}
+function detach(t: Tree, id: string) {
+  for (const b of Object.values(t.blocks))
+    b.children = b.children.filter((k) => k !== id);
+}
+
+const checks: Record<string, () => Promise<void>> = {
+  async "focused buttons and links keep Enter, Space and Tab"() {
+    const { page, tree } = await open(sample());
+    await row(page, "second").click();
+    const before = count(tree());
+    const toggle = page.getByRole("button", { name: "Toggle outlines" });
+    await toggle.press("Enter");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await toggle.press("Space");
+    assert.equal(await toggle.getAttribute("aria-expanded"), "true");
+    await toggle.press("Tab");
+    assert.ok(await toggle.evaluate((el) => el !== document.activeElement));
+    const link = page.getByRole("link", { name: "A link" });
+    await page
+      .context()
+      .route("https://example.invalid/**", (route) =>
+        route.fulfill({ body: "ok" })
+      );
+    const popup = page
+      .context()
+      .waitForEvent("page", { timeout: 2000 })
+      .catch(() => null);
+    await link.press("Enter");
+    assert.ok(await popup, "the link did not open");
+    await settle(page);
+    assert.equal(count(tree()), before);
+    // Arrows still move the outline cursor after a button was used.
+    await toggle.focus();
+    await page.keyboard.press("ArrowDown");
+    await page.locator('.row.active[data-block="nested"]').waitFor();
+  },
+
+  async "the keyboard cursor never sits or acts on a hidden prompt"() {
+    const { page, tree } = await open(sample());
+    const prompt = row(page, "question").locator(".text");
+    await row(page, "nested").click();
+    await prompt.waitFor({ state: "hidden" });
+    await page.keyboard.press("ArrowDown");
+    await prompt.waitFor();
+    await page.keyboard.press("ArrowDown");
+    await prompt.waitFor({ state: "hidden" });
+    await page.keyboard.press("ArrowUp");
+    await prompt.waitFor();
+    // Hiding it from the bubble still works, and the next key only shows it again.
+    await page
+      .getByRole("button", { name: "Hide prompt: A follow-up" })
+      .click();
+    await prompt.waitFor({ state: "hidden" });
+    await page.locator(".page").click({ position: { x: 5, y: 5 } });
+    let asked = false;
+    page.on("dialog", (dialog) => {
+      asked = true;
+      void dialog.dismiss();
+    });
+    const before = count(tree());
+    await page.keyboard.press("Delete");
+    await prompt.waitFor();
+    assert.equal(asked, false);
+    assert.equal(count(tree()), before);
+    await page.keyboard.press("Delete");
+    await until(() => asked, "a visible prompt can be deleted");
+  },
+
+  async "Back drops a new blank note and keeps typed text"() {
+    const { page, tree, origin } = await open(sample());
+    const start = count(tree());
+    const enter = async () => {
+      await page.goto(origin + "/b/root");
+      await row(page, "second").locator(".dot").click();
+      await page.waitForURL("**/b/second");
+      await page.locator(".head .text").click();
+      await page.keyboard.press("Enter");
+      await page.getByRole("textbox", { name: "Edit block" }).waitFor();
+    };
+    await enter();
+    await page.goBack();
+    await page.waitForURL("**/b/root");
+    await settle(page);
+    assert.equal(count(tree()), start, "blank note survived Back");
+    // Clicking the browser's Back button first blurs the window, not the field.
+    await enter();
+    await page
+      .getByRole("textbox", { name: "Edit block" })
+      .dispatchEvent("focusout");
+    await page.goBack();
+    await page.waitForURL("**/b/root");
+    await settle(page);
+    assert.equal(count(tree()), start, "blank note survived window blur");
+    // An ordinary click elsewhere still commits and closes the editor.
+    await enter();
+    await page.locator(".page").click({ position: { x: 5, y: 5 } });
+    await page
+      .getByRole("textbox", { name: "Edit block" })
+      .waitFor({ state: "detached" });
+    await page.keyboard.press("Delete");
+    await until(() => count(tree()) === start, "could not remove the note");
+    await enter();
+    await page.keyboard.type("Real words");
+    await page.goBack();
+    await page.waitForURL("**/b/root");
+    await until(
+      () =>
+        Object.values(tree().blocks).some((b) => b.text === "Real words") &&
+        count(tree()) === start + 1,
+      "typed text was lost"
+    );
+  },
+
+  async "remote removal of the focused block replaces its history entry"() {
+    const { page, remote } = await open(sample());
+    await row(page, "second").locator(".dot").click();
+    await page.waitForURL("**/b/second");
+    await page.locator('[data-block="nested"] .dot').click();
+    await page.waitForURL("**/b/nested");
+    const length = await page.evaluate(() => history.length);
+    remote((t) => {
+      detach(t, "nested");
+      delete t.blocks.nested;
+    });
+    await page.waitForURL("**/b/root");
+    assert.equal(await page.evaluate(() => history.length), length);
+    await page.goBack();
+    await page.waitForURL("**/b/second");
+    assert.equal(await page.locator(".route-notice").count(), 0);
+  },
+
+  async "remote removal closes its composer and clears the draft"() {
+    const { page, remote } = await open(sample());
+    await row(page, "last").hover();
+    await row(page, "last").locator('[data-action="ask"]').click();
+    await page.locator(".composer textarea").fill("Half a question");
+    remote((t) => {
+      detach(t, "last");
+      delete t.blocks.last;
+    });
+    await page.locator(".composer").waitFor({ state: "hidden" });
+    await row(page, "second").hover();
+    await row(page, "second").locator('[data-action="ask"]').first().click();
+    assert.equal(await page.locator(".composer textarea").inputValue(), "");
+  },
+
+  async "Ask options closes from its own button and returns focus to it"() {
+    const { page } = await open(sample());
+    await row(page, "second").hover();
+    const button = row(page, "second")
+      .getByRole("button", { name: "Ask options" })
+      .first();
+    const menu = page.locator(".ask-menu");
+    await button.click();
+    await menu.waitFor();
+    await button.click();
+    await settle(page);
+    assert.equal(await menu.count(), 0, "second click left the menu open");
+    await button.press("Enter");
+    await menu.waitFor();
+    await page.mouse.move(0, 0);
+    await page.keyboard.press("Escape");
+    await menu.waitFor({ state: "detached" });
+    assert.ok(
+      await button.evaluate((el) => el === document.activeElement),
+      "Escape lost the focus"
+    );
+  },
+
+  async "Ask options scrolls in a short window without closing"() {
+    const { page } = await open(sample(), { height: 230 });
+    await row(page, "second").hover();
+    // Click where the button settled, so no scroll is still in flight.
+    await settle(page);
+    const at = (await row(page, "second")
+      .getByRole("button", { name: "Ask options" })
+      .first()
+      .boundingBox())!;
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
+    const menu = page.locator(".ask-menu");
+    await menu.waitFor();
+    const box = (await menu.boundingBox())!;
+    assert.ok(box.y >= 0 && box.y + box.height <= 230, "menu left the screen");
+    assert.ok(
+      await menu.evaluate((el) => el.scrollHeight > el.clientHeight),
+      "the case needs an overflowing menu"
+    );
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.wheel(0, 400);
+    await settle(page);
+    assert.equal(await menu.count(), 1, "scrolling the menu closed it");
+    for (let i = 0; i < 6; i++) await page.keyboard.press("ArrowDown");
+    await settle(page);
+    assert.equal(await menu.count(), 1, "arrowing through the menu closed it");
+  },
+
+  async "a literal percent sign in an image path loads"() {
+    const tree = sample();
+    tree.blocks.last.text = "![Sale](50%off.png)";
+    const { page } = await open(tree);
+    const image = page.getByRole("img", { name: "Sale" });
+    await image.waitFor();
+    await until(
+      () => image.evaluate((el: HTMLImageElement) => el.naturalWidth > 0),
+      "image did not load"
+    );
+  },
+
+  async "SVG pictures take the theme through variable fallbacks"() {
+    const tree = sample();
+    tree.blocks.last.text =
+      '```svg\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10" style="--_b:var(--pele-bg,#fff)"><rect width="10" height="10" fill="var(--agent, #ff0000)" stroke="var( --ink , rgb(1, 2, 3))"/><path fill="var(--_b)" d="M0 0h1v1z"/></svg>\n```';
+    const { page } = await open(tree);
+    const image = page.getByRole("img", { name: "SVG illustration" });
+    await image.waitFor();
+    const svg = decodeURIComponent((await image.getAttribute("src"))!);
+    assert.doesNotMatch(svg, /var\(\s*--(agent|ink)\b/);
+    assert.match(svg, /--pele-bg:/);
+  },
+
+  async "Enter inside a fence that follows prose adds a line"() {
+    const tree = sample();
+    tree.blocks.last.text = "Intro\n\n```js\nconst a = 1;\n```";
+    const { page, tree: saved } = await open(tree);
+    const before = count(saved());
+    await row(page, "last").hover();
+    await row(page, "last").getByRole("button", { name: "Edit" }).click();
+    const box = page.getByRole("textbox", { name: "Edit block" });
+    await box.press("Enter");
+    await settle(page);
+    assert.equal(await box.count(), 1);
+    assert.ok((await box.inputValue()).endsWith("```\n"));
+    assert.equal(count(saved()), before);
+  },
+
+  async "a missing child is skipped instead of breaking the page"() {
+    const tree = sample();
+    tree.blocks.second.children.push("gone");
+    tree.blocks.root.children.push("also-gone");
+    const { page, errors } = await open(tree, { shared: false });
+    await row(page, "last").waitFor();
+    await row(page, "nested").click();
+    await page.keyboard.press("ArrowDown");
+    await page.keyboard.press("ArrowDown");
+    await row(page, "second").locator(".dot").click();
+    await row(page, "nested").waitFor();
+    await page.keyboard.press("ArrowRight");
+    await page.locator('.row.active[data-block="nested"]').waitFor();
+    assert.deepEqual(errors, []);
+  },
+};
+
+const failed: string[] = [];
+try {
+  const only = process.env.ONLY;
+  for (const [name, check] of Object.entries(checks)) {
+    if (only && !name.includes(only)) continue;
+    try {
+      await check();
+      console.log("✔ " + name);
+    } catch (error) {
+      failed.push(name);
+      console.log(
+        "✖ " +
+          name +
+          "\n  " +
+          String(error).split("\n").slice(0, 4).join("\n  ")
+      );
+    }
+  }
+} finally {
+  await browser.close();
+  for (const cleanup of cleanups) cleanup();
+}
+if (failed.length) process.exitCode = 1;

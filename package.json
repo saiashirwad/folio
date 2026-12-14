@@ -18,6 +18,7 @@
     "smoke:stress": "node tests/stress.ts",
     "smoke:phone": "node tests/phone-smoke.ts",
     "smoke:visuals": "node tests/visuals.mjs",
+    "smoke:cleanup": "node tests/cleanup-smoke.ts",
     "lockfile:check": "pnpm --config.optimistic-repeat-install=false install --frozen-lockfile --offline --lockfile-only --ignore-scripts",
     "typecheck": "tsc --noEmit && effect-tsgo diagnostics --project tsconfig.json --strict --format text",
     "lint": "ultracite check && oxfmt --check .",
