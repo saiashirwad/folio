@@ -1,5 +1,7 @@
 import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
+import { Effect } from "effect";
+import { createRuns } from "./src/server/runs.ts";
 import { http } from "./src/server/http.ts";
 import { pairing } from "./src/server/pair.ts";
 import { workspace } from "./src/server/workspace.ts";
@@ -8,6 +10,7 @@ const port = Number(process.env.PORT || 4317);
 const loopback = "127.0.0.1";
 const origin = "http://" + loopback + ":" + port;
 const project = resolve(process.env.FOLIO_PROJECT || process.cwd());
+const runs = createRuns(project);
 const phone = process.argv.includes("--phone");
 const shared = workspace(project);
 const store = phone || shared.read().tree ? shared : undefined;
@@ -25,11 +28,21 @@ if (phone) {
   }
   remote = "https://" + dns + ":8443";
 }
-http({ project, origin, store }).listen(port, loopback, () => {
+const local = http({ project, origin, store, runs });
+let closePhone = () => {};
+async function shutdown() {
+  local.close();
+  closePhone();
+  await Effect.runPromise(runs.shutdown());
+  process.exit();
+}
+process.once("SIGINT", shutdown);
+process.once("SIGTERM", shutdown);
+local.listen(port, loopback, () => {
   console.log("Folio at " + origin + " · " + project);
   if (!phone) return;
   const auth = pairing();
-  const gateway = http({ project, origin: remote, store, auth });
+  const gateway = http({ project, origin: remote, store, auth, runs });
   gateway.listen(0, loopback, () => {
     const address = gateway.address();
     if (!address || typeof address === "string") throw Error("No gateway");
@@ -50,11 +63,11 @@ http({ project, origin, store }).listen(port, loopback, () => {
     show();
     console.log("Press Enter for a new code. Ctrl+C stops phone access.");
     process.stdin.on("data", show);
-    proxy.on("exit", (code) => {
+    closePhone = () => {
       gateway.close();
-      process.exit(code ?? 0);
-    });
-    process.once("SIGTERM", () => proxy.kill());
-    process.once("SIGINT", () => proxy.kill());
+      proxy.off("exit", shutdown);
+      proxy.kill();
+    };
+    proxy.once("exit", shutdown);
   });
 });

@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Ask } from "./contract.ts";
+import { Ask, RunId } from "./contract.ts";
 
 export const BlockSchema = Schema.Struct({
   id: Schema.String,
@@ -15,6 +15,7 @@ export const BlockSchema = Schema.Struct({
   marker: Schema.optional(Schema.String),
   indented: Schema.optional(Schema.Boolean),
   collapsed: Schema.optional(Schema.Boolean),
+  runId: Schema.optional(RunId),
   state: Schema.optional(Schema.Literals(["running", "error"])),
   error: Schema.optional(Schema.String),
   worktree: Schema.optional(Schema.String),

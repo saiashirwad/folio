@@ -10,6 +10,7 @@
     "start": "node server.ts",
     "phone": "vite build && node server.ts --phone",
     "smoke": "node tests/smoke.mjs",
+    "smoke:jobs": "node tests/jobs-smoke.ts",
     "smoke:phone": "node tests/phone-smoke.ts",
     "smoke:visuals": "node tests/visuals.mjs"
   },

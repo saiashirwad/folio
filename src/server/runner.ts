@@ -1,20 +1,19 @@
-import { Effect } from "effect";
+import { Effect, Schema, Stream } from "effect";
+import { ChildProcess } from "effect/process";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import {
+  type RequestData,
+  type Answer,
+  defaultModels,
+} from "../domain/contract.ts";
 import { withTools, visualNames } from "./tools.ts";
-import { spawn } from "node:child_process";
+
 import { randomBytes } from "node:crypto";
 import { homedir } from "node:os";
-import { basename, join, relative } from "node:path";
-
-export type RunInput = {
-  provider: "codex" | "go";
-  model: string;
-  prompt: string;
-  write: boolean;
-};
-export type RunResult = { text: string; worktree?: string };
+import { basename, join, relative, resolve } from "node:path";
 
 const GO_PROVIDER = "opencode-go";
-const GO_DEFAULT_MODEL = "muse-ember-1.1-free";
+
 const GO_AGENT = "folio-read";
 
 // OpenCode resolves permissions last-match-wins and appends agent rules after the user's global
@@ -44,164 +43,217 @@ export const GO_CONFIG = {
   },
 };
 
-export async function run(
-  input: RunInput,
-  signal: AbortSignal,
-): Promise<RunResult> {
-  signal.throwIfAborted();
-  if (!input.prompt.trim()) throw new Error("prompt is empty");
-  return Effect.runPromise(withTools((url) => invoke(input, signal, url)));
-}
-async function invoke(
-  input: RunInput,
-  signal: AbortSignal,
-  url: string,
-): Promise<RunResult> {
-  const project = process.env.FOLIO_PROJECT || process.cwd();
+const event = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      type: Schema.String,
+      item: Schema.optional(
+        Schema.Struct({
+          type: Schema.String,
+          text: Schema.optional(Schema.String),
+          phase: Schema.optional(Schema.NullOr(Schema.String)),
+        }),
+      ),
+      part: Schema.optional(
+        Schema.Struct({ text: Schema.optional(Schema.String) }),
+      ),
+      error: Schema.optional(Schema.Unknown),
+    }),
+  ),
+);
 
-  if (input.provider === "go") {
-    if (input.write)
-      throw new Error("writes are only allowed with the codex provider");
-    const model =
-      input.model.replace(`${GO_PROVIDER}/`, "") || GO_DEFAULT_MODEL;
-    if (model.includes("/"))
-      throw new Error(`${input.model} is not an OpenCode Go model`);
-    // --standalone: a private server is the only one that reads OPENCODE_CONFIG_CONTENT.
-    const args = [
-      "run",
-      "--standalone",
-      "--archived",
-      "--format",
-      "json",
-      "--agent",
-      GO_AGENT,
-      "--model",
-      `${GO_PROVIDER}/${model}`,
-    ];
-    const env = {
-      ...process.env,
-      OPENCODE_CONFIG_CONTENT: JSON.stringify({
-        ...GO_CONFIG,
-        mcp: { servers: { folio: { type: "remote", url, oauth: false } } },
-      }),
-    };
-    const output = await exec("opencode", [...args, "--", input.prompt], {
-      cwd: project,
-      env,
-      signal,
-    });
-    const paragraphs: string[] = [];
-    for (const line of output.split("\n")) {
-      if (!line.trim()) continue;
-      const event = JSON.parse(line);
-      if (event.type === "error")
-        throw Error(
-          event.error?.message ||
-            event.error?.data?.message ||
-            "OpenCode failed",
-        );
-      if (event.type === "text" && event.part?.text)
-        paragraphs.push(event.part.text);
-    }
-    const text = paragraphs.join("\n\n").trim();
-    if (!text) throw Error("OpenCode returned no answer.");
-    return { text };
+function message(error: unknown): string {
+  if (typeof error === "string") return error;
+  if (error && typeof error === "object") {
+    if ("message" in error) return message(error.message);
+    if ("data" in error) return message(error.data);
   }
-  if (input.provider !== "codex")
-    throw new Error(`unknown provider: ${input.provider}`);
-
-  const worktree = input.write ? await addWorktree(project, signal) : undefined;
-  const args = [
-    "--search",
-    "exec",
-    "-c",
-    "mcp_servers.folio.url=" + JSON.stringify(url),
-    "--sandbox",
-    worktree ? "workspace-write" : "read-only",
-    "--cd",
-    worktree ?? project,
-  ];
-  args.push("--skip-git-repo-check", "--color", "never");
-  if (!worktree) args.push("--ephemeral");
-  if (input.model) args.push("--model", input.model);
-  // Without API keys in the environment Codex falls back to the stored ChatGPT login.
-  const { OPENAI_API_KEY: _a, CODEX_API_KEY: _b, ...env } = process.env;
-  try {
-    // "-" makes Codex read the prompt from stdin.
-    const text = await exec("codex", [...args, "-"], {
-      cwd: worktree ?? project,
-      env,
-      signal,
-      stdin: input.prompt,
-    });
-    if (!text) throw Error("Codex returned no answer.");
-    return { text, worktree };
-  } catch (error) {
-    if (worktree && error instanceof Error)
-      error.message += ` (worktree kept at ${worktree})`;
-    throw error;
-  }
+  return "Agent failed";
 }
 
-/** New detached worktree of HEAD under the home directory. Never merged or removed here. */
-async function addWorktree(
-  project: string,
-  signal: AbortSignal,
-): Promise<string> {
-  const git = (...args: string[]) =>
-    exec("git", args, { cwd: project, signal });
-  const repo = await git("rev-parse", "--show-toplevel");
+// Consume the CLI event stream without exposing partial text, tool output or progress.
+function answer(provider: string, lines: Stream.Stream<string, Error>) {
+  return lines.pipe(
+    Stream.filter((line) => !!line.trim()),
+    Stream.runFoldEffect(
+      () => "",
+      (text, line) =>
+        Effect.gen(function* () {
+          const e = yield* event(line).pipe(
+            Effect.mapError(() =>
+              Error(provider + " returned an invalid event."),
+            ),
+          );
+          if (provider === "codex") {
+            if (e.type === "turn.failed")
+              return yield* Effect.fail(Error(message(e.error)));
+            return e.type === "item.completed" &&
+              e.item?.type === "agent_message" &&
+              (!e.item.phase || e.item.phase === "final_answer")
+              ? (e.item.text ?? "")
+              : text;
+          }
+          if (e.type === "error")
+            return yield* Effect.fail(Error(message(e.error)));
+          if (e.type === "step_start") return "";
+          return e.type === "text" && e.part?.text
+            ? text + "\n\n" + e.part.text
+            : text;
+        }),
+    ),
+  );
+}
+
+const exec = Effect.fn("Folio.exec")(function* (
+  command: string,
+  args: string[],
+  cwd: string,
+  env = process.env,
+  stdin?: string,
+) {
+  const child = yield* ChildProcess.make(command, args, {
+    cwd,
+    env,
+    stdin:
+      stdin === undefined
+        ? "ignore"
+        : Stream.make(new TextEncoder().encode(stdin)),
+    forceKillAfter: "1 second",
+  }).pipe(
+    Effect.mapError((e) =>
+      e.reason._tag === "NotFound"
+        ? Error(command + " is not installed or " + cwd + " does not exist")
+        : e,
+    ),
+  );
+  const lines = child.stdout.pipe(Stream.decodeText(), Stream.splitLines);
+  const [code, output, err] = yield* Effect.all(
+    [
+      child.exitCode,
+      command === "git"
+        ? Stream.runFold(
+            lines,
+            () => "",
+            (s, line) => s + line,
+          )
+        : answer(command, lines),
+      child.stderr.pipe(
+        Stream.decodeText(),
+        Stream.runFold(
+          () => "",
+          (s, c) => (s + c).slice(-2000),
+        ),
+      ),
+    ],
+    { concurrency: "unbounded" },
+  );
+  if (code !== 0)
+    return yield* Effect.fail(
+      Error(command + " failed (" + code + "): " + err.trim()),
+    );
+  return output.trim();
+}, Effect.scoped);
+
+const addWorktree = Effect.fn("Folio.worktree")(function* (project: string) {
+  const repo = yield* exec("git", ["rev-parse", "--show-toplevel"], project);
   const path = join(
     homedir(),
     ".folio",
     "worktrees",
-    `${basename(repo)}-${randomBytes(4).toString("hex")}`,
+    basename(repo) + "-" + randomBytes(4).toString("hex"),
   );
   if (!relative(repo, path).startsWith(".."))
-    throw new Error(`worktree ${path} would be inside the repo ${repo}`);
-  await git("worktree", "add", "--detach", path, "HEAD");
+    return yield* Effect.fail(Error("Worktree would be inside the repo"));
+  yield* exec("git", ["worktree", "add", "--detach", path, "HEAD"], project);
   return path;
-}
+});
 
-type ExecOptions = {
-  cwd: string;
-  signal: AbortSignal;
-  env?: NodeJS.ProcessEnv;
-  stdin?: string;
-};
-
-/** Runs a command and resolves with trimmed stdout. Aborting kills the child and rejects with an AbortError. */
-function exec(
-  command: string,
-  args: string[],
-  { stdin = "", ...options }: ExecOptions,
-): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, options);
-    let out = "";
-    let err = "";
-    child.stdout.setEncoding("utf8").on("data", (chunk) => (out += chunk));
-    child.stderr.setEncoding("utf8").on("data", (chunk) => (err += chunk));
-    child.stdin.on("error", () => {}); // the child may exit before reading stdin
-    child.stdin.end(stdin);
-    child.on("error", (error: NodeJS.ErrnoException) =>
-      reject(
-        error.code === "ENOENT"
-          ? new Error(
-              `${command} is not installed or ${options.cwd} does not exist`,
-            )
-          : error,
-      ),
-    );
-    child.on("close", (code, killedBy) => {
-      const plain = (text: string) =>
-        text.replace(/\x1b\[[0-9;]*m/g, "").trim(); // opencode colors even with NO_COLOR
-      if (code === 0) return resolve(plain(out));
-      reject(
-        new Error(
-          `${command} failed (${code ?? killedBy}): ${(plain(err) || plain(out)).slice(-2000)}`,
+export function run(
+  input: RequestData,
+  project = resolve(process.env.FOLIO_PROJECT || "."),
+): Effect.Effect<Answer, Error> {
+  return withTools((url) =>
+    Effect.gen(function* () {
+      if (!input.prompt.trim())
+        return yield* Effect.fail(Error("prompt is empty"));
+      if (input.provider === "go") {
+        if (input.write)
+          return yield* Effect.fail(
+            Error("writes are only allowed with the codex provider"),
+          );
+        const model =
+          input.model.replace(/^opencode-go\//, "") || defaultModels.go;
+        if (model.includes("/"))
+          return yield* Effect.fail(
+            Error(input.model + " is not an OpenCode Go model"),
+          );
+        const env = {
+          ...process.env,
+          OPENCODE_CONFIG_CONTENT: JSON.stringify({
+            ...GO_CONFIG,
+            mcp: { servers: { folio: { type: "remote", url, oauth: false } } },
+          }),
+        };
+        const text = yield* exec(
+          "opencode",
+          [
+            "run",
+            "--standalone",
+            "--archived",
+            "--format",
+            "json",
+            "--agent",
+            GO_AGENT,
+            "--model",
+            GO_PROVIDER + "/" + model,
+            "--",
+            input.prompt,
+          ],
+          project,
+          env,
+        );
+        if (!text)
+          return yield* Effect.fail(Error("OpenCode returned no answer."));
+        return { text };
+      }
+      if (input.provider !== "codex")
+        return yield* Effect.fail(Error("unknown provider: " + input.provider));
+      const worktree = input.write ? yield* addWorktree(project) : undefined;
+      const cwd = worktree ?? project;
+      const args = [
+        "--search",
+        "exec",
+        "-c",
+        "mcp_servers.folio.url=" + JSON.stringify(url),
+        "--sandbox",
+        worktree ? "workspace-write" : "read-only",
+        "--cd",
+        cwd,
+        "--skip-git-repo-check",
+        "--color",
+        "never",
+        "--json",
+      ];
+      if (!worktree) args.push("--ephemeral");
+      if (input.model === defaultModels.codex)
+        args.push("-c", 'model_reasoning_effort="medium"');
+      if (input.model) args.push("--model", input.model);
+      const { OPENAI_API_KEY: _a, CODEX_API_KEY: _b, ...env } = process.env;
+      const text = yield* exec(
+        "codex",
+        [...args, "-"],
+        cwd,
+        env,
+        input.prompt,
+      ).pipe(
+        Effect.filterOrFail(Boolean, () => Error("Codex returned no answer.")),
+        Effect.mapError((e) =>
+          worktree
+            ? Error(e.message + " (worktree kept at " + worktree + ")")
+            : e,
         ),
       );
-    });
-  });
+      return { text, worktree };
+    }),
+  ).pipe(Effect.provide(NodeServices.layer));
 }

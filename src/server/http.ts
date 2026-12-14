@@ -6,9 +6,9 @@ import {
 } from "node:http";
 import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
-import { Effect, Schema } from "effect";
-import { Ask } from "../domain/contract.ts";
-import { run } from "./runner.ts";
+import { Effect, Schema, Cause, Exit, Fiber } from "effect";
+import { Start, RunRef } from "../domain/contract.ts";
+import { createRuns } from "./runs.ts";
 import type { workspace } from "./workspace.ts";
 import type { pairing } from "./pair.ts";
 
@@ -52,9 +52,16 @@ type Options = {
   project: string;
   origin: string;
   store?: ReturnType<typeof workspace>;
+  runs?: ReturnType<typeof createRuns>;
   auth?: ReturnType<typeof pairing>;
 };
-export function http({ project, origin, store, auth }: Options) {
+export function http({
+  project,
+  origin,
+  store,
+  auth,
+  runs = createRuns(project),
+}: Options) {
   const host = new URL(origin).host;
   return createServer(async (req, res) => {
     const json = (value: unknown, status = 200) => {
@@ -155,35 +162,47 @@ export function http({ project, origin, store, auth }: Options) {
         if (!revision) return json({ error: "Stale revision" }, 409);
         return json({ revision });
       }
-      if (route !== "/ask") return json({ error: "Unknown operation" }, 404);
-      const abort = new AbortController();
-      res.on("close", () => abort.abort());
-      const input = Schema.decodeUnknownSync(Ask.input)(
-        JSON.parse(await body(req, 500000)),
-      );
-      if (
-        !input.prompt.trim() ||
-        (input.model && !/^[\w./:-]+$/.test(input.model)) ||
-        input.model.startsWith("-") ||
-        (input.write && input.provider !== "codex")
-      )
-        return json({ error: "Check the model, prompt and mode." }, 400);
-      const action = Effect.tryPromise({
-        try: () => run(input, abort.signal),
-        catch: (e) => (e instanceof Error ? e : Error(String(e))),
-      }).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Ask.output)));
-      await Effect.runPromise(
-        Effect.match(action, {
-          onSuccess: (out) => json(out),
-          onFailure: (e) =>
-            json(
-              Schema.decodeUnknownSync(Ask.failure)({
-                error: e.message.slice(-1800),
-              }),
-              502,
-            ),
-        }),
-      );
+      if (!["/ask", "/result", "/stop"].includes(route))
+        return json({ error: "Unknown operation" }, 404);
+      const data = JSON.parse(await body(req, 500000));
+      const { runId } = Schema.decodeUnknownSync(RunRef)(data);
+      let job = runs.get(runId);
+      if (route === "/ask") {
+        const input = Schema.decodeUnknownSync(Start)(data);
+        if (
+          !input.prompt.trim() ||
+          (input.model && !/^[\w./:-]+$/.test(input.model)) ||
+          input.model.startsWith("-") ||
+          (input.write && input.provider !== "codex")
+        )
+          return json({ error: "Check the model, prompt and mode." }, 400);
+
+        job = runs.start(input);
+      }
+      if (!job)
+        return json(
+          { error: "Run unavailable. Check any worktree before retrying." },
+          404,
+        );
+      if (route === "/stop") await Effect.runPromise(Fiber.interrupt(job));
+      if (res.destroyed) return;
+      const detach = job.addObserver((exit) => {
+        if (res.destroyed) return;
+        if (Exit.isSuccess(exit)) return json(exit.value);
+        if (Cause.hasInterrupts(exit.cause))
+          return json({ error: "Stopped." }, 409);
+        const error = Cause.squash(exit.cause);
+        json(
+          {
+            error: (error instanceof Error
+              ? error.message
+              : String(error)
+            ).slice(-1800),
+          },
+          502,
+        );
+      });
+      res.once("close", detach);
     } catch (e) {
       if (res.destroyed || res.headersSent) return;
       if (e instanceof RangeError)

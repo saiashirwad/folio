@@ -12,7 +12,8 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { GO_CONFIG, run } from "../src/server/runner.ts";
+import { Effect, Cause, Exit } from "effect";
+import { GO_CONFIG, run as execute } from "../src/server/runner.ts";
 
 // Fake `codex` and `opencode` on PATH stand in for the real CLIs: no network, no paid calls.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "folio-runner-")));
@@ -24,6 +25,13 @@ const saved = {
   HOME: process.env.HOME,
   FOLIO_PROJECT: process.env.FOLIO_PROJECT,
 };
+async function run(input: Parameters<typeof execute>[0], signal: AbortSignal) {
+  const exit = await Effect.runPromiseExit(execute(input), { signal });
+  if (Exit.isSuccess(exit)) return exit.value;
+  if (Cause.hasInterrupts(exit.cause))
+    throw new DOMException("Stopped", "AbortError");
+  throw Cause.squash(exit.cause);
+}
 const never = new AbortController().signal;
 
 function fake(name: string, script: string) {
@@ -33,6 +41,7 @@ function fake(name: string, script: string) {
 const echo =
   'echo "ARGS:$*"; echo "PWD:$(pwd)"; echo "CONFIG:$OPENCODE_CONFIG_CONTENT"; echo "KEY:$OPENAI_API_KEY"; cat';
 
+const codexEcho = `(${echo}) | node -e 'console.log(JSON.stringify({type:"item.completed",item:{type:"agent_message",phase:"final_answer",text:require("fs").readFileSync(0,"utf8")}}))'`;
 before(() => {
   for (const dir of [bin, home, repo]) mkdirSync(dir);
   const git = (...args: string[]) =>
@@ -59,7 +68,7 @@ after(() => {
 });
 
 test("codex read-only runs in the project with the prompt on stdin and no API key", async () => {
-  fake("codex", echo);
+  fake("codex", codexEcho);
   const { text, worktree } = await run(
     { provider: "codex", model: "", prompt: "explain this", write: false },
     never,
@@ -68,7 +77,7 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
   assert.match(
     text,
     new RegExp(
-      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --ephemeral -\n`,
+      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --json --ephemeral -\n`,
     ),
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
@@ -82,7 +91,7 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
 });
 
 test("codex write runs workspace-write in a new detached worktree under home, repo untouched", async () => {
-  fake("codex", `${echo}; echo x > wrote.txt`);
+  fake("codex", `${codexEcho}; echo x > wrote.txt`);
   const input = {
     provider: "codex",
     model: "",
@@ -110,7 +119,7 @@ test("codex write runs workspace-write in a new detached worktree under home, re
 });
 
 test("write fails outside a git repo and for the go provider", async () => {
-  fake("codex", echo);
+  fake("codex", codexEcho);
   process.env.FOLIO_PROJECT = home;
   await assert.rejects(
     run({ provider: "codex", model: "", prompt: "p", write: true }, never),
@@ -163,7 +172,7 @@ test("go agent denies edits and shell as the last matching rules", () => {
 });
 
 test("errors: non-zero exit, missing CLI, empty prompt, unknown provider", async () => {
-  fake("codex", "echo boom >&2; exit 3");
+  fake("codex", "cat >/dev/null; echo boom >&2; exit 3");
   const input = {
     provider: "codex",
     model: "",
@@ -207,4 +216,62 @@ test("abort kills the child and rejects with an AbortError", async () => {
   await assert.rejects(pending, { name: "AbortError" });
   assert.ok(Date.now() - started < 5000);
   await assert.rejects(run(input, AbortSignal.abort()), { name: "AbortError" });
+});
+
+test("Codex excludes commentary and tool traces and rejects malformed or failed runs", async () => {
+  const input = {
+    provider: "codex",
+    model: "gpt-6.3-astra",
+    prompt: "Explain",
+    write: false,
+  } as const;
+  const emit = (events: unknown[]) =>
+    fake(
+      "codex",
+      "cat >/dev/null\ncat <<'EVENTS'\n" +
+        events.map((e) => JSON.stringify(e)).join("\n") +
+        "\nEVENTS",
+    );
+  const progress = {
+    type: "item.completed",
+    item: { type: "agent_message", phase: "commentary", text: "Checking" },
+  };
+  emit([
+    progress,
+    {
+      type: "item.completed",
+      item: { type: "command_execution", text: "private" },
+    },
+    {
+      type: "item.completed",
+      item: { type: "agent_message", phase: "final_answer", text: "Complete." },
+    },
+    { type: "turn.completed" },
+  ]);
+  assert.equal((await run(input, never)).text, "Complete.");
+  emit([progress]);
+  await assert.rejects(run(input, never), /no answer/);
+  emit([progress, { type: "turn.failed", error: { message: "Run failed" } }]);
+  await assert.rejects(run(input, never), /Run failed/);
+  fake("codex", "cat >/dev/null; echo 'unstructured output'");
+  await assert.rejects(run(input, never), /invalid event/);
+});
+test("OpenCode returns only the final step after tool use", async () => {
+  fake(
+    "opencode",
+    `echo '{"type":"step_start"}'
+echo '{"type":"text","part":{"text":"Working"}}'
+echo '{"type":"tool_use"}'
+echo '{"type":"step_start"}'
+echo '{"type":"text","part":{"text":"Answer"}}'`,
+  );
+  assert.equal(
+    (
+      await run(
+        { provider: "go", model: "", prompt: "Explain", write: false },
+        never,
+      )
+    ).text,
+    "Answer",
+  );
 });

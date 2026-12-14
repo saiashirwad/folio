@@ -48,6 +48,7 @@ export function workspace(
   // CLI processes cannot survive a host restart as live Folio requests.
   for (const b of Object.values(state.tree?.blocks || {}))
     if (b.state === "running") {
+      delete b.runId;
       b.state = "error";
       b.error = "Host restarted. Check any worktree before retrying.";
     }

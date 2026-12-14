@@ -42,8 +42,8 @@ const visuals = Toolkit.make(
 export const visualNames = Object.keys(visuals.tools);
 
 // One loopback endpoint per request. Nothing is written to disk or shared with sibling replies.
-export function withTools<A extends { text: string }>(
-  invoke: (url: string) => Promise<A>,
+export function withTools<A extends { text: string }, E, R>(
+  invoke: (url: string) => Effect.Effect<A, E, R>,
 ) {
   const path = `/folio/${randomUUID()}` as const;
   const blocks = new Map<string, string>();
@@ -98,10 +98,16 @@ export function withTools<A extends { text: string }>(
       }),
     ),
   );
-  return HttpServer.addressFormattedWith((address) =>
-    Effect.tryPromise({ try: () => invoke(address + path), catch: (e) => e }),
-  ).pipe(
-    Effect.provide(server),
+  // Finish binding before interruption can close the scope. Closing a pending
+  // Node listen otherwise leaves an orphaned listener when the bind completes.
+  return Effect.gen(function* () {
+    const context = yield* Effect.uninterruptible(Layer.build(server));
+    const address = yield* HttpServer.addressFormattedWith(Effect.succeed).pipe(
+      Effect.provide(context),
+    );
+    return yield* invoke(address + path);
+  }).pipe(
+    Effect.scoped,
     Effect.map((result) => {
       // Resolve each marker once, without interpreting markers inside the inserted source.
       let text = result.text.replace(/\[\[folio-\d+\]\]/g, (marker) => {

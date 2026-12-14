@@ -1,21 +1,52 @@
-import { Schema } from "effect";
+import { Effect, Schema, Schedule } from "effect";
 import { Ask } from "../../domain/contract.ts";
 import type { Ports } from "../state/store.ts";
 
 const block = (id: string) =>
   document.querySelector<HTMLElement>('[data-block="' + CSS.escape(id) + '"]');
 
+function post(path: string, data: unknown) {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const res = await fetch(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal,
+        body: JSON.stringify(data),
+      });
+      return { status: res.status, body: await res.json() };
+    },
+    catch: () => Error("Connection lost."),
+  });
+}
 export const browserPorts: Ports = {
-  async ask(request, signal) {
-    const res = await fetch("/ask", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      signal,
-      body: JSON.stringify(request),
-    });
-    const data = await res.json();
-    if (!res.ok) throw Error(Schema.decodeUnknownSync(Ask.failure)(data).error);
-    return Schema.decodeUnknownSync(Ask.output)(data);
+  ask(runId, request) {
+    // Only repeat the observation, never the command.
+    const resume = post("/result", { runId }).pipe(
+      Effect.retry({ schedule: Schedule.spaced("3 seconds") }),
+    );
+    return (
+      request
+        ? post("/ask", { ...request, runId }).pipe(Effect.catch(() => resume))
+        : resume
+    ).pipe(
+      Effect.flatMap(({ status, body }) =>
+        status === 200
+          ? Schema.decodeUnknownEffect(Ask.output)(body)
+          : Schema.decodeUnknownEffect(Ask.failure)(body).pipe(
+              Effect.flatMap(({ error }) => Effect.fail(Error(error))),
+            ),
+      ),
+    );
+  },
+  stop(runId) {
+    return post("/stop", { runId }).pipe(
+      Effect.flatMap(({ status }) =>
+        status === 409 || status === 200
+          ? Effect.void
+          : Effect.fail(Error("Could not stop this run.")),
+      ),
+    );
   },
   confirm: (message) => confirm(message),
   alert: (message) => alert(message),

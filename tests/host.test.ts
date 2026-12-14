@@ -82,11 +82,18 @@ test("only a paired device can read or change a private workspace", async (t) =>
     "/project",
     "/workspace",
     "/ask",
+    "/stop",
+    "/result",
     "/image?path=photo.png",
     "/visual.html",
   ])
     assert.equal(
-      (await send(path, path === "/ask" ? "{}" : undefined)).status,
+      (
+        await send(
+          path,
+          ["/ask", "/stop", "/result"].includes(path) ? "{}" : undefined,
+        )
+      ).status,
       401,
     );
   const code = auth.rotate();

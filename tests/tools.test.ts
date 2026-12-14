@@ -44,40 +44,41 @@ test("MCP discovers read-only visuals and places validated results within just t
   const answers = await Promise.all(
     ["Left", "Right"].map((label) =>
       Effect.runPromise(
-        withTools(async (url) => {
-          urls.add(url);
-          const { list, use } = await connect(url);
-          const { tools } = await list();
-          assert.deepEqual(tools.map((t: { name: string }) => t.name).sort(), [
-            "render_html",
-            "render_mermaid",
-            "show_image",
-          ]);
-          for (const tool of tools) {
-            assert.equal(tool.annotations.readOnlyHint, true);
-            assert.equal(tool.annotations.openWorldHint, false);
-            assert.ok(tool.description && tool.inputSchema.required.length);
-          }
-          assert.equal(
-            (await use("render_mermaid", { diagram: "invalid" })).isError,
-            true,
-          );
-          assert.equal(
-            (await use("show_image", { alt: "a", src: "file:///etc/hosts" }))
-              .isError,
-            true,
-          );
-          const first = await use("render_html", {
-            html: "<button>" + label + "</button>\n<!-- ``` -->",
-          });
-          assert.match(first.content[0].text, /\[\[folio-1\]\]/);
-          await use("render_mermaid", { diagram: "graph LR; A-->B" });
-          await use("show_image", {
-            alt: "A chart",
-            src: "https://example.org/x.png",
-          });
-          return { text: "Start\n\n[[folio-2]]\n\n[[folio-1]]\n\nEnd" };
-        }),
+        withTools((url) =>
+          Effect.promise(async () => {
+            urls.add(url);
+            const { list, use } = await connect(url);
+            const { tools } = await list();
+            assert.deepEqual(
+              tools.map((t: { name: string }) => t.name).sort(),
+              ["render_html", "render_mermaid", "show_image"],
+            );
+            for (const tool of tools) {
+              assert.equal(tool.annotations.readOnlyHint, true);
+              assert.equal(tool.annotations.openWorldHint, false);
+              assert.ok(tool.description && tool.inputSchema.required.length);
+            }
+            assert.equal(
+              (await use("render_mermaid", { diagram: "invalid" })).isError,
+              true,
+            );
+            assert.equal(
+              (await use("show_image", { alt: "a", src: "file:///etc/hosts" }))
+                .isError,
+              true,
+            );
+            const first = await use("render_html", {
+              html: "<button>" + label + "</button>\n<!-- ``` -->",
+            });
+            assert.match(first.content[0].text, /\[\[folio-1\]\]/);
+            await use("render_mermaid", { diagram: "graph LR; A-->B" });
+            await use("show_image", {
+              alt: "A chart",
+              src: "https://example.org/x.png",
+            });
+            return { text: "Start\n\n[[folio-2]]\n\n[[folio-1]]\n\nEnd" };
+          }),
+        ),
       ),
     ),
   );

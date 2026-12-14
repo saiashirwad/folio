@@ -1,3 +1,4 @@
+import { Effect } from "effect";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { insert, type Tree } from "../src/domain/tree.ts";
@@ -12,13 +13,14 @@ import { defaultModels, settle } from "../src/client/state/session.ts";
 import { createStore, type Ports } from "../src/client/state/store.ts";
 
 function setup(
-  ask: Ports["ask"] = async () => ({ text: "Because.\n\nMore." }),
+  ask: Ports["ask"] = () => Effect.succeed({ text: "Because.\n\nMore." }),
 ) {
   const tree: Tree = { blocks: {}, roots: [] };
   insert(tree, "root", "Topic", undefined, "root");
   insert(tree, "answer", "First", "root", "a");
   const ports: Ports = {
     ask,
+    stop: () => Effect.void,
     confirm: () => true,
     alert() {},
     reveal() {},
@@ -55,10 +57,12 @@ test("derived atoms give React a stable snapshot until state changes", () => {
 
 test("asking adds a question, previews its prompt and imports the answer", async () => {
   let sent = "";
-  const { registry, actions } = setup(async (request) => {
-    sent = request.prompt;
-    return { text: "Because.\n\nMore." };
-  });
+  const { registry, actions } = setup((_, request) =>
+    Effect.promise(async () => {
+      sent = request!.prompt;
+      return { text: "Because.\n\nMore." };
+    }),
+  );
   actions.ask("a", "Fir");
   actions.setDraft(" Why? ");
   const preview = registry.get(promptPreviewAtom);

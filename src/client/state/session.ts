@@ -1,4 +1,4 @@
-import type { RequestData } from "../../domain/contract.ts";
+import { defaultModels, type RequestData } from "../../domain/contract.ts";
 import {
   initialTree,
   restorePresentation,
@@ -22,10 +22,7 @@ export type Stored = {
   v1: string | null;
 };
 
-export const defaultModels: Session["models"] = {
-  codex: "gpt-6.3-astra",
-  go: "muse-ember-1.1-free",
-};
+export { defaultModels };
 
 export function restoreSession(stored: Stored): Session {
   const old = JSON.parse(stored.v1 || "null");
@@ -38,9 +35,9 @@ export function restoreSession(stored: Stored): Session {
     saved.focus = moved.get(saved.focus) ?? saved.focus;
     saved.active = moved.get(saved.active) ?? saved.active;
   }
-  // Requests die with the page that started them.
+  // Pre-job sessions have no handle to reattach to.
   for (const b of Object.values(tree.blocks)) {
-    if (b.state === "running") {
+    if (b.state === "running" && !b.runId) {
       b.state = "error";
       b.error =
         "Interrupted by reload. Check for partial changes before retrying.";

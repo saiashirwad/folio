@@ -1,5 +1,6 @@
+import { Effect, Cause, Exit } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
-import type { RequestData } from "../../domain/contract.ts";
+import type { RequestData, Answer } from "../../domain/contract.ts";
 import { importAnswer } from "../../domain/markdown.ts";
 import { promptFor } from "../../domain/prompt.ts";
 import {
@@ -28,11 +29,8 @@ import { settle, type Provider, type Session } from "./session.ts";
 
 // What the store needs from its host. The browser adapter lives in web/ports.ts.
 export type Ports = {
-  // Rejects with an Error whose message is shown on the question.
-  ask(
-    request: RequestData,
-    signal: AbortSignal,
-  ): Promise<{ text: string; worktree?: string }>;
+  ask(runId: string, request?: RequestData): Effect.Effect<Answer, Error>;
+  stop(runId: string): Effect.Effect<void, Error>;
   confirm(message: string): boolean;
   alert(message: string): void;
   // Bring a block into view after the next paint.
@@ -89,7 +87,7 @@ export function createStore(
       [modelsAtom, session.models],
     ],
   });
-  const jobs = new Map<string, AbortController>();
+
   const scrolled: Record<string, number> = {};
   const tree = () => registry.get(treeAtom);
   const focus = () => registry.get(focusAtom);
@@ -123,53 +121,52 @@ export function createStore(
     activate(id);
     ports.scrollTo(scrolled[id] || 0);
   }
+  function observe(id: string, runId: string, request?: RequestData) {
+    // Store lifetime, independent of the currently mounted notebook or paragraph.
+    Effect.runCallback(ports.ask(runId, request), {
+      onExit(exit) {
+        if (tree().blocks[id]?.runId !== runId) return;
+        change((t) => {
+          const q = t.blocks[id];
+          delete q.runId;
+          if (Exit.isFailure(exit)) {
+            const cause = Cause.squash(exit.cause);
+            q.state = "error";
+            q.error = cause instanceof Error ? cause.message : String(cause);
+            if (q.settings?.write && q.error === "Stopped.")
+              q.error += " Check ~/.folio/worktrees for partial edits.";
+            return;
+          }
+          q.state = undefined;
+          q.worktree = exit.value.worktree;
+          importAnswer(t, id, exit.value.text);
+        });
+      },
+    });
+  }
   function launch(id: string) {
-    if (jobs.has(id)) return;
-    const settings = tree().blocks[id].settings || {
+    const q = tree().blocks[id];
+    if (!q || q.state === "running") return;
+    const settings = q.settings || {
       provider: registry.get(providerAtom),
       model: registry.get(modelAtom),
       write: false,
     };
     const prompt = promptFor(tree(), id);
-    const controller = new AbortController();
-    jobs.set(id, controller);
+    const runId = crypto.randomUUID();
     change((t) =>
       Object.assign(t.blocks[id], {
         state: "running",
+        runId,
         error: undefined,
         settings,
         collapsed: false,
       }),
     );
-    void (async () => {
-      try {
-        const answer = await ports.ask(
-          { ...settings, prompt },
-          controller.signal,
-        );
-        change((t) => {
-          const q = t.blocks[id];
-          if (!q) return;
-          q.state = undefined;
-          q.worktree = answer.worktree;
-          importAnswer(t, id, answer.text);
-        });
-      } catch (e) {
-        const error = controller.signal.aborted
-          ? settings.write
-            ? "Stopped. Check ~/.folio/worktrees for partial edits."
-            : "Stopped."
-          : e instanceof Error
-            ? e.message
-            : String(e);
-        change((t) => {
-          if (t.blocks[id])
-            Object.assign(t.blocks[id], { state: "error", error });
-        });
-      } finally {
-        jobs.delete(id);
-      }
-    })();
+    observe(id, runId, { ...settings, prompt });
+  }
+  for (const b of Object.values(session.tree.blocks)) {
+    if (b.runId && b.state === "running") observe(b.id, b.runId);
   }
 
   const actions: Actions = {
@@ -251,7 +248,7 @@ export function createStore(
       const p = parents(t).get(id);
       if (!p || id === focus()) return;
       const removed = visible(t, id, true);
-      if (removed.some((k) => jobs.has(k))) {
+      if (removed.some((k) => t.blocks[k]?.state === "running")) {
         ports.alert("Stop running requests in this branch before deleting it.");
         return;
       }
@@ -331,7 +328,15 @@ export function createStore(
     },
     retry: launch,
     stop(id) {
-      jobs.get(id)?.abort();
+      const runId = tree().blocks[id]?.runId;
+      if (runId)
+        Effect.runFork(
+          ports
+            .stop(runId)
+            .pipe(
+              Effect.catch((e) => Effect.sync(() => ports.alert(e.message))),
+            ),
+        );
     },
     replaceTree(next) {
       const has = (id: string | null | undefined) => !!id && !!next.blocks[id];

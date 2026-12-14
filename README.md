@@ -15,7 +15,7 @@ Phone mode uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-
 1. Connect the computer and phone to the same tailnet. Allow HTTPS for Serve if prompted by Tailscale. Use an available tailnet port 8443. Stop any existing Folio server for this project, then run `pnpm phone` with the same project path and port as before.
 2. Open or refresh the desktop URL in the original browser profile first. This seeds the shared workspace from that browser. The desktop server stores a project-specific snapshot under `~/.folio/projects/`. Future local runs also use that snapshot. A new browser will have an empty personal history, so check the desktop view first.
 3. Open the printed HTTPS address on your phone. Choose **Add to Home Screen** or **Install app** from your browser. Launch Folio from the home screen and enter the single-use code printed in the computer terminal. A code lasts ten minutes. Press Enter in that terminal for another code.
-4. Keep Folio and Tailscale running. Ctrl+C ends the server and its foreground proxy. Restarting requires a new pairing. Closing the app can interrupt requests. Offline navigation shows a reconnect page.
+4. Keep Folio and Tailscale running. Ctrl+C ends the server and its foreground proxy. Restarting requires a new pairing. Reopen the app to collect an answer while the host is still running. Offline navigation shows a reconnect page.
 
 Pairing gives access to the entire chosen workspace, agent subscriptions and Codex worktree execution. Pair only a trusted phone. The remote port requires an authenticated cookie, including for project metadata and sync. The local browser on the Mac uses a separate loopback listener. No password or model key goes into the app URL.
 
@@ -56,8 +56,8 @@ Folio gives each request a private, temporary MCP endpoint on loopback. The Effe
 
 - Codex uses the CLI’s ChatGPT login (`codex login`). OpenCode Go uses your installed `opencode` and Go credentials. Check `opencode auth list` and `opencode models`. Models are editable.
 - Open **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
-- Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. Stop targets the direct CLI process. Check `git worktree list` after interruptions. CLI permissions are not a VM.
-- Requests are independent. Replies attach by ID even if they arrive out of order. Reloading can interrupt a run. Large requests may exceed CLI, browser, provider or request limits. No streaming or automatic compaction.
+- Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. On macOS, Stop interrupts the Effect fiber and terminates the CLI process group, escalating after a one-second grace period. Check `git worktree list` after interruptions. CLI permissions are not a VM.
+- Requests are independent. Replies attach by ID even if they arrive out of order. Switching notebooks and reloading leave the host job running. Reconnect to the same host within 30 minutes of completion to retrieve the result. Host restarts interrupt active jobs. Large requests may exceed CLI, browser, provider or request limits. The host consumes CLI events internally. Only complete answers appear in the outline. There is no automatic compaction.
 
 ## Layout
 
@@ -71,4 +71,4 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 ## Checks
 
-Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and `pnpm smoke:phone` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.
+Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and run `pnpm smoke:phone` and `pnpm smoke:jobs` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.
