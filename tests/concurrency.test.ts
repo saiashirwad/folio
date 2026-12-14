@@ -209,7 +209,7 @@ test("the read cache takes a write on commit and never a rolled back one", (t) =
   );
   // Behind the revision's back: only a cached snapshot can still say Committed.
   file.exec(
-    "UPDATE workspace SET tree=replace(tree,'Committed','Reread from disk')"
+    "UPDATE blocks SET json=replace(json,'Committed','Reread from disk')"
   );
   assert.equal(db.read().tree!.blocks.a.text, "Committed");
 });

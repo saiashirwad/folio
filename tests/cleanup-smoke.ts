@@ -40,7 +40,7 @@ async function open(tree: Tree, { malformed = false, height = 850 } = {}) {
   // A corrupt snapshot cannot be saved through the host's graph validation.
   if (malformed)
     await page.route("**/workspace*", (r) =>
-      r.fulfill({ json: { tree, revision: 1 } })
+      r.fulfill({ json: { epoch: "mock", tree, revision: 1 } })
     );
   await page.goto(origin);
   return {

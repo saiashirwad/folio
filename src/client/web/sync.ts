@@ -1,17 +1,76 @@
 import { Data, Effect, Schedule, Schema } from "effect";
 import { get, set } from "idb-keyval";
 
-import { Change, diff } from "../../domain/changes.ts";
-import { adopt, type Tree } from "../../domain/tree.ts";
+import { Change, diff, equal } from "../../domain/changes.ts";
+import { adopt, type Block, type Tree } from "../../domain/tree.ts";
 import { Workspace } from "../../domain/workspace.ts";
+import { jsonHeaders } from "./ports.ts";
 import { dropItem, keepItem, readItems, type Saved } from "./storage.ts";
 
-type Listener = (tree: Tree) => void;
+// `touched` names every block added, replaced or removed since the last call.
+type Listener = (tree: Tree, touched: ReadonlySet<string>) => void;
 type Action = [label: string, run: () => void];
 const reload = () => location.reload();
 const reconnect: Action = ["Reconnect", reload];
 const decodeChange = Schema.decodeUnknownSync(Schema.fromJsonString(Change));
 class SaveError extends Data.TaggedError("SaveError")<{ message: string }> {}
+
+const blockIds = (change: Change) =>
+  change.blocks.map(([a, b]) => (b ?? a)!.id);
+// What an edit added to or removed from one list, applied to `current`.
+function relist(
+  before: readonly string[],
+  after: readonly string[],
+  current: string[]
+) {
+  if (equal(before, current)) return [...after];
+  const known = new Set(before),
+    kept = new Set(after);
+  const result = current.filter((id) => !known.has(id) || kept.has(id));
+  const present = new Set(result);
+  for (let i = 0; i < after.length; i++) {
+    const id = after[i];
+    if (known.has(id) || present.has(id)) continue;
+    const anchor = after.slice(0, i).findLast((k) => present.has(k));
+    result.splice(anchor ? result.indexOf(anchor) + 1 : 0, 0, id);
+    present.add(id);
+  }
+  return result;
+}
+// Shows a change on a tree it may not have been planned against. Display only:
+// the queued bytes go to the host as written, and only the host merges or rejects
+// them. Writes `tree.blocks` and returns the tree over them.
+function show(tree: Tree, { blocks, roots }: Change): Tree {
+  for (const [a, b] of blocks) {
+    if (!b) {
+      delete tree.blocks[a!.id];
+      continue;
+    }
+    const current = tree.blocks[b.id];
+    // An insertion already there was accepted, and may have been answered since.
+    if (!a) {
+      tree.blocks[b.id] = current ?? b;
+      continue;
+    }
+    if (!current) continue;
+    const next: Block = {
+      ...current,
+      children: relist(a.children, b.children, current.children),
+    };
+    for (const key of new Set([...Object.keys(a), ...Object.keys(b)]) as Set<
+      keyof Block
+    >) {
+      if (key === "children" || equal(a[key], b[key])) continue;
+      if (b[key] === undefined) delete next[key];
+      else Object.assign(next, { [key]: b[key] });
+    }
+    tree.blocks[b.id] = next;
+  }
+  return {
+    roots: roots ? relist(...roots, tree.roots) : tree.roots,
+    blocks: tree.blocks,
+  };
+}
 
 if ("serviceWorker" in navigator)
   void navigator.serviceWorker.register("/sw.js").catch(() => {});
@@ -48,15 +107,11 @@ const post = (route: string, body: string) =>
   fetch(route, {
     keepalive: new TextEncoder().encode(body).length < 60000,
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: jsonHeaders,
     body,
   });
-// Undefined when the server has no workspace, or nothing newer than `since`.
-async function read(since?: number) {
-  const res = await fetch(
-    since === undefined ? "/workspace" : "/workspace?since=" + since
-  );
-  if (res.status === 204) return;
+async function read() {
+  const res = await fetch("/workspace");
   if (!res.ok) throw Error("Cannot read folio");
   return Schema.decodeUnknownSync(Workspace.read)(await res.json());
 }
@@ -84,8 +139,14 @@ export async function connectWorkspace(
   const unreadable =
     "Couldn’t read this browser’s earlier saved folio. It has been left untouched.";
 
-  let latest = initial;
-  let revision = 0;
+  // The host's tree as of `cursor`. Receipts never move the cursor.
+  let confirmed: Tree = { roots: [], blocks: {} };
+  let epoch = "";
+  let cursor = 0;
+  // `confirmed` plus queued changes. The dictionary is updated in place, so only
+  // affected blocks are visited. Blocks are replaced, never mutated.
+  let view: Tree = { roots: [], blocks: {} };
+  let listener: Listener | undefined;
   let paused = false;
   let warned = false;
   let unstored = false;
@@ -95,6 +156,8 @@ export async function connectWorkspace(
     status(message);
   }
 
+  // Keys sort oldest first, even when the clock steps backwards.
+  let stamp = 0;
   let seq = 0;
   // Persist before dispatch. A reload can replay an unacknowledged change safely,
   // even if another tab has already sent it.
@@ -103,22 +166,64 @@ export async function connectWorkspace(
     body: string;
     change: Change;
     stored: Promise<void>;
+    // The host has it. It stays queued until the cursor reaches this revision.
+    receipt?: typeof Workspace.saved.Type;
   }[] = [];
+  const unsent = () => queue.filter((item) => !item.receipt);
   function enqueue(change: Change) {
+    stamp = Math.max(stamp, Date.now());
     const key =
-      prefix +
-      Date.now() +
-      "-" +
-      String(seq++).padStart(8, "0") +
-      "-" +
-      change.id;
+      prefix + stamp + "-" + String(seq++).padStart(8, "0") + "-" + change.id;
     const body = JSON.stringify(change);
+    // A private copy of what will be sent: callers cannot alter it.
+    const copy: Change = JSON.parse(body);
     const stored = keepItem(key, body).catch(() => {
       unstored = true;
       // A conflict message holds the only way out, so leave it up.
       if (!paused) warn(full);
     });
-    queue.push({ key, body, change, stored });
+    queue.push({ key, body, change: copy, stored });
+    return copy;
+  }
+  // Rebuilds every block that may differ: what the host changed and what is still
+  // queued. Unchanged blocks keep their references.
+  function rebase(dirty: Set<string>) {
+    for (const { change } of queue)
+      for (const id of blockIds(change)) dirty.add(id);
+    const before = new Map<string, Block | undefined>();
+    for (const id of dirty) {
+      before.set(id, view.blocks[id]);
+      if (Object.hasOwn(confirmed.blocks, id))
+        view.blocks[id] = confirmed.blocks[id];
+      else delete view.blocks[id];
+    }
+    let next: Tree = { roots: confirmed.roots, blocks: view.blocks };
+    for (const { change } of queue) next = show(next, change);
+    const touched = new Set<string>();
+    for (const [id, old] of before)
+      if (!equal(old, view.blocks[id])) touched.add(id);
+      else if (old) view.blocks[id] = old;
+    const roots = equal(view.roots, next.roots) ? view.roots : next.roots;
+    if (!touched.size && roots === view.roots) return;
+    view = { roots, blocks: view.blocks };
+    // Temporary, with `save`: React memoizes on the dictionary, so copy it.
+    listener?.({ roots, blocks: { ...view.blocks } }, touched);
+  }
+  // Replaces the confirmed state. Returns the blocks that may have changed.
+  function load(snapshot: typeof Workspace.read.Type) {
+    const { tree } = snapshot;
+    if (!tree) throw Error("Missing workspace");
+    const dirty = new Set([
+      ...Object.keys(confirmed.blocks),
+      ...Object.keys(tree.blocks),
+    ]);
+    confirmed = tree;
+    epoch = snapshot.epoch;
+    cursor = snapshot.revision;
+    // A receipt from another history says nothing about this one. Send again.
+    for (const item of queue)
+      if (item.receipt?.epoch !== epoch) delete item.receipt;
+    return dirty;
   }
   async function setAside(key: string, body: string) {
     await keepItem(aside + key.slice(prefix.length), body);
@@ -128,19 +233,32 @@ export async function connectWorkspace(
     paused = true;
     status("Pairing expired.", reconnect);
   }
+  function exportUnsent() {
+    const changes = unsent().map((item) => item.change);
+    download("folio-unsynced.json", { project, tree: view, changes });
+    return changes.length;
+  }
+  // Entries stay stored for the new client to send.
+  function outdated() {
+    paused = true;
+    const actions: Action[] = [["Reload", reload]];
+    if (unsent().length) actions.push(["Download changes", exportUnsent]);
+    status("Folio was updated. Reload to continue.", ...actions);
+  }
   async function useServer(exported: number, message: string) {
-    if (queue.length !== exported) {
+    const entries = unsent();
+    if (entries.length !== exported) {
       conflict("You made more edits since that download. " + message);
       return;
     }
     if (!confirm("Set these unsynced changes aside and open the server copy?"))
       return;
     try {
-      for (const { key, body } of queue) await setAside(key, body);
+      for (const { key, body } of entries) await setAside(key, body);
     } catch {
       if (!confirm("No room to keep a device copy. Discard the changes?"))
         return;
-      await Promise.all(queue.map(({ key }) => dropItem(key)));
+      await Promise.all(entries.map(({ key }) => dropItem(key)));
     }
     location.reload();
   }
@@ -149,23 +267,27 @@ export async function connectWorkspace(
     status(message, [
       "Download changes",
       () => {
-        const changes = queue.map((item) => item.change);
-        download("folio-unsynced.json", { project, tree: latest, changes });
+        const exported = exportUnsent();
         status(
           "Keep this copy to recover your edits.",
-          ["Use server copy", () => void useServer(changes.length, message)],
+          ["Use server copy", () => void useServer(exported, message)],
           ["Back", () => conflict(message)]
         );
       },
     ]);
   }
   async function send() {
-    while (queue.length && !paused) {
-      const { key, body, change, stored } = queue[0];
-      await stored;
-      const res = await post("/changes", body);
+    while (!paused) {
+      const [item] = unsent();
+      if (!item) return;
+      await item.stored;
+      const res = await post("/changes", item.body);
       if (res.status === 401) {
         expired();
+        return;
+      }
+      if (res.status === 426) {
+        outdated();
         return;
       }
       if ([400, 409, 413].includes(res.status)) {
@@ -184,18 +306,58 @@ export async function connectWorkspace(
         return;
       }
       if (!res.ok) throw Error("Save failed");
-      const saved = Schema.decodeUnknownSync(Workspace.saved)(await res.json());
-      // A gap means another writer committed too. Fetch the combined tree.
-      if (
-        saved.revision === revision + 1 &&
-        !change.blocks.some(([a, b]) => b?.runId && b.runId !== a?.runId)
-      )
-        revision = saved.revision;
-      else revision = -1;
-      // Acknowledged: failing to clean up must not stall the changes behind it.
-      queue.shift();
-      await dropItem(key);
+      item.receipt = Schema.decodeUnknownSync(Workspace.saved)(
+        await res.json()
+      );
     }
+  }
+  // Advances the confirmed state, then retires what it now includes.
+  async function pull() {
+    const res = await fetch(
+      "/changes?since=" + cursor + "&epoch=" + encodeURIComponent(epoch)
+    );
+    if (res.status === 401) {
+      expired();
+      return;
+    }
+    if (!res.ok && res.status !== 410) throw Error("Read failed");
+    let dirty = new Set<string>();
+    const page =
+      res.status === 200
+        ? Schema.decodeUnknownSync(Workspace.page)(await res.json())
+        : undefined;
+    const contiguous =
+      page?.epoch === epoch &&
+      page.deltas.every((delta, i) => delta.revision === cursor + i + 1) &&
+      page.head === cursor + page.deltas.length;
+    if (res.status === 410 || (page && !contiguous)) {
+      dirty = load(await read());
+    } else if (page) {
+      for (const { put, del, roots } of page.deltas) {
+        for (const block of put) {
+          confirmed.blocks[block.id] = block;
+          dirty.add(block.id);
+        }
+        for (const id of del) {
+          delete confirmed.blocks[id];
+          dirty.add(id);
+        }
+        if (roots) confirmed = { roots, blocks: confirmed.blocks };
+      }
+      cursor = page.head;
+    }
+    const retired: string[] = [];
+    while (
+      queue[0]?.receipt?.epoch === epoch &&
+      queue[0].receipt.revision <= cursor
+    ) {
+      const { key, change } = queue.shift()!;
+      for (const id of blockIds(change)) dirty.add(id);
+      retired.push(key);
+    }
+    if (res.status !== 204 || retired.length) rebase(dirty);
+    // Acknowledged: failing to clean up must not stall the changes behind it.
+    await Promise.all(retired.map((key) => dropItem(key)));
   }
   const seed = () =>
     post("/workspace", JSON.stringify({ revision: 0, tree: initial }));
@@ -227,6 +389,9 @@ export async function connectWorkspace(
   async function restoreQueue() {
     const stuck: [string, string][] = [];
     for (const [key, body] of await readItems(prefix)) {
+      const [time, order] = key.slice(prefix.length).split("-");
+      stamp = Math.max(stamp, Number(time) || 0);
+      seq = Math.max(seq, (Number(order) || 0) + 1);
       try {
         const change = decodeChange(body);
         queue.push({ key, body, change, stored: Promise.resolve() });
@@ -267,7 +432,6 @@ export async function connectWorkspace(
 
   try {
     let snapshot = await read();
-    if (!snapshot) throw Error("Missing workspace");
     if (!snapshot.tree) {
       if (location.protocol === "https:") {
         status("Open Folio on your computer first to share its outlines.", [
@@ -295,14 +459,17 @@ export async function connectWorkspace(
         return null;
       }
       const res = await seed();
+      if (res.status === 426) {
+        outdated();
+        return null;
+      }
       if (!res.ok && res.status !== 409) throw Error("Migration failed");
       snapshot = await read();
     }
-    if (!snapshot?.tree) throw Error("Missing workspace");
-    latest = snapshot.tree;
-    revision = snapshot.revision;
+    const dirty = load(snapshot);
     // Send what earlier tabs queued first, so migration sees its effect.
     const stuck = await restoreQueue();
+    rebase(dirty);
     await send();
     if (paused) return null;
     if (location.protocol === "http:" && !damaged)
@@ -340,10 +507,8 @@ export async function connectWorkspace(
     else if (!damaged && localStorage.getItem(dismissed))
       await dropItem(dismissed);
     await offerUnsynced(stuck);
-    snapshot = (await read(snapshot.revision)) ?? snapshot;
-    if (!snapshot.tree) throw Error("Missing workspace");
-    latest = snapshot.tree;
-    revision = snapshot.revision;
+    await pull();
+    if (paused) return null;
     rest();
   } catch {
     status(
@@ -353,29 +518,16 @@ export async function connectWorkspace(
     return null;
   }
 
-  let listener: Listener | undefined;
   let active: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout>;
   let failures = 0;
   async function update() {
     await send();
     if (paused) return;
-    const res = await fetch("/workspace?since=" + revision);
-    if (res.status === 401) {
-      expired();
-      return;
-    }
-    if (!res.ok) throw Error("Read failed");
-    if (warned && !queue.length) {
+    await pull();
+    if (!paused && warned && !unsent().length) {
       warned = unstored = false;
       rest();
-    }
-    if (res.status === 204) return;
-    const incoming = Schema.decodeUnknownSync(Workspace.read)(await res.json());
-    if (incoming.tree && !queue.length) {
-      revision = incoming.revision;
-      latest = incoming.tree;
-      listener?.(latest);
     }
   }
   function sync() {
@@ -398,7 +550,7 @@ export async function connectWorkspace(
         // Back off while unreachable. Focus and "online" retry at once.
         const delay = failures
           ? Math.min(3000 * 2 ** (failures - 1), 30000)
-          : queue.length
+          : unsent().length
             ? 0
             : 900;
         if (!paused && listener) timer = setTimeout(sync, delay);
@@ -408,12 +560,24 @@ export async function connectWorkspace(
     try: async () => {
       sync();
       await active;
-      if (paused || queue.length) throw Error("Still queued");
+      if (paused || unsent().length) throw Error("Still queued");
     },
     catch: () => new SaveError({ message: "Unable to save request." }),
   });
+  // Takes a change planned against `tree`, which it returns updated.
+  function submit(change: Change) {
+    if (!change.roots && !change.blocks.length) return view;
+    view = show(view, enqueue(change));
+    sync();
+    return view;
+  }
   return {
-    tree: latest,
+    // Confirmed state plus queued changes.
+    get tree() {
+      return view;
+    },
+    submit,
+    // Resolves once the host has received every submitted change.
     flush: () =>
       drain.pipe(
         Effect.retry({
@@ -422,13 +586,9 @@ export async function connectWorkspace(
           while: () => !paused,
         })
       ),
+    // Temporary, for the React store: remove with its last caller.
     save(tree: Tree) {
-      if (tree === latest) return;
-      const change = diff(latest, tree);
-      latest = tree;
-      if (!change.roots && !change.blocks.length) return;
-      enqueue(change);
-      sync();
+      submit(diff(view, tree));
     },
     listen(fn: Listener) {
       listener = fn;

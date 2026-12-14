@@ -1,7 +1,7 @@
 import type { BlockSchema, TreeSchema } from "./workspace.ts";
 type Mutable<A> = { -readonly [K in keyof A]: A[K] };
 export type Block = Mutable<typeof BlockSchema.Type>;
-export type Tree = Omit<typeof TreeSchema.Type, "blocks"> & {
+export type Tree = Mutable<Omit<typeof TreeSchema.Type, "blocks">> & {
   blocks: Record<string, Block>;
 };
 export function runSettings(b: Block) {

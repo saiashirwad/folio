@@ -1,7 +1,16 @@
 import { Schema } from "effect";
 
 import { RunId } from "./contract.ts";
-import { intact, parents, type Tree, type Block } from "./tree.ts";
+import {
+  Conflict,
+  equal,
+  indexTree,
+  sameContent,
+  stage,
+  withoutSummary,
+  type Stage,
+} from "./indexed.ts";
+import { parents, type Tree, type Block } from "./tree.ts";
 import { BlockSchema } from "./workspace.ts";
 
 export const Change = Schema.Struct({
@@ -15,25 +24,6 @@ export const Change = Schema.Struct({
 });
 export type Change = typeof Change.Type;
 
-// Compares values as they are stored: neither key order nor an undefined field
-// matters. Effect's Equal caches by object pair, and blocks are edited in place.
-export function equal(a: unknown, b: unknown): boolean {
-  if (a === b) return true;
-  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
-  if (Array.isArray(a) || Array.isArray(b))
-    return (
-      Array.isArray(a) &&
-      Array.isArray(b) &&
-      a.length === b.length &&
-      a.every((item, i) => equal(item, b[i]))
-    );
-  const x = a as Record<string, unknown>,
-    y = b as Record<string, unknown>;
-  return (
-    Object.keys(x).every((key) => equal(x[key], y[key])) &&
-    Object.keys(y).every((key) => Object.hasOwn(x, key) || y[key] === undefined)
-  );
-}
 export function diff(before: Tree, after: Tree): Change {
   const blocks: [Block | null, Block | null][] = [];
   for (const id of new Set([
@@ -53,7 +43,7 @@ export function diff(before: Tree, after: Tree): Change {
   };
 }
 
-export class Conflict extends Error {}
+export { Conflict, equal };
 // Three-way merge of one ordered list. Inserts and removals from both editors
 // combine. Never silently overwrite or reorder another editor's work.
 function order(
@@ -99,9 +89,6 @@ function order(
   return result;
 }
 
-// What a branch summary stands for. Folding, run state and settings leave it valid.
-const content = (b: Block) => [b.text, b.heading, b.children];
-
 // A summary must not outlive the branch it describes, whether it is already shown
 // or still being written. Blocks are replaced, never mutated: `after` may share
 // them with `before`.
@@ -110,7 +97,7 @@ export function dropStaleSummaries(before: Tree, after: Tree) {
     stale = new Set<string>();
   for (const b of Object.values(after.blocks)) {
     const old = before.blocks[b.id];
-    if (old === b || (old && equal(content(old), content(b)))) continue;
+    if (old === b || (old && sameContent(old, b))) continue;
     for (
       let id: string | undefined = b.id;
       id && !stale.has(id);
@@ -120,38 +107,29 @@ export function dropStaleSummaries(before: Tree, after: Tree) {
   }
   for (const id of stale) {
     const was = before.blocks[id];
-    if (!was) continue;
-    const b = { ...after.blocks[id] };
-    if (b.summary !== undefined) {
-      delete b.summary;
-      if (b.collapsed) b.collapsed = false;
-    }
-    if (
-      was.state === "running" &&
-      was.runId === b.runId &&
-      was.rewrite?.mode === "summarize" &&
-      !was.rewrite.passage
-    )
-      b.staleRun = b.runId;
-    after.blocks[id] = b;
+    const next = was && withoutSummary(was, after.blocks[id]);
+    if (next) after.blocks[id] = next;
   }
 }
 
-export function applyChange(tree: Tree, change: Change): Tree {
-  const next: Tree = {
-    roots: change.roots ? order(...change.roots, tree.roots) : tree.roots,
-    blocks: { ...tree.blocks },
-  };
+// Merges a change into the staged tree, reading only the blocks it names, then
+// checks the result. Throws Conflict when the two histories cannot combine.
+export function merge(staged: Stage, change: Change) {
+  if (change.roots) {
+    const current = staged.roots(),
+      next = order(...change.roots, current);
+    if (!equal(next, current)) staged.setRoots(next);
+  }
   // A concurrent branch deletion may already have removed some of these
   // children. A child moved elsewhere still exists and must conflict.
   const removed = new Set<string>();
   for (const [a, b] of change.blocks)
-    if (a && !b && !tree.blocks[a.id]) removed.add(a.id);
+    if (a && !b && !staged.get(a.id)) removed.add(a.id);
   for (const [a, b] of change.blocks) {
     const id = a?.id ?? b?.id;
     if (!id || (b && id !== b.id) || Object.hasOwn(Object.prototype, id))
       throw new Conflict();
-    const current = next.blocks[id];
+    const current = staged.get(id);
     if (!a || !b || !current) {
       const prior =
         a && removed.size
@@ -162,9 +140,9 @@ export function applyChange(tree: Tree, change: Change): Tree {
           : a;
       if (a && !current && (!b || equal(prior, b))) continue;
       if (!equal(current ?? null, prior)) throw new Conflict();
-      if (b) next.blocks[id] = b;
+      if (b) staged.put(b);
       else if (current?.state === "running") throw new Conflict();
-      else delete next.blocks[id];
+      else staged.remove(id);
       continue;
     }
     const merged = {
@@ -197,11 +175,20 @@ export function applyChange(tree: Tree, change: Change): Tree {
       if (b[key] === undefined) delete merged[key];
       else Object.assign(merged, { [key]: b[key] });
     }
-    next.blocks[id] = merged;
+    staged.put(merged);
   }
   // Lists that merge cleanly can still leave a block in two places, below its own
   // descendant or below a deleted block: the two moves conflict.
-  if (!intact(next)) throw new Conflict();
-  dropStaleSummaries(tree, next);
-  return next;
+  staged.seal();
+}
+
+// The tree after `change`. `tree` and the blocks it keeps are left untouched.
+export function applyChange(tree: Tree, change: Change): Tree {
+  const staged = stage(indexTree(tree));
+  merge(staged, change);
+  const { put, del, roots = tree.roots } = staged.delta();
+  const blocks = { ...tree.blocks };
+  for (const id of del) delete blocks[id];
+  for (const b of put) blocks[b.id] = b;
+  return { roots, blocks };
 }

@@ -68,11 +68,31 @@ export const TreeSchema = Schema.Struct({
   roots: Schema.mutable(Schema.Array(Schema.String)),
   blocks: Schema.Record(Schema.String, BlockSchema),
 });
+// Sent as X-Folio-Protocol with every request that changes the workspace.
+export const protocol = "2";
+export const ReceiptSchema = Schema.Struct({
+  epoch: Schema.String,
+  revision: Schema.Int,
+});
+export const DeltaSchema = Schema.Struct({
+  revision: Schema.Int,
+  put: Schema.mutable(Schema.Array(BlockSchema)),
+  del: Schema.mutable(Schema.Array(Schema.String)),
+  roots: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
+});
 export const Workspace = {
   save: Schema.Struct({ revision: Schema.Int, tree: TreeSchema }),
+  // The epoch names one unbroken history. Revisions compare only within it.
   read: Schema.Struct({
+    epoch: Schema.String,
     revision: Schema.Int,
     tree: Schema.NullOr(TreeSchema),
   }),
-  saved: Schema.Struct({ revision: Schema.Int }),
+  saved: ReceiptSchema,
+  // Every revision after the reader's, in order and through `head`.
+  page: Schema.Struct({
+    epoch: Schema.String,
+    head: Schema.Int,
+    deltas: Schema.mutable(Schema.Array(DeltaSchema)),
+  }),
 };

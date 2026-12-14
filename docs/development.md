@@ -10,7 +10,7 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 - `src/client/state` holds device-independent session state and actions.
 - `src/client/web` binds React to that state and implements the browser view, local persistence and sync.
 - `src/cli` contains the CLI commands, which run on Bun or Node, and the macOS LaunchAgent configuration.
-- `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode.
+- `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode. The workspace stores one row per block and merges each change through an index, so an edit reads and writes only the blocks it names and their ancestor paths. [Migration and rollback](migration.md) covers the move from stored snapshots.
 - `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
 ## Checks

@@ -26,6 +26,7 @@ test("atomic snapshots keep metadata and reject stale or cyclic trees", (t) => {
   bad.blocks.r.children.push("r");
   assert.throws(() => store.save({ revision: 1, tree: bad }));
   assert.deepEqual(workspace("test", dir).read(), {
+    epoch: store.head().epoch,
     revision: 1,
     tree: sample,
   });

@@ -290,12 +290,12 @@ await test("a corrupt queued change is set aside and the rest still send", async
   });
   // Allow only the startup refresh, so the first render must already be current.
   let refreshes = 0;
-  await f.page.route("**/workspace?since=*", (r) =>
+  await f.page.route("**/changes?since=*", (r) =>
     refreshes++ ? r.abort() : r.continue()
   );
   await f.open();
   await row(f.page, "Queued earlier").waitFor();
-  await f.page.unroute("**/workspace?since=*");
+  await f.page.unroute("**/changes?since=*");
   await notice(f.page, /set aside/);
   assert.equal(f.text("s-a"), "Queued earlier");
   assert.equal((await storedKeys(f.page, f.keys.outbox)).length, 0);
