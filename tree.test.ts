@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  insert,
+  importAnswer,
+  move,
+  visible,
+  path,
+  promptFor,
+  type Tree,
+} from "./tree.ts";
+import { initialTree } from "./initial.ts";
+
+function fixture() {
+  const t: Tree = { blocks: {}, roots: [] };
+  insert(t, "root", "Topic", undefined, "root");
+  insert(t, "answer", "First", "root", "a");
+  insert(t, "answer", "Second", "root", "b");
+  insert(t, "question", "Why?", "b", "q");
+  return t;
+}
+test("moving a branch preserves descendants, order and zoom boundaries", () => {
+  const t = fixture();
+  move(t, "root", "b", "in");
+  assert.deepEqual(path(t, "q"), ["root", "a", "b", "q"]);
+  move(t, "a", "b", "out");
+  assert.deepEqual(path(t, "q"), ["root", "a", "b", "q"]);
+  move(t, "root", "b", "out");
+  move(t, "root", "b", "up");
+  assert.deepEqual(visible(t, "root"), ["root", "b", "q", "a"]);
+  t.blocks.b.collapsed = true;
+  assert.deepEqual(visible(t, "root"), ["root", "b", "a"]);
+  assert.deepEqual(visible(t, "b"), ["b", "q"]);
+});
+test("nested bullets, headings and fenced code become movable blocks", () => {
+  const t = fixture();
+  importAnswer(
+    t,
+    "q",
+    "# Main\n- Claim\n  - Detail\n  - Another\n- Code\n  ~~~ts\n  const x=0\n  ~~~\n- End",
+  );
+  const [heading] = t.blocks.q.children;
+  const [claim, code, end] = t.blocks[heading].children;
+  assert.equal(t.blocks[claim].children.length, 2);
+  assert.match(t.blocks[t.blocks[code].children[0]].text, /const x=0/);
+  assert.equal(t.blocks[end].text, "End");
+});
+test("the request uses the chosen branch, excludes siblings and follows edits", () => {
+  const t = fixture();
+  t.blocks.q.quote = "part";
+  const prompt = promptFor(t, "q");
+  assert.match(prompt, /Second/);
+  assert.match(prompt, /part/);
+  assert.doesNotMatch(prompt, /First/);
+  move(t, "root", "b", "in");
+  assert.match(promptFor(t, "q"), /First/);
+  const combined = insert(t, "root", "Compare");
+  combined.sources = ["a", "q"];
+  assert.match(promptFor(t, combined.id), /Why/);
+});
+test("preserve legacy replies attached to a sample passage", () => {
+  const t = initialTree([
+    { id: "intro", question: "Old", state: "ready", text: "## Title\nBody" },
+    {
+      id: "custom",
+      anchor: { parent: "intro", quote: "Body" },
+      question: "My question",
+      text: "Reply",
+      state: "ready",
+    },
+  ]);
+  assert.deepEqual(
+    path(t, "custom").map((id) => t.blocks[id].text),
+    ["Old", "Title", "Body", "My question"],
+  );
+});
+test("fresh requests have no hidden branch context or fixed word budget", () => {
+  const tree = fixture();
+  const q = insert(tree, "root", "How do I start a potato chip company?");
+  const prompt = promptFor(tree, q.id);
+  assert.doesNotMatch(prompt, /Context:|First|Second|\d+ words/);
+  assert.ok(prompt.endsWith(q.text));
+});
+test("parallel questions omit unfinished siblings and keep independent answer blocks", () => {
+  const tree = fixture();
+  const q2 = insert(tree, "question", "Another question", "b");
+  q2.state = "running";
+  assert.doesNotMatch(promptFor(tree, "q"), /Another question/);
+  importAnswer(tree, q2.id, "- Newer");
+  importAnswer(tree, "q", "- Older");
+  assert.equal(tree.blocks[tree.blocks.q.children[0]].text, "Older");
+  assert.equal(tree.blocks[q2.children[0]].text, "Newer");
+});
+test("the preview matches the prompt once its question is inserted", async () => {
+  const { formatPrompt } = await import("./tree.ts");
+  const t = fixture();
+  const preview = formatPrompt(t, "Can you elaborate?", "Second", ["b"]);
+  const q = insert(t, "question", "Can you elaborate?", "b");
+  q.quote = "Second";
+  assert.equal(promptFor(t, q.id), preview);
+});

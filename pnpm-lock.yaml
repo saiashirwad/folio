@@ -11,9 +11,6 @@ importers:
       '@fontsource-variable/dm-sans':
         specifier: 5.3.1
         version: 5.3.1
-      '@fontsource-variable/source-serif-4':
-        specifier: 5.3.2
-        version: 5.3.2
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -59,9 +56,6 @@ packages:
 
   '@fontsource-variable/dm-sans@5.3.1':
     resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
-
-  '@fontsource-variable/source-serif-4@5.3.2':
-    resolution: {integrity: sha512-Ln8jJcT7PsLnzDs2t3VdebJxi6VLGaRdHSpeuKq5rAj3i4hBLloJtC66t087eMi3SolETmmXKEh8XsmdmLopAg==}
 
   '@oxc-project/types@0.161.0':
     resolution: {integrity: sha512-9vJdwWhmlmA/bqykS4fdREI7aDvCjoYucXAB8ARsIZWFLx/1NeNXhTPgQab6ZuDp99exJXBlY1mY/oJf7rXYqg==}
@@ -836,8 +830,6 @@ packages:
 snapshots:
 
   '@fontsource-variable/dm-sans@5.3.1': {}
-
-  '@fontsource-variable/source-serif-4@5.3.2': {}
 
   '@oxc-project/types@0.161.0': {}
 
