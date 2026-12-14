@@ -1,16 +1,8 @@
 import { Schema } from "effect";
 
 import { RunId } from "./contract.ts";
-import {
-  Conflict,
-  equal,
-  indexTree,
-  sameContent,
-  stage,
-  withoutSummary,
-  type Stage,
-} from "./indexed.ts";
-import { parents, type Tree, type Block } from "./tree.ts";
+import { Conflict, equal, indexTree, stage, type Stage } from "./indexed.ts";
+import type { Tree, Block } from "./tree.ts";
 import { BlockSchema } from "./workspace.ts";
 
 export const Change = Schema.Struct({
@@ -87,29 +79,6 @@ function order(
     result.splice(anchor ? result.indexOf(anchor) + 1 : 0, 0, id);
   }
   return result;
-}
-
-// A summary must not outlive the branch it describes, whether it is already shown
-// or still being written. Blocks are replaced, never mutated: `after` may share
-// them with `before`.
-export function dropStaleSummaries(before: Tree, after: Tree) {
-  const parent = parents(after),
-    stale = new Set<string>();
-  for (const b of Object.values(after.blocks)) {
-    const old = before.blocks[b.id];
-    if (old === b || (old && sameContent(old, b))) continue;
-    for (
-      let id: string | undefined = b.id;
-      id && !stale.has(id);
-      id = parent.get(id)
-    )
-      stale.add(id);
-  }
-  for (const id of stale) {
-    const was = before.blocks[id];
-    const next = was && withoutSummary(was, after.blocks[id]);
-    if (next) after.blocks[id] = next;
-  }
 }
 
 // Merges a change into the staged tree, reading only the blocks it names, then
