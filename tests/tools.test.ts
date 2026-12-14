@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { Effect } from "effect";
+import { render } from "pele";
 
-import { formatPrompt } from "../src/domain/prompt.ts";
+import { diagramInstruction, formatPrompt } from "../src/domain/prompt.ts";
 import { withTools } from "../src/server/tools.ts";
 
 async function connect(url: string) {
@@ -109,4 +110,25 @@ test("the prompt describes only the current provider's command permissions", () 
   assert.match(prompt("go", false), /websearch.*No shell/);
   assert.match(prompt("codex", false), /web_search.*read-only sandbox/);
   assert.match(prompt("codex", true), /detached, writable worktree/);
+});
+
+test("each recommended Mermaid form renders with the installed Pele", () => {
+  for (const [kind, example] of [
+    [
+      "flowchart LR",
+      'A["a = 2"] --> M(("×"))\nB["b = 3"] --> M\nM --> D["d = 6"]',
+    ],
+    ["sequenceDiagram", "Client->>Server: Request"],
+    ["stateDiagram-v2", "[*] --> Open"],
+    ["erDiagram", "USER ||--o{ ORDER : places"],
+    ["classDiagram", "Base <|-- Child"],
+    ["mindmap", "  root\n    child"],
+    ["timeline", "  2024 : Start"],
+    ["gantt", "  Task :2026-01-01, 3d"],
+    ["xychart-beta", "  line [1,2,3]"],
+    ["sankey-beta", "\nInput,Output,42"],
+  ]) {
+    assert.ok(diagramInstruction.includes(kind));
+    assert.match(render(kind + "\n" + example).svg, /^<svg/, kind);
+  }
 });

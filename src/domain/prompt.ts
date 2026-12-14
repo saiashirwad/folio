@@ -3,9 +3,9 @@ import { isPlayground, parents, path, type Block, type Tree } from "./tree.ts";
 export const outlineInstruction =
   "Answer directly in conversational Markdown. Explain why in short paragraphs of one to three sentences. Use ## headings for longer answers, tables for comparisons, $...$ for inline math and $$ on separate lines for display math. Treat context as reference. Follow the final request.";
 export const diagramInstruction =
-  "Prefer Mermaid for diagrams, flows, trees and sequences. Use render_mermaid (Pele) or one mermaid fence. Use ASCII only when explicitly requested.";
+  "Prefer Mermaid via render_mermaid (Pele) or one mermaid fence. Use flowchart LR for computations and dependencies, sequenceDiagram for messages, stateDiagram-v2 for lifecycles, erDiagram for schemas, classDiagram for types, mindmap for concepts, timeline for events, gantt for schedules, xychart-beta for trends and sankey-beta for quantities in motion. Use ASCII only when explicitly requested.";
 export const visualInstruction =
-  "Render inline without an outer card, page padding, toolbar or reset button. Folio supplies reset. Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
+  "Keep the outer background transparent. No card, page padding, toolbar or reset button. Folio supplies reset. Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange. Label controls. For simulations update window.folioState with flat, public values like {steps,loss} for follow-ups.";
 export type Activity = NonNullable<Block["activity"]>;
 export const activities = {
   playground: {
