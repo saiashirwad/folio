@@ -35,7 +35,6 @@ export function bindPreferences({ registry }: Store) {
     (p) => {
       root.style.setProperty("--reading-width", p.width + "px");
       root.style.setProperty("--reading-size", p.size + "px");
-      root.dataset.tint = String(p.tint);
       root.dataset.wrap = String(p.wrap);
       Effect.runSync(
         Effect.try(() => {

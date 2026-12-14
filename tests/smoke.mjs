@@ -84,8 +84,22 @@ try {
       (scheme) => document.documentElement.style.colorScheme === scheme,
       colorScheme
     );
+    const guide = p
+      .locator('li[data-kind="question"] > .kids > .guide')
+      .first();
+    const line = await guide.evaluate((el) => {
+      const style = getComputedStyle(el, "::before");
+      return {
+        color: style.backgroundColor,
+        width: style.width,
+        height: parseFloat(style.height),
+      };
+    });
+    assert.equal(line.width, "1px");
+    assert.ok(line.height > 0);
+    assert.notEqual(line.color, await paper("Reply to First question"));
     assert.equal(await paper("Keep a history"), await paper("Deleting a word"));
-    assert.notEqual(
+    assert.equal(
       await paper("Keep a history"),
       await paper("Reply to First question")
     );

@@ -7,7 +7,7 @@
 Open **Settings** at the foot of the sidebar. Changes take effect immediately unless marked for startup.
 
 - **Appearance** remembers separate light and dark palettes. Choose **System** to switch automatically. Folio includes T3 Code, T3 Chat, Grove, Ocean, Ember and Iris. Switching themes preserves an open playground’s controls.
-- **Reading** adjusts text size, page width, branch tint, code wrapping and the layout used next time Folio opens. Appearance and reading settings stay in this browser and update across tabs.
+- **Reading** adjusts text size, page width, code wrapping and the layout used next time Folio opens. Appearance and reading settings stay in this browser and update across tabs.
 - **Agents** shares the composer’s provider and model choices for the current project in this browser. Write access always requires an explicit choice on a request.
 
 ## Reading and editing

@@ -200,14 +200,6 @@ export function Settings() {
                     </select>
                   </label>
                   <label>
-                    Tint reply branches
-                    <input
-                      type="checkbox"
-                      checked={p.tint}
-                      onChange={(e) => update({ tint: e.target.checked })}
-                    />
-                  </label>
-                  <label>
                     Wrap code lines
                     <input
                       type="checkbox"

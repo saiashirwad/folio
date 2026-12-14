@@ -15,7 +15,6 @@ export const Preferences = Schema.Struct({
   dark: Theme,
   size: Schema.Literals([15, 16.5, 18, 20]),
   width: Schema.Literals([700, 824, 980]),
-  tint: Schema.Boolean,
   wrap: Schema.Boolean,
   layout: Schema.Literals(["Steps", "Flat", "Focus"]),
 });
@@ -26,7 +25,6 @@ export const defaults: Preferences = {
   dark: "T3 Code",
   size: 16.5,
   width: 824,
-  tint: true,
   wrap: false,
   layout: "Steps",
 };

@@ -501,22 +501,6 @@ main {
 }
 .kids.top {
   padding-left: 0;
-  --paper: var(--bg);
-  --next-paper: color-mix(in oklab, var(--accent) 2%, var(--bg));
-}
-/* Only a new exchange switches paper. Headings and lists stay on the same sheet. */
-.kids.top,
-li[data-kind="question"] {
-  background: var(--paper);
-  border-radius: 6px;
-}
-.kids > ul {
-  --parent-paper: var(--paper);
-  --reply-paper: var(--next-paper);
-}
-li[data-kind="question"] {
-  --paper: var(--reply-paper);
-  --next-paper: var(--parent-paper);
 }
 .guide {
   position: absolute;
@@ -531,15 +515,14 @@ li[data-kind="question"] {
 .guide::before {
   content: "";
   width: 1px;
-  height: 100%;
-  background: var(--line);
+  background: var(--faint);
 }
 .guide:hover::before {
   width: 2px;
   background: var(--dim);
 }
 li[data-kind="question"] > .kids > .guide::before {
-  background: var(--agent-line);
+  background: color-mix(in oklab, var(--agent) 55%, var(--bg));
 }
 li[data-kind="question"] > .kids > .guide:hover::before {
   background: var(--agent);
@@ -558,7 +541,7 @@ li.running > .kids > .guide::before {
   display: flex;
   align-items: flex-start;
   border-radius: 5px;
-  --row: var(--paper, var(--bg));
+  --row: var(--bg);
   background: var(--row);
 }
 .row.active {
@@ -1191,9 +1174,6 @@ li[data-kind="answer"]
 li[data-indented="true"]:not([data-limit]) {
   margin-left: var(--step);
 }
-li[data-kind="question"] > .kids > .guide {
-  left: calc(var(--step) - 4px);
-}
 li[data-kind="answer"] > .row > .body {
   padding-block: 6px;
   font-size: var(--reading-size);
@@ -1259,7 +1239,7 @@ li[data-list]:has(+ li:not([data-list])) {
   margin-bottom: 6px;
 }
 .row[data-kind="answer"]:not(.selected) {
-  --row: var(--paper, var(--bg));
+  --row: var(--bg);
 }
 .row[data-kind="answer"] > :is(.fold, .dot) {
   opacity: 0;
@@ -1497,10 +1477,6 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   padding: 4px 9px;
 }
 
-:root[data-tint="false"] .kids.top {
-  --paper: var(--bg);
-  --next-paper: var(--bg);
-}
 :root[data-wrap="true"] .text .rich pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

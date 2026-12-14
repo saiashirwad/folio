@@ -7,7 +7,7 @@ import { paletteAtom } from "../state/themes.ts";
 import { Interactive } from "./Interactive.tsx";
 
 // CSS inheritance stops at the sandbox and at SVG image boundaries. Read
-// the actual reply color, including nesting, selection and the tint setting.
+// the row color so embedded visuals also match selection and theme changes.
 function usePaper(enabled: boolean) {
   const ref = useRef<HTMLElement>(null);
   const [paper, setPaper] = useState<string>();
@@ -17,7 +17,7 @@ function usePaper(enabled: boolean) {
     const row = ref.current.closest(".row") ?? root;
     const sync = () => setPaper(getComputedStyle(row).backgroundColor);
     const observer = new MutationObserver(sync);
-    observer.observe(root, { attributeFilter: ["style", "data-tint"] });
+    observer.observe(root, { attributeFilter: ["style"] });
     if (row !== root) observer.observe(row, { attributeFilter: ["class"] });
     sync();
     return () => observer.disconnect();

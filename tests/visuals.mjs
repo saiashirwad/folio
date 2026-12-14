@@ -213,10 +213,7 @@ try {
   await settings.getByText("Dark theme").waitFor();
   await checkTheme("dark");
   await click("Reading");
-  await settings.getByLabel("Tint reply branches").uncheck();
-  await checkTheme("dark");
-  await settings.getByLabel("Tint reply branches").check();
-  await checkTheme("dark");
+  assert.equal(await settings.getByLabel("Tint reply branches").count(), 0);
   await settings.getByLabel("Text size").selectOption("18");
   await settings.getByLabel("Page width").selectOption("700");
   await settings.getByLabel("Wrap code lines").check();
