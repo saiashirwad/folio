@@ -1,0 +1,67 @@
+import { Atom } from "effect/reactivity";
+import { formatPrompt } from "../../domain/prompt.ts";
+import type { Tree } from "../../domain/tree.ts";
+import { defaultModels, type Provider, type Session } from "./session.ts";
+
+export type Composer = {
+  target: string;
+  quote?: string;
+  mode: "ask" | "new" | "combine";
+};
+
+// Source state outlives its subscribers: actions read it between renders.
+const state = <A>(value: A) => Atom.keepAlive(Atom.make(value));
+
+export const treeAtom = state<Tree>({ blocks: {}, roots: [] });
+export const focusAtom = state("");
+export const activeAtom = state("");
+export const editingAtom = state<string | null>(null);
+export const composerAtom = state<Composer | null>(null);
+export const draftAtom = state("");
+export const selectedAtom = state<string[]>([]);
+export const providerAtom = state<Provider>("codex");
+export const modelsAtom = state(defaultModels);
+export const writeAtom = state(false);
+export const storageFullAtom = state(false);
+
+export const modelAtom = Atom.make((get) => get(modelsAtom)[get(providerAtom)]);
+
+export const sessionAtom = Atom.make((get): Session => ({
+  tree: get(treeAtom),
+  focus: get(focusAtom),
+  active: get(activeAtom),
+  provider: get(providerAtom),
+  models: get(modelsAtom),
+}));
+
+// Only computed while the preview is open.
+export const promptPreviewAtom = Atom.make((get) => {
+  const composer = get(composerAtom);
+  return formatPrompt(
+    get(treeAtom),
+    get(draftAtom).trim(),
+    composer?.quote,
+    composer?.mode === "ask"
+      ? [composer.target]
+      : composer?.mode === "combine"
+        ? get(selectedAtom)
+        : [],
+  );
+});
+
+// Composer-only atoms stay out of this snapshot so typing never invalidates every row.
+export type View = Tree & {
+  focus: string;
+  active: string;
+  selected: string[];
+  editing: string | null;
+  composer: Composer | null;
+};
+export const viewAtom = Atom.make((get): View => ({
+  ...get(treeAtom),
+  focus: get(focusAtom),
+  active: get(activeAtom),
+  selected: get(selectedAtom),
+  editing: get(editingAtom),
+  composer: get(composerAtom),
+}));

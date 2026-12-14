@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+
+// Passage selection inside one block's text offers "Ask about selection".
+export function usePick() {
+  const [pick, setPick] = useState<null | {
+    id: string;
+    quote: string;
+    x: number;
+    y: number;
+  }>(null);
+  useEffect(() => {
+    const owner = (n: Node | null) =>
+      (n instanceof Element ? n : n?.parentElement)
+        ?.closest(".text")
+        ?.closest<HTMLElement>("[data-block],[data-focus]");
+    const read = () => {
+      const s = getSelection();
+      if (!s || s.isCollapsed || !s.rangeCount) return setPick(null);
+      const a = owner(s.anchorNode);
+      const quote = s.toString().trim();
+      if (!a || a !== owner(s.focusNode) || !quote) return setPick(null);
+      const r = s.getRangeAt(0).getBoundingClientRect();
+      setPick({
+        id: (a.dataset.block || a.dataset.focus)!,
+        quote,
+        x: Math.min(Math.max(r.left + r.width / 2, 108), innerWidth - 108),
+        y: r.top < 48 ? r.bottom + 42 : r.top,
+      });
+    };
+    const clear = () => setPick(null);
+    document.addEventListener("selectionchange", read);
+    addEventListener("scroll", clear, true);
+    return () => {
+      document.removeEventListener("selectionchange", read);
+      removeEventListener("scroll", clear, true);
+    };
+  }, []);
+  return pick;
+}

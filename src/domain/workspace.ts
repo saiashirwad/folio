@@ -1,0 +1,42 @@
+import { Schema } from "effect";
+import { Ask } from "./contract.ts";
+
+export const BlockSchema = Schema.Struct({
+  id: Schema.String,
+  text: Schema.String,
+  kind: Schema.Literals(["root", "note", "question", "answer"]),
+  children: Schema.mutable(Schema.Array(Schema.String)),
+  heading: Schema.optional(
+    Schema.Number.check(
+      Schema.isInt(),
+      Schema.isBetween({ minimum: 1, maximum: 6 }),
+    ),
+  ),
+  marker: Schema.optional(Schema.String),
+  indented: Schema.optional(Schema.Boolean),
+  collapsed: Schema.optional(Schema.Boolean),
+  state: Schema.optional(Schema.Literals(["running", "error"])),
+  error: Schema.optional(Schema.String),
+  worktree: Schema.optional(Schema.String),
+  quote: Schema.optional(Schema.String),
+  sources: Schema.optional(Schema.mutable(Schema.Array(Schema.String))),
+  settings: Schema.optional(
+    Schema.Struct({
+      provider: Ask.input.fields.provider,
+      model: Schema.String,
+      write: Schema.Boolean,
+    }),
+  ),
+});
+export const TreeSchema = Schema.Struct({
+  roots: Schema.mutable(Schema.Array(Schema.String)),
+  blocks: Schema.Record(Schema.String, BlockSchema),
+});
+export const Workspace = {
+  save: Schema.Struct({ revision: Schema.Number, tree: TreeSchema }),
+  read: Schema.Struct({
+    revision: Schema.Number,
+    tree: Schema.NullOr(TreeSchema),
+  }),
+  saved: Schema.Struct({ revision: Schema.Number }),
+};

@@ -1,0 +1,120 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { once } from "node:events";
+import { http } from "../src/server/http.ts";
+import { pairing } from "../src/server/pair.ts";
+import { workspace } from "../src/server/workspace.ts";
+
+const sample = {
+  roots: ["r"],
+  blocks: {
+    r: { id: "r", kind: "root", text: "Topic", children: ["a"] },
+    a: { id: "a", kind: "answer", text: "Related", children: [], heading: 2 },
+  },
+};
+test("atomic snapshots keep metadata and reject stale or cyclic trees", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "folio-host-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const store = workspace("test", dir);
+  assert.equal(store.save({ revision: 0, tree: sample }), 1);
+  assert.equal(store.save({ revision: 0, tree: sample }), false);
+  const bad = structuredClone(sample);
+  bad.blocks.r.children.push("r");
+  assert.throws(() => store.save({ revision: 1, tree: bad }));
+  assert.deepEqual(workspace("test", dir).read(), {
+    revision: 1,
+    tree: sample,
+  });
+});
+test("only a paired device can read or change a private workspace", async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "folio-pair-"));
+  const auth = pairing();
+  const origin = "https://folio.example.test:8443";
+  const store = workspace("test", dir);
+  const server = http({ origin, auth, store, project: "test" });
+  t.after(() => {
+    server.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  const { port } = address;
+  const { request } = await import("node:http");
+  function send(route: string, body?: string, cookie = "", from = origin) {
+    return new Promise<{ status: number; cookie?: string; data: string }>(
+      (accept, reject) => {
+        const req = request(
+          {
+            host: "127.0.0.1",
+            port,
+            path: route,
+            method: body ? "POST" : "GET",
+            headers: {
+              host: new URL(origin).host,
+              origin: from,
+              cookie,
+              "content-type": "application/json",
+            },
+          },
+          (res) => {
+            let data = "";
+            res.on("data", (chunk) => (data += chunk));
+            res.on("end", () =>
+              accept({
+                status: res.statusCode!,
+                cookie: res.headers["set-cookie"]?.[0],
+                data,
+              }),
+            );
+          },
+        );
+        req.on("error", reject);
+        req.end(body);
+      },
+    );
+  }
+  for (const path of ["/project", "/workspace", "/ask"])
+    assert.equal(
+      (await send(path, path === "/ask" ? "{}" : undefined)).status,
+      401,
+    );
+  const code = auth.rotate();
+  assert.equal((await send("/pair", "code=wrong")).status, 403);
+  const paired = await send("/pair", "code=" + code);
+  assert.equal(paired.status, 303);
+  assert.match(paired.cookie!, /HttpOnly; Secure; SameSite=Strict/);
+  assert.equal((await send("/pair", "code=" + code)).status, 403);
+  const cookie = paired.cookie!.split(";")[0];
+  assert.equal((await send("/project", undefined, cookie)).status, 200);
+  const payload = JSON.stringify({ revision: 0, tree: sample });
+  assert.equal((await send("/workspace", payload, cookie)).status, 409);
+  assert.equal(store.save(JSON.parse(payload)), 1);
+  assert.equal(
+    (await send("/workspace", payload, cookie, "https://other.invalid")).status,
+    403,
+  );
+  assert.equal((await send("/workspace", payload, cookie)).status, 409);
+  assert.equal(
+    (await send("/workspace?since=1", undefined, cookie)).status,
+    204,
+  );
+  assert.equal(
+    (
+      await send(
+        "/workspace",
+        JSON.stringify({ revision: 1, tree: sample }),
+        cookie,
+      )
+    ).status,
+    200,
+  );
+  assert.equal(
+    JSON.parse((await send("/workspace", undefined, cookie)).data).revision,
+    2,
+  );
+});

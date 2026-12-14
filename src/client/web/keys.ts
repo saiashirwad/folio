@@ -1,0 +1,91 @@
+import { parents, visible } from "../../domain/tree.ts";
+import {
+  activeAtom,
+  composerAtom,
+  editingAtom,
+  focusAtom,
+  selectedAtom,
+  treeAtom,
+} from "../state/atoms.ts";
+import type { Store } from "../state/store.ts";
+
+// Outline shortcuts. Returns the unsubscribe.
+export function bindKeys({ registry, actions }: Store) {
+  function keys(e: KeyboardEvent) {
+    if (e.defaultPrevented || e.isComposing) return;
+    const mod = e.metaKey || e.ctrlKey;
+    const tree = registry.get(treeAtom);
+    const focus = registry.get(focusAtom);
+    const active = registry.get(activeAtom);
+    const busy = registry.get(composerAtom) || registry.get(editingAtom);
+    if (e.key === "Escape") {
+      if (busy) actions.cancel();
+      else if (registry.get(selectedAtom).length) actions.clearSelection();
+      else {
+        const p = parents(tree).get(focus);
+        if (p) actions.zoom(p);
+      }
+      return;
+    }
+    if (
+      busy ||
+      (e.target as HTMLElement)?.closest(
+        "textarea,input,select,[contenteditable=true]",
+      )
+    )
+      return;
+    if (mod && e.key !== "Enter" && e.key !== " ") return;
+    const list = visible(tree, focus),
+      i = list.indexOf(active),
+      b = tree.blocks[active];
+    if (!b) return;
+    switch (e.key) {
+      case "ArrowUp":
+      case "ArrowDown": {
+        const up = e.key === "ArrowUp";
+        if (e.altKey) actions.move(active, up ? "up" : "down");
+        else actions.cursor(list[i + (up ? -1 : 1)] || active);
+        break;
+      }
+      case "ArrowLeft":
+        if (active !== focus && b.children.length && !b.collapsed)
+          actions.toggle(active);
+        else if (active !== focus) actions.cursor(parents(tree).get(active)!);
+        else {
+          const p = parents(tree).get(active);
+          if (p) actions.zoom(p);
+        }
+        break;
+      case "ArrowRight":
+        if (b.collapsed && active !== focus) actions.toggle(active);
+        else if (b.children.length) actions.cursor(b.children[0]);
+        break;
+      case "Enter":
+        if (mod && !e.shiftKey) actions.zoom(active);
+        else actions.add(active, e.shiftKey);
+        break;
+      case "Tab":
+        actions.move(active, e.shiftKey ? "out" : "in");
+        break;
+      case " ":
+        if (mod || e.shiftKey) actions.select(active);
+        else actions.toggle(active);
+        break;
+      case "a":
+        actions.ask(active);
+        break;
+      case "e":
+        actions.edit(active);
+        break;
+      case "Delete":
+      case "Backspace":
+        actions.remove(active);
+        break;
+      default:
+        return;
+    }
+    e.preventDefault();
+  }
+  window.addEventListener("keydown", keys);
+  return () => window.removeEventListener("keydown", keys);
+}

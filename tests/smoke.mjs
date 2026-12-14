@@ -10,6 +10,7 @@ try {
       console.log(m.text().slice(0, 250));
   });
   p.on("pageerror", (e) => errors.push(e.message));
+  await p.route("**/workspace*", (route) => route.fulfill({ status: 204 }));
   const pending = [];
   await p.route("**/ask", (route) => {
     pending.push(route);
@@ -174,32 +175,30 @@ try {
   await p.locator(".composer textarea").fill("Test structured replies");
   await p.locator(".composer textarea").press("Enter");
   for (let i = 0; i < 40 && pending.length < 5; i++) await p.waitForTimeout(30);
-  await pending
-    .at(-1)
-    .fulfill({
-      json: {
-        text: [
-          "## Processing",
-          "",
-          "~~~mermaid",
-          "flowchart LR",
-          "  A[Read] --> B[Ask]",
-          "~~~",
-          "",
-          "~~~ts",
-          "const a = 42",
-          "",
-          "console.log(a)",
-          "~~~",
-          "",
-          "~~~text",
-          "A---B",
-          "|   |",
-          "C---D",
-          "~~~",
-        ].join("\n"),
-      },
-    });
+  await pending.at(-1).fulfill({
+    json: {
+      text: [
+        "## Processing",
+        "",
+        "~~~mermaid",
+        "flowchart LR",
+        "  A[Read] --> B[Ask]",
+        "~~~",
+        "",
+        "~~~ts",
+        "const a = 42",
+        "",
+        "console.log(a)",
+        "~~~",
+        "",
+        "~~~text",
+        "A---B",
+        "|   |",
+        "C---D",
+        "~~~",
+      ].join("\n"),
+    },
+  });
   await p.waitForFunction(
     () => document.querySelector(".rich img")?.naturalWidth > 0,
     undefined,
@@ -213,6 +212,14 @@ try {
     await p.locator(".rich pre").first().innerText(),
     "const a = 42\n\nconsole.log(a)",
   );
+  const codeRow = row("console.log(a)");
+  await codeRow.hover();
+  await codeRow.getByRole("button", { name: "Edit paragraph" }).click();
+  const editor = p.getByLabel("Edit block");
+  await editor.press("ArrowUp");
+  await editor.press("Enter");
+  await editor.press("Meta+Enter");
+  assert.equal(await p.locator(".rich").count(), 3);
   await p
     .locator(".row[data-heading],li[data-heading] > .row")
     .first()
@@ -221,7 +228,7 @@ try {
   assert.equal(await p.locator(".rich").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Fold, zoom, add, indent, outdent, reload, parallel replies, nested import and mobile width passed",
+    "Reading, editing, parallel replies, structured blocks, Mermaid, migration, and mobile layout passed",
   );
 } finally {
   await b.close();

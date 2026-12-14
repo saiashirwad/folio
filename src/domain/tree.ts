@@ -1,0 +1,69 @@
+import type { BlockSchema, TreeSchema } from "./workspace.ts";
+type Mutable<A> = { -readonly [K in keyof A]: A[K] };
+export type Block = Mutable<typeof BlockSchema.Type>;
+export type Tree = Omit<typeof TreeSchema.Type, "blocks"> & {
+  blocks: Record<string, Block>;
+};
+export type Direction = "up" | "down" | "in" | "out";
+// A submitted question's answer blocks are its children. state, settings, worktree live on question / root.
+export function insert(
+  tree: Tree,
+  kind: Block["kind"],
+  text: string,
+  parent?: string,
+  id: string = crypto.randomUUID(),
+) {
+  const b: Block = { kind, id, text, children: [] };
+  tree.blocks[id] = b;
+  if (parent) tree.blocks[parent].children.push(id);
+  else tree.roots.unshift(id);
+  return b;
+}
+export function parents(tree: Tree) {
+  const map = new Map<string, string>();
+  for (const b of Object.values(tree.blocks))
+    for (const id of b.children) map.set(id, b.id);
+  return map;
+}
+export function path(tree: Tree, id: string) {
+  const parent = parents(tree),
+    ids = [id];
+  while (parent.has(ids[0])) ids.unshift(parent.get(ids[0])!);
+  return ids;
+}
+export function visible(tree: Tree, focus: string, includeFolded = false) {
+  const list: string[] = [];
+  function visit(id: string) {
+    list.push(id);
+    const b = tree.blocks[id];
+    if (includeFolded || !b.collapsed || id === focus)
+      b.children.forEach(visit);
+  }
+  visit(focus);
+  return list;
+}
+export function move(tree: Tree, focus: string, id: string, dir: Direction) {
+  if (id === focus) return;
+  const parent = parents(tree),
+    p = parent.get(id);
+  if (!p) return;
+  const siblings = tree.blocks[p].children,
+    i = siblings.indexOf(id);
+  if (dir === "in") {
+    if (i === 0) return;
+    const prev = tree.blocks[siblings[i - 1]];
+    prev.collapsed = false;
+    tree.blocks[id].indented = true;
+    prev.children.push(...siblings.splice(i, 1));
+  } else if (dir === "out") {
+    const gp = parent.get(p);
+    if (!gp || p === focus) return;
+    tree.blocks[id].indented = false;
+    const group = tree.blocks[gp].children;
+    group.splice(group.indexOf(p) + 1, 0, ...siblings.splice(i, 1));
+  } else {
+    const to = i + (dir === "up" ? -1 : 1);
+    if (to >= 0 && to < siblings.length)
+      siblings.splice(to, 0, ...siblings.splice(i, 1));
+  }
+}

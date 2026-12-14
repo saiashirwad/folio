@@ -1,0 +1,354 @@
+import { Atom, AtomRegistry } from "effect/reactivity";
+import type { RequestData } from "../../domain/contract.ts";
+import { importAnswer } from "../../domain/markdown.ts";
+import { promptFor } from "../../domain/prompt.ts";
+import {
+  insert,
+  move,
+  parents,
+  path,
+  visible,
+  type Direction,
+  type Tree,
+} from "../../domain/tree.ts";
+import {
+  activeAtom,
+  composerAtom,
+  draftAtom,
+  editingAtom,
+  focusAtom,
+  modelAtom,
+  modelsAtom,
+  providerAtom,
+  selectedAtom,
+  treeAtom,
+  writeAtom,
+} from "./atoms.ts";
+import { settle, type Provider, type Session } from "./session.ts";
+
+// What the store needs from its host. The browser adapter lives in web/ports.ts.
+export type Ports = {
+  // Rejects with an Error whose message is shown on the question.
+  ask(
+    request: RequestData,
+    signal: AbortSignal,
+  ): Promise<{ text: string; worktree?: string }>;
+  confirm(message: string): boolean;
+  alert(message: string): void;
+  // Bring a block into view after the next paint.
+  reveal(id: string): void;
+  scrollTop(): number;
+  scrollTo(top: number): void;
+};
+
+export type Actions = {
+  zoom(id: string): void;
+  toggle(id: string): void;
+  activate(id: string): void;
+  // Activate and bring into view.
+  cursor(id: string): void;
+  select(id: string): void;
+  clearSelection(): void;
+  // edit(id) starts editing, edit(id, text) commits.
+  edit(id: string, text?: string): void;
+  add(id: string, child: boolean, quote?: string): void;
+  move(id: string, dir: Direction): void;
+  remove(id: string): void;
+  ask(id: string, quote?: string): void;
+  submit(): void;
+  cancel(): void;
+  stop(id: string): void;
+  retry(id: string): void;
+  // New root uses the prompt as title.
+  newRoot(): void;
+  combine(): void;
+  setProvider(p: Provider): void;
+  setModel(m: string): void;
+  setWrite(w: boolean): void;
+  setDraft(text: string): void;
+  // Adopt a tree from another device.
+  replaceTree(tree: Tree): void;
+};
+export type Store = {
+  project: string;
+  registry: AtomRegistry.AtomRegistry;
+  actions: Actions;
+};
+
+export function createStore(
+  project: string,
+  session: Session,
+  ports: Ports,
+): Store {
+  const registry = AtomRegistry.make({
+    initialValues: [
+      [treeAtom, session.tree],
+      [focusAtom, session.focus],
+      [activeAtom, session.active],
+      [providerAtom, session.provider],
+      [modelsAtom, session.models],
+    ],
+  });
+  const jobs = new Map<string, AbortController>();
+  const scrolled: Record<string, number> = {};
+  const tree = () => registry.get(treeAtom);
+  const focus = () => registry.get(focusAtom);
+
+  function change(fn: (t: Tree) => void) {
+    const t = structuredClone(tree());
+    fn(t);
+    registry.set(treeAtom, t);
+  }
+  function activate(id: string) {
+    registry.set(activeAtom, id);
+  }
+  function cursor(id: string) {
+    activate(id);
+    ports.reveal(id);
+  }
+  function cancel() {
+    const editing = registry.get(editingAtom);
+    const b = editing ? tree().blocks[editing] : undefined;
+    if (editing && !b?.text && !b?.children.length) actions.remove(editing);
+    registry.set(editingAtom, null);
+    registry.set(composerAtom, null);
+    registry.set(draftAtom, "");
+    registry.set(writeAtom, false);
+  }
+  function zoom(id: string) {
+    if (!tree().blocks[id]) return;
+    scrolled[focus()] = ports.scrollTop();
+    cancel();
+    registry.set(focusAtom, id);
+    activate(id);
+    ports.scrollTo(scrolled[id] || 0);
+  }
+  function launch(id: string) {
+    if (jobs.has(id)) return;
+    const settings = tree().blocks[id].settings || {
+      provider: registry.get(providerAtom),
+      model: registry.get(modelAtom),
+      write: false,
+    };
+    const prompt = promptFor(tree(), id);
+    const controller = new AbortController();
+    jobs.set(id, controller);
+    change((t) =>
+      Object.assign(t.blocks[id], {
+        state: "running",
+        error: undefined,
+        settings,
+        collapsed: false,
+      }),
+    );
+    void (async () => {
+      try {
+        const answer = await ports.ask(
+          { ...settings, prompt },
+          controller.signal,
+        );
+        change((t) => {
+          const q = t.blocks[id];
+          if (!q) return;
+          q.state = undefined;
+          q.worktree = answer.worktree;
+          importAnswer(t, id, answer.text);
+        });
+      } catch (e) {
+        const error = controller.signal.aborted
+          ? settings.write
+            ? "Stopped. Check ~/.folio/worktrees for partial edits."
+            : "Stopped."
+          : e instanceof Error
+            ? e.message
+            : String(e);
+        change((t) => {
+          if (t.blocks[id])
+            Object.assign(t.blocks[id], { state: "error", error });
+        });
+      } finally {
+        jobs.delete(id);
+      }
+    })();
+  }
+
+  const actions: Actions = {
+    zoom,
+    activate,
+    cursor,
+    cancel,
+    setDraft: (text) => registry.set(draftAtom, text),
+    setWrite: (w) => registry.set(writeAtom, w),
+    setProvider(p) {
+      registry.set(providerAtom, p);
+      registry.set(writeAtom, false);
+    },
+    setModel(m) {
+      registry.update(modelsAtom, (models) => ({
+        ...models,
+        [registry.get(providerAtom)]: m,
+      }));
+    },
+    toggle(id) {
+      if (id === focus()) return;
+      if (path(tree(), registry.get(activeAtom)).includes(id)) activate(id);
+      change((t) => {
+        t.blocks[id].collapsed = !t.blocks[id].collapsed;
+      });
+    },
+    select(id) {
+      registry.update(selectedAtom, (ids) =>
+        ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id],
+      );
+    },
+    clearSelection: () => registry.set(selectedAtom, []),
+    edit(id, text) {
+      if (text === undefined) {
+        activate(id);
+        registry.set(editingAtom, id);
+        return;
+      }
+      if (tree().blocks[id])
+        change((t) => {
+          const b = t.blocks[id];
+          const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
+          if (heading) {
+            b.heading = heading[1].length;
+            b.text = heading[2];
+          } else if (text.trim()) {
+            b.text = text.trim();
+            delete b.heading;
+          }
+        });
+      registry.set(editingAtom, null);
+    },
+    add(id, child, quote) {
+      const p = child || id === focus() ? id : parents(tree()).get(id)!;
+      const k = crypto.randomUUID();
+      change((t) => {
+        const parent = t.blocks[p];
+        parent.collapsed = false;
+        const note = insert(t, "note", "", p, k);
+        if (quote) {
+          note.quote = quote;
+          parent.children.pop();
+          parent.children.unshift(k);
+        }
+        if (p !== id) {
+          parent.children.pop();
+          parent.children.splice(parent.children.indexOf(id) + 1, 0, k);
+        }
+      });
+      cursor(k);
+      registry.set(editingAtom, k);
+    },
+    move(id, dir) {
+      change((t) => move(t, focus(), id, dir));
+      cursor(id);
+    },
+    remove(id) {
+      const t = tree();
+      const p = parents(t).get(id);
+      if (!p || id === focus()) return;
+      const removed = visible(t, id, true);
+      if (removed.some((k) => jobs.has(k))) {
+        ports.alert("Stop running requests in this branch before deleting it.");
+        return;
+      }
+      if (
+        t.blocks[id].text &&
+        !ports.confirm("Delete this block and its descendants?")
+      )
+        return;
+      change((next) => {
+        next.blocks[p].children = next.blocks[p].children.filter(
+          (k) => k !== id,
+        );
+        for (const k of removed) delete next.blocks[k];
+        for (const b of Object.values(next.blocks))
+          if (b.sources)
+            b.sources = b.sources.filter((k) => !removed.includes(k));
+      });
+      registry.update(selectedAtom, (ids) =>
+        ids.filter((k) => !removed.includes(k)),
+      );
+      activate(p);
+      registry.set(editingAtom, null);
+    },
+    ask(id, quote) {
+      cancel();
+      activate(id);
+      change((t) => {
+        t.blocks[id].collapsed = false;
+      });
+      registry.set(composerAtom, { mode: "ask", target: id, quote });
+    },
+    newRoot() {
+      cancel();
+      registry.set(composerAtom, { mode: "new", target: focus() });
+    },
+    combine() {
+      if (!registry.get(selectedAtom).length) return;
+      cancel();
+      registry.set(
+        draftAtom,
+        "Bring these ideas together. Where do they agree, and what should I explore next?",
+      );
+      registry.set(composerAtom, { mode: "combine", target: focus() });
+    },
+    submit() {
+      // Read everything first: zoom and cancel below reset the composer.
+      const composer = registry.get(composerAtom);
+      const draft = registry.get(draftAtom).trim();
+      if (!composer || !draft) return;
+      const selected = registry.get(selectedAtom);
+      const settings = {
+        provider: registry.get(providerAtom),
+        model: registry.get(modelAtom).trim(),
+        write: registry.get(writeAtom),
+      };
+      const parent = composer.mode === "ask" ? composer.target : undefined;
+      const k = crypto.randomUUID();
+      change((t) => {
+        const q = insert(t, parent ? "question" : "root", draft, parent, k);
+        if (parent) {
+          const list = t.blocks[parent].children;
+          list.pop();
+          list.unshift(k);
+        }
+        q.settings = settings;
+        q.quote = composer.quote;
+        if (composer.mode === "combine") q.sources = selected;
+      });
+      if (!parent) {
+        zoom(k);
+        registry.set(selectedAtom, []);
+      } else {
+        cancel();
+        cursor(k);
+      }
+      launch(k);
+    },
+    retry: launch,
+    stop(id) {
+      jobs.get(id)?.abort();
+    },
+    replaceTree(next) {
+      const has = (id: string | null | undefined) => !!id && !!next.blocks[id];
+      const view = settle(next, focus(), registry.get(activeAtom));
+      if (!has(registry.get(editingAtom))) registry.set(editingAtom, null);
+      if (!has(registry.get(composerAtom)?.target))
+        registry.set(composerAtom, null);
+      registry.update(selectedAtom, (ids) =>
+        ids.every(has) ? ids : ids.filter(has),
+      );
+      // Blocks another device is still running stay running: they are not ours to fail.
+      Atom.batch(() => {
+        registry.set(treeAtom, next);
+        registry.set(focusAtom, view.focus);
+        registry.set(activeAtom, view.active);
+      });
+    },
+  };
+  return { project, registry, actions };
+}

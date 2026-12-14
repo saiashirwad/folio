@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
-import { GO_CONFIG, run } from "./runner.ts";
+import { GO_CONFIG, run } from "../src/server/runner.ts";
 
 // Fake `codex` and `opencode` on PATH stand in for the real CLIs: no network, no paid calls.
 const root = realpathSync(mkdtempSync(join(tmpdir(), "folio-runner-")));

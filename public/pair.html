@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <title>Pair Folio</title>
+    <style>
+      body {
+        background: #fafbfc;
+        color: #1c2028;
+        font: 16px/1.55 system-ui;
+        padding: 10vh 6vw;
+        margin: auto;
+        max-width: 23rem;
+      }
+      img {
+        border-radius: 14px;
+      }
+      h1 {
+        font-size: 26px;
+        letter-spacing: -0.04em;
+      }
+      p {
+        color: #4b5262;
+      }
+      input,
+      button {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        font: inherit;
+        padding: 12px;
+        margin: 8px 0 18px;
+        border: 1px solid #cfd5df;
+        border-radius: 8px;
+      }
+      button {
+        background: #234ab8;
+        color: white;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <img width="54" src="/icon-192.png" alt="" />
+    <h1>Connect to Folio</h1>
+    <p>
+      Enter the code shown by Folio on your computer. Pair only a device you
+      trust with access to your project and agents.
+    </p>
+    <form action="/pair" method="post">
+      <label
+        >Pairing code<input
+          name="code"
+          required
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false" /></label
+      ><button>Connect</button>
+    </form>
+  </body>
+</html>

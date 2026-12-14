@@ -1,12 +1,29 @@
 # Folio
 
-A local outliner for thinking with agents. Run `pnpm install` and `pnpm dev` with Node 24.22+ or 26. Open http://127.0.0.1:4317. To work against a different local project, start with `FOLIO_PROJECT=/absolute/path/to/repo pnpm dev`. Restart after source changes. The server serves the built client on loopback.
+Folio is a personal reading and coding workspace. Answers read as prose. Select a passage to ask an agent a question or start an outline of your own. Follow-ups live under the passage, and each can become a new reading view.
 
-## Try it
+## Run locally
 
-Start with **New topic**. Answers read as short paragraphs under headings, with room for examples, tables and code. A heading and its paragraphs share the same left edge. Select text inside a paragraph and choose **Ask** for a follow-up, or **Start outline** for a local note with the passage attached. Only the branches you create need extra indentation.
+Use Node 24.22+ or 26 and pnpm. Run `pnpm install`, then `pnpm dev` and visit http://127.0.0.1:4317. To inspect a different local checkout, start with `FOLIO_PROJECT=/absolute/path/to/repo pnpm dev`. The server serves a production build on loopback. Restart to pick up source changes.
 
-Each paragraph is still editable. Hover for controls or use the shortcuts below. Type `## Heading` in a block to create a heading at any depth. System dictation works in text fields.
+The default is a local SPA. Before sharing a project, outlines live only in browser storage for that origin and project. Use one tab. Clearing browser data loses unsynced work.
+
+## Pair a phone
+
+Phone mode uses [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) for private HTTPS. The agent CLIs and project files stay on your computer. No public tunnel is needed.
+
+1. Connect the computer and phone to the same tailnet. Allow HTTPS for Serve if prompted by Tailscale. Use an available tailnet port 8443. Stop any existing Folio server for this project, then run `pnpm phone` with the same project path and port as before.
+2. Open or refresh the desktop URL in the original browser profile first. This seeds the shared workspace from that browser. The desktop server stores a project-specific snapshot under `~/.folio/projects/`. Future local runs also use that snapshot. A new browser will have an empty personal history, so check the desktop view first.
+3. Open the printed HTTPS address on your phone. Choose **Add to Home Screen** or **Install app** from your browser. Launch Folio from the home screen and enter the single-use code printed in the computer terminal. A code lasts ten minutes. Press Enter in that terminal for another code.
+4. Keep Folio and Tailscale running. Ctrl+C ends the server and its foreground proxy. Restarting requires a new pairing. Closing the app can interrupt requests. Offline navigation shows a reconnect page.
+
+Pairing gives access to the entire chosen workspace, agent subscriptions and Codex worktree execution. Pair only a trusted phone. The remote port requires an authenticated cookie, including for project metadata and sync. The local browser on the Mac uses a separate loopback listener. No password or model key goes into the app URL.
+
+The devices share the tree, including folds. Cursor, focus and model choices are local. Sync checks for changes every few seconds and saves edits immediately. Finish editing on one device before switching. If two devices write the same revision, the second save stops and offers a JSON download. There is no automatic merge. Reloading reads the computer’s version. The host accepts snapshots up to 10 million characters.
+
+## Reading and editing
+
+Use **New topic** for a fresh request. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
 
 | Outside an editor | Action |
 | --- | --- |
@@ -14,32 +31,31 @@ Each paragraph is still editable. Hover for controls or use the shortcuts below.
 | Space | Fold or expand a branch |
 | ← / → | Fold or go to parent, expand or go to first child |
 | Enter / Shift+Enter | Insert sibling / child |
-| Tab / Shift+Tab | Indent / outdent with all descendants |
+| Tab / Shift+Tab | Indent / outdent with descendants |
 | Option+↑ / Option+↓ | Reorder siblings |
 | E / A | Edit / ask |
 | Cmd+Enter / Escape | Zoom into a branch / go up one level |
 | Shift+Space | Select or deselect for a combined request |
 
-Select blocks across branches and combine them into a fresh outline. The new root keeps links to its sources. Questions capture the branch context at send time. Moving a block affects future requests. Replies already in flight still attach to the same question by ID.
+Type `## Heading` in a block to create a heading. Markdown tables, fenced code and diagrams are single blocks. Use a `mermaid` fence to render diagrams or a `text` fence to preserve ASCII drawings. Use **Source** to inspect a diagram and **Copy** for raw code. Invalid diagrams show the source. Inside fenced code and pipe tables, Enter inserts a line. Cmd/Ctrl+Enter saves.
 
-## What agents see
+## Agent execution
 
-Open **Preview prompt** before sending to inspect the text Folio passes to the CLI. The shared instruction is `outlineInstruction` in [tree.ts](./tree.ts). The app appends the chosen branch and its ancestors, or each selected branch and its ancestors for a combined request, then any selected passage and the user's request. There is no application word limit. A new standalone outline receives only the instruction and request. Markdown paragraphs, lists, headings, tables and fenced code are converted to editable blocks.
+- Codex uses the CLI’s ChatGPT login (`codex login`). OpenCode Go uses your installed `opencode` and Go credentials. Check `opencode auth list` and `opencode models`. Models are editable.
+- Open **Preview prompt** to inspect what Folio sends. A single follow-up includes its branch and ancestors. Combined requests include each selected branch and its ancestors. A fresh topic starts with only a formatting instruction and your request. The CLI may supply its own instructions and tools. Use trusted projects and avoid sensitive inputs.
+- Read-only by default. Go permits file reads. Codex optionally creates a detached worktree from committed HEAD in `~/.folio/worktrees`. Uncommitted edits and changes in other worktrees are excluded. Review and clean up worktrees manually. No automatic merge. Stop targets the direct CLI process. Check `git worktree list` after interruptions. CLI permissions are not a VM.
+- Requests are independent. Replies attach by ID even if they arrive out of order. Reloading can interrupt a run. Large requests may exceed CLI, browser, provider or request limits. No streaming or automatic compaction.
 
-For comparison, the previous reading-page prototype prepended the following text even to new pages.
+## Layout
 
-> Write a self-contained Markdown reading page. Begin with a short # title, then a direct one-sentence answer, then descriptive ## sections if needed. Keep passage replies brief unless asked. Treat supplied background as reference material. Follow the final request.
+The design borrows the shared Effect contracts and separate handlers from [RAT Stack](https://github.com/joelhooks/rat-stack). The client uses React and the Atom registry built into `effect/reactivity`.
 
-The first load imports older local pages and preserves the original storage separately. A passage question is placed under a matching block if possible, otherwise under the original page with its quote.
-
-## Local execution
-
-- Codex uses the CLI's stored ChatGPT login (`codex login`). OpenCode Go uses the local `opencode` installation and its Go credentials. Check `opencode auth list` and `opencode models`. The model field is editable. No credentials go through the browser.
-- Content is sent to the chosen provider. Agents can inspect the project. Use trusted local projects and avoid sensitive inputs. CLI permissions are not a VM.
-- Read-only by default. The Go agent permits file reads and denies other actions. Codex optionally works in a fresh detached Git worktree under ~/.folio/worktrees, based on committed HEAD. Uncommitted edits and previous worktrees are excluded. Changes remain there for manual review. No automatic merge or cleanup. Check `git worktree list` after interruptions. Stop targets the direct CLI process.
-- Outlines live in browser localStorage per project and origin. Use one tab. Clearing browser data loses them. Reloading interrupts jobs. Large documents may hit storage, CLI argument, request (500,000 characters) or model limits. No streaming or automatic context compaction.
-- Adapted the [RAT Stack](https://github.com/joelhooks/rat-stack) shared Effect schema contract and server handler approach. One Node process, React client, no deployment infrastructure.
+- `src/domain` contains contracts, tree operations, Markdown import, migration and prompt assembly.
+- `src/client/state` holds device-independent session state and actions.
+- `src/client/web` binds React to that state and implements the browser view, local persistence and sync.
+- `src/server` contains the CLI runner, HTTP handlers, pairing and snapshot storage. The root server entry selects local or phone mode.
+- `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
 ## Checks
 
-Run `pnpm check`, `pnpm test` and `pnpm build`. With the server running, use `pnpm exec playwright install chromium` then `node smoke.mjs` (or set CHROME to an existing executable). Browser tests intercept model requests. Runner tests use fake CLIs and real temporary Git repositories.
+Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` against a local server and `pnpm smoke:phone` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.

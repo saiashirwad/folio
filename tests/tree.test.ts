@@ -1,15 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {
-  insert,
-  importAnswer,
-  move,
-  visible,
-  path,
-  promptFor,
-  type Tree,
-} from "./tree.ts";
-import { initialTree } from "./initial.ts";
+import { insert, move, visible, path, type Tree } from "../src/domain/tree.ts";
+import { importAnswer } from "../src/domain/markdown.ts";
+import { promptFor } from "../src/domain/prompt.ts";
+import { initialTree } from "../src/domain/initial.ts";
 
 function fixture() {
   const t: Tree = { blocks: {}, roots: [] };
@@ -92,7 +86,7 @@ test("parallel questions omit unfinished siblings and keep independent answer bl
   assert.equal(tree.blocks[q2.children[0]].text, "Newer");
 });
 test("the preview matches the prompt once its question is inserted", async () => {
-  const { formatPrompt } = await import("./tree.ts");
+  const { formatPrompt } = await import("../src/domain/prompt.ts");
   const t = fixture();
   const preview = formatPrompt(t, "Can you elaborate?", "Second", ["b"]);
   const q = insert(t, "question", "Can you elaborate?", "b");
@@ -114,7 +108,7 @@ test("short prose, hard-wrapped lines and a table stay in readable units at any 
   assert.equal(tree.blocks[conclusion].text, "One more paragraph.");
 });
 test("recover old page formatting and retain IDs for follow-ups", async () => {
-  const { restorePresentation } = await import("./initial.ts");
+  const { restorePresentation } = await import("../src/domain/initial.ts");
   const t = fixture();
   const title = insert(t, "answer", "1. Research the market", "root");
   const body = insert(t, "answer", "Keep my edited text", title.id);

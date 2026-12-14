@@ -1,0 +1,42 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { insert, type Tree, move } from "../src/domain/tree.ts";
+import { importAnswer } from "../src/domain/markdown.ts";
+import { repairTables } from "../src/domain/initial.ts";
+test("a split price table keeps row questions, selection and source links", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Costs");
+  const header = insert(t, "answer", "| Expense | Cost |", root.id);
+  insert(t, "answer", "|---|---:|", root.id);
+  const row = insert(t, "answer", "| Potatoes | ₹3 |", root.id);
+  const q = insert(t, "question", "What about oil?", row.id);
+  const other = insert(t, "root", "Compare");
+  other.sources = [header.id, row.id];
+  const moved = repairTables(t);
+  assert.equal(moved.get(row.id), header.id);
+  assert.deepEqual(other.sources, [header.id]);
+  assert.deepEqual(header.children, [q.id]);
+  assert.equal(q.quote, row.text);
+  assert.equal(
+    header.text,
+    "| Expense | Cost |\n|---|---:|\n| Potatoes | ₹3 |",
+  );
+  assert.equal(repairTables(t).size, 0);
+});
+test("fenced diagrams and nested code move as a unit even with Markdown-looking content", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const root = insert(t, "root", "Example");
+  importAnswer(
+    t,
+    root.id,
+    "- One\n  ~~~js\n  const x = 1;\n\n  // # Another\n  ~~~\n\n~~~mermaid\nflowchart LR\n  a --> b\n~~~",
+  );
+  const [list, diagram] = root.children;
+  assert.equal(root.children.length, 2);
+  assert.equal(t.blocks[list].children.length, 1);
+  const code = t.blocks[t.blocks[list].children[0]];
+  assert.match(code.text, /const x = 1;\n\n\/\/ # Another/);
+  move(t, root.id, diagram, "up");
+  assert.equal(root.children[0], diagram);
+  assert.match(t.blocks[diagram].text, /mermaid\nflowchart LR\n  a --> b/);
+});

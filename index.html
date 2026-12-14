@@ -3,10 +3,15 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#1c2028" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="icon" href="/icon-192.png" />
     <title>Folio · Outliner</title>
   </head>
   <body style="margin: 0">
     <div id="root"></div>
-    <script type="module" src="/app.tsx"></script>
+    <div id="connection-status"></div>
+    <script type="module" src="/src/client/web/main.tsx"></script>
   </body>
 </html>

@@ -1,0 +1,60 @@
+import React from "react";
+import { CornerDownRight, GitBranch, RotateCw, Square } from "lucide-react";
+import type { Block } from "../../domain/tree.ts";
+import type { ViewProps } from "../react.ts";
+import { line } from "./helpers.ts";
+
+// Run state, settings and worktree live on the question (or a root made from a prompt).
+export function Status({ b, v }: { b: Block; v: ViewProps }) {
+  const s = b.settings;
+  if (!b.state && !b.worktree && !s && !b.sources?.length) return null;
+  return (
+    <div className="status">
+      {b.state === "running" && (
+        <span className="working">
+          <i />
+          working
+        </span>
+      )}
+      {s && (
+        <span>
+          {[s.provider, s.model, s.write ? "write" : "read-only"]
+            .filter(Boolean)
+            .join(" · ")}
+        </span>
+      )}
+      {b.worktree && (
+        <span className="worktree" title={b.worktree}>
+          <GitBranch />
+          <bdi>{b.worktree}</bdi>
+        </span>
+      )}
+      {b.sources?.map((id) => (
+        <button
+          key={id}
+          className="source"
+          title="Zoom to source"
+          onClick={() => v.actions.zoom(id)}
+        >
+          <CornerDownRight />
+          {line(v.blocks[id], 36)}
+        </button>
+      ))}
+      {b.state === "running" && (
+        <button className="act" onClick={() => v.actions.stop(b.id)}>
+          <Square />
+          Stop
+        </button>
+      )}
+      {b.state === "error" && (
+        <>
+          <span className="bad">{b.error || "Failed"}</span>
+          <button className="act" onClick={() => v.actions.retry(b.id)}>
+            <RotateCw />
+            Retry
+          </button>
+        </>
+      )}
+    </div>
+  );
+}

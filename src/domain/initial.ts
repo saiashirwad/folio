@@ -1,10 +1,5 @@
-import {
-  insert,
-  importAnswer,
-  parents,
-  type Tree,
-  type Block,
-} from "./tree.ts";
+import { insert, parents, type Tree, type Block } from "./tree.ts";
+import { importAnswer } from "./markdown.ts";
 import type { RequestData } from "./contract.ts";
 type Legacy = {
   id: string;
