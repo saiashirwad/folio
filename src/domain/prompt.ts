@@ -1,3 +1,4 @@
+import { providers } from "./contract.ts";
 import { isPlayground, parents, path, type Block, type Tree } from "./tree.ts";
 
 export const outlineInstruction =
@@ -47,43 +48,55 @@ export function rewritePrompt(
         : "Keep the original format unless asked to change it. For a diagram or playground return just the complete mermaid or html-live fence. Preserve behavior unrelated to the request.",
     edit.instruction,
   ].join("\n");
-  return formatPrompt(
-    tree,
+  return formatPrompt(tree, {
     request,
-    edit.passage ? edit.source.slice(edit.start, edit.end) : undefined,
-    [id],
-    undefined,
-    { provider: edit.provider, write: false },
-    undefined,
-    false,
-    !summary || edit.passage
-  );
+    quote: edit.passage ? edit.source.slice(edit.start, edit.end) : undefined,
+    sources: [id],
+    settings: { provider: edit.provider, write: false },
+    blockOnly: !summary || edit.passage,
+  });
 }
 export function promptFor(tree: Tree, id: string) {
   const q = tree.blocks[id];
   if (q.rewrite) return rewritePrompt(tree, id, q.rewrite);
-  const parent = parents(tree).get(id);
-  return formatPrompt(
-    tree,
-    q.activity ? q.text + "\n" + activities[q.activity].instruction : q.text,
-    q.quote,
-    q.sources ?? (parent ? [parent] : []),
-    id,
-    q.settings,
-    q.playground,
-    q.kind === "root"
-  );
+  return questionPrompt(tree, q, parents(tree).get(id));
+}
+// The question may already be in the tree or still be in the composer.
+export function questionPrompt(tree: Tree, q: Block, parent?: string) {
+  return formatPrompt(tree, {
+    request: q.text,
+    activity: q.activity,
+    quote: q.quote,
+    sources: q.sources ?? (parent ? [parent] : []),
+    exclude: q.id,
+    settings: q.settings,
+    playground: q.playground,
+    nameSession: q.kind === "root",
+  });
 }
 export function formatPrompt(
   tree: Tree,
-  request: string,
-  quote: string | undefined,
-  sources: string[],
-  exclude?: string,
-  settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">,
-  playground?: Block["playground"],
-  nameSession = false,
-  blockOnly = false
+  {
+    request,
+    activity,
+    quote,
+    sources = [],
+    exclude,
+    settings,
+    playground,
+    nameSession = false,
+    blockOnly = false,
+  }: {
+    request: string;
+    activity?: Activity;
+    quote?: string;
+    sources?: string[];
+    exclude?: string;
+    settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">;
+    playground?: Block["playground"];
+    nameSession?: boolean;
+    blockOnly?: boolean;
+  }
 ) {
   const format = (b: Block) => ({
     text: b.text,
@@ -108,35 +121,30 @@ export function formatPrompt(
       .map((i) => format(tree.blocks[i])),
     branch: playground || blockOnly ? format(tree.blocks[k]) : branch(k),
   }));
-  const activity =
+  const replyingTo =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
   return [
     outlineInstruction,
     nameSession
       ? "Start with a separate line ‘Folio title: <title>’, then a blank line and the answer. Write a specific 3–8 word title capturing the topic in the reader’s language. Avoid repeating the request or adding another title."
       : "",
-    activity === "quiz"
+    replyingTo === "quiz"
       ? "If the reader is answering your question, give specific feedback on their reasoning and explain the result. Do not start another quiz."
       : "",
-    activity === "brainstorm"
+    replyingTo === "brainstorm"
       ? "If the reader is responding to your question, build on their input with one concrete implication. Do not ask another question unless requested."
       : "",
     diagramInstruction,
     "For interactive visuals use render_html or one html-live fence with self-contained CSS and JS, visible controls and initial results. No network or storage. Use html fences for HTML code and svg fences for static illustrations. Use show_image or Markdown for known project images or HTTPS URLs. Put each tool marker alone on an unfenced line.",
     playground?.mode === "revise" ||
-    (exclude && tree.blocks[exclude]?.activity === "playground") ||
+    activity === "playground" ||
     (blockOnly &&
       /^(?:`{3,}|~{3,})(?:html-live|svg)\b/.test(
         tree.blocks[sources[0]]?.text.trimStart() ?? ""
       ))
       ? visualInstruction
       : "Before drawing custom HTML or SVG, call visual_style for Folio’s theme and controls.",
-    settings?.provider === "go"
-      ? "OpenCode tools: read project files and use websearch when available. No shell or edits."
-      : "Codex tools: web_search and shell commands " +
-        (settings?.write
-          ? "in a detached, writable worktree."
-          : "in a read-only sandbox."),
+    providers[settings?.provider ?? "codex"].tools(!!settings?.write),
     "Use web search for current public information. Keep private context out of search queries. Only claim tool results you actually received.",
     playground?.mode === "revise"
       ? "Revise the selected playground source as requested. Return one complete working replacement via render_html or one html-live fence. Preserve unaffected behavior and start with the supplied values where applicable."
@@ -150,7 +158,9 @@ export function formatPrompt(
       : "",
     context.length ? "Context:\n" + JSON.stringify(context) : "",
     quote ? "Selected passage:\n" + quote : "",
-    "Request:\n" + request,
+    "Request:\n" +
+      request +
+      (activity ? "\n" + activities[activity].instruction : ""),
   ]
     .filter(Boolean)
     .join("\n\n");

@@ -79,7 +79,7 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
   assert.match(
     text,
     new RegExp(
-      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --json --ephemeral -\n`
+      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --json --ephemeral -c model_reasoning_effort="medium" --model gpt-6[.]3-astra -\n`
     )
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
@@ -90,6 +90,22 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
     never
   );
   assert.match(withModel.text, /--model gpt-x -\n/);
+});
+
+test("models the provider cannot run are rejected before the CLI starts", async () => {
+  fake("codex", "exit 9");
+  fake("opencode", "exit 9");
+  for (const [provider, model, expected] of [
+    ["codex", "--yolo", /--yolo is not a Codex model/],
+    ["codex", "two words", /is not a Codex model/],
+    ["go", "openai/gpt-x", /is not an OpenCode Go model/],
+    ["go", "opencode-go/a/b", /is not an OpenCode Go model/],
+    ["go", "opencode-go/-x", /is not an OpenCode Go model/],
+  ] as const)
+    await assert.rejects(
+      run({ provider, model, prompt: "p", write: false }, never),
+      expected
+    );
 });
 
 test("codex write runs workspace-write in a new detached worktree under home, repo untouched", async () => {

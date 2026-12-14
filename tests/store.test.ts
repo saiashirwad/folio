@@ -12,6 +12,7 @@ import {
 } from "../src/client/state/atoms.ts";
 import { defaultModels, settle } from "../src/client/state/session.ts";
 import { createStore, type Ports } from "../src/client/state/store.ts";
+import { promptFor } from "../src/domain/prompt.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
 
 function setup(
@@ -107,6 +108,33 @@ test("a remote tree replaces ours, resets lost focus and keeps foreign runs", ()
     focus: "",
     active: "",
   });
+});
+
+test("the preview is the submitted prompt in every composer mode", () => {
+  const modes: ((actions: ReturnType<typeof setup>["actions"]) => void)[] = [
+    (actions) => actions.ask("a", "Fir"),
+    (actions) =>
+      actions.ask("a", undefined, { mode: "revise", values: [["n", "2"]] }),
+    (actions) => actions.newRoot(),
+    (actions) => {
+      actions.select("a");
+      actions.combine();
+    },
+    (actions) => actions.rewrite("a", "rewrite", "Fir", 0),
+  ];
+  for (const provider of ["codex", "go"] as const)
+    for (const open of modes) {
+      const { registry, actions } = setup(() => Effect.never);
+      actions.setProvider(provider);
+      open(actions);
+      actions.setWrite(provider === "codex");
+      actions.setDraft(" Why? ");
+      const preview = registry.get(promptPreviewAtom);
+      actions.submit();
+      const tree = registry.get(treeAtom);
+      const sent = Object.values(tree.blocks).find((b) => b.runId)!;
+      assert.equal(promptFor(tree, sent.id), preview);
+    }
 });
 
 test("combining needs a selection at submit and records it as sources", () => {

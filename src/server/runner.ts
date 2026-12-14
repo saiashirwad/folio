@@ -3,17 +3,16 @@ import { homedir } from "node:os";
 import { basename, join, relative, resolve } from "node:path";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Result, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 
 import {
   type RequestData,
   type Answer,
-  defaultModels,
+  providers,
+  resolveModel,
 } from "../domain/contract.ts";
 import { withTools, visualNames } from "./tools.ts";
-
-const GO_PROVIDER = "opencode-go";
 
 const GO_AGENT = "folio-read";
 
@@ -44,24 +43,21 @@ export const GO_CONFIG = {
   },
 };
 
-const event = Schema.decodeUnknownEffect(
-  Schema.fromJsonString(
+const CliEvent = Schema.Struct({
+  type: Schema.String,
+  item: Schema.optional(
     Schema.Struct({
       type: Schema.String,
-      item: Schema.optional(
-        Schema.Struct({
-          type: Schema.String,
-          text: Schema.optional(Schema.String),
-          phase: Schema.optional(Schema.NullOr(Schema.String)),
-        })
-      ),
-      part: Schema.optional(
-        Schema.Struct({ text: Schema.optional(Schema.String) })
-      ),
-      error: Schema.optional(Schema.Unknown),
+      text: Schema.optional(Schema.String),
+      phase: Schema.optional(Schema.NullOr(Schema.String)),
     })
-  )
-);
+  ),
+  part: Schema.optional(
+    Schema.Struct({ text: Schema.optional(Schema.String) })
+  ),
+  error: Schema.optional(Schema.Unknown),
+});
+const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(CliEvent));
 
 function message(error: unknown): string {
   if (typeof error === "string") return error;
@@ -72,43 +68,61 @@ function message(error: unknown): string {
   return "Agent failed";
 }
 
-// Consume the CLI event stream without exposing partial text, tool output or progress.
-function answer(provider: string, lines: Stream.Stream<string, Error>) {
-  return lines.pipe(
-    Stream.filter((line) => !!line.trim()),
-    Stream.runFoldEffect(
-      () => "",
-      (text, line) =>
-        Effect.gen(function* () {
-          const e = yield* event(line).pipe(
-            Effect.mapError(() =>
-              Error(provider + " returned an invalid event.")
-            )
-          );
-          if (provider === "codex") {
-            if (e.type === "turn.failed")
-              return yield* Effect.fail(Error(message(e.error)));
-            return e.type === "item.completed" &&
-              e.item?.type === "agent_message" &&
-              (!e.item.phase || e.item.phase === "final_answer")
-              ? (e.item.text ?? "")
-              : text;
-          }
-          if (e.type === "error")
-            return yield* Effect.fail(Error(message(e.error)));
-          if (e.type === "step_start") return "";
-          return e.type === "text" && e.part?.text
-            ? text + "\n\n" + e.part.text
-            : text;
-        })
-    )
+type Read = (
+  lines: Stream.Stream<string, Error>
+) => Effect.Effect<string, Error>;
+
+const joinLines: Read = Stream.runFold(
+  () => "",
+  (text, line) => text + line
+);
+
+// Consume a CLI event stream without exposing partial text, tool output or progress.
+const readEvents =
+  (
+    cli: string,
+    step: (
+      text: string,
+      e: typeof CliEvent.Type
+    ) => Effect.Effect<string, Error>
+  ): Read =>
+  (lines) =>
+    lines.pipe(
+      Stream.filter((line) => !!line.trim()),
+      Stream.runFoldEffect(
+        () => "",
+        (text, line) =>
+          decodeEvent(line).pipe(
+            Effect.mapError(() => Error(cli + " returned an invalid event.")),
+            Effect.flatMap((e) => step(text, e))
+          )
+      )
+    );
+
+const codexAnswer = readEvents("codex", (text, e) => {
+  if (e.type === "turn.failed") return Effect.fail(Error(message(e.error)));
+  return Effect.succeed(
+    e.type === "item.completed" &&
+      e.item?.type === "agent_message" &&
+      (!e.item.phase || e.item.phase === "final_answer")
+      ? (e.item.text ?? "")
+      : text
   );
-}
+});
+
+const goAnswer = readEvents("opencode", (text, e) => {
+  if (e.type === "error") return Effect.fail(Error(message(e.error)));
+  if (e.type === "step_start") return Effect.succeed("");
+  return Effect.succeed(
+    e.type === "text" && e.part?.text ? text + "\n\n" + e.part.text : text
+  );
+});
 
 const exec = Effect.fn("Folio.exec")(function* (
   command: string,
   args: string[],
   cwd: string,
+  read: Read = joinLines,
   env = process.env,
   stdin?: string
 ) {
@@ -131,13 +145,7 @@ const exec = Effect.fn("Folio.exec")(function* (
   const [code, output, err] = yield* Effect.all(
     [
       child.exitCode,
-      command === "git"
-        ? Stream.runFold(
-            lines,
-            () => "",
-            (s, line) => s + line
-          )
-        : answer(command, lines),
+      read(lines),
       child.stderr.pipe(
         Stream.decodeText(),
         Stream.runFold(
@@ -173,21 +181,13 @@ export function run(
   input: RequestData,
   project = resolve(process.env.FOLIO_PROJECT || ".")
 ): Effect.Effect<Answer, Error> {
+  if (!input.prompt.trim()) return Effect.fail(Error("prompt is empty"));
+  const resolved = resolveModel(input);
+  if (Result.isFailure(resolved)) return Effect.fail(Error(resolved.failure));
+  const model = resolved.success;
   return withTools((url) =>
     Effect.gen(function* () {
-      if (!input.prompt.trim())
-        return yield* Effect.fail(Error("prompt is empty"));
       if (input.provider === "go") {
-        if (input.write)
-          return yield* Effect.fail(
-            Error("writes are only allowed with the codex provider")
-          );
-        const model =
-          input.model.replace(/^opencode-go\//, "") || defaultModels.go;
-        if (model.includes("/"))
-          return yield* Effect.fail(
-            Error(input.model + " is not an OpenCode Go model")
-          );
         const env = {
           ...process.env,
           OPENCODE_CONFIG_CONTENT: JSON.stringify({
@@ -206,19 +206,18 @@ export function run(
             "--agent",
             GO_AGENT,
             "--model",
-            GO_PROVIDER + "/" + model,
+            providers.go.prefix + model,
             "--",
             input.prompt,
           ],
           project,
+          goAnswer,
           env
         );
         if (!text)
           return yield* Effect.fail(Error("OpenCode returned no answer."));
         return { text };
       }
-      if (input.provider !== "codex")
-        return yield* Effect.fail(Error("unknown provider: " + input.provider));
       const worktree = input.write ? yield* addWorktree(project) : undefined;
       const cwd = worktree ?? project;
       const args = [
@@ -236,14 +235,15 @@ export function run(
         "--json",
       ];
       if (!worktree) args.push("--ephemeral");
-      if (input.model === defaultModels.codex)
+      if (model === providers.codex.model)
         args.push("-c", 'model_reasoning_effort="medium"');
-      if (input.model) args.push("--model", input.model);
+      args.push("--model", model);
       const { OPENAI_API_KEY: _a, CODEX_API_KEY: _b, ...env } = process.env;
       const text = yield* exec(
         "codex",
         [...args, "-"],
         cwd,
+        codexAnswer,
         env,
         input.prompt
       ).pipe(
