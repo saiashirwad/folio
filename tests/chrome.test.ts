@@ -28,7 +28,6 @@ import {
   ChromeNoDeps,
   ChromeProps,
   dark,
-  indexTree,
   JumpToSection,
   projectBar,
   projectSidebar,
@@ -39,6 +38,7 @@ import {
   StoredPreferences,
   wide,
 } from "../src/client/web/chrome/index.ts";
+import { indexTree } from "../src/domain/indexed.ts";
 import { defaults, type Preferences } from "../src/domain/preferences.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
 

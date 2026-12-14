@@ -20,7 +20,6 @@ export {
 } from "./preferences.ts";
 export {
   backLevel,
-  indexTree,
   line,
   projectBar,
   projectSidebar,

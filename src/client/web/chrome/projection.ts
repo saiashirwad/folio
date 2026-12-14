@@ -5,7 +5,6 @@ import { Schema } from "effect";
 import { Preferences } from "../../../domain/preferences.ts";
 import {
   adjacentBlocks,
-  parents,
   siblingIds,
   visible,
   type Block,
@@ -72,13 +71,8 @@ export const BarData = Schema.Struct({
 export type ChromeIndex = {
   tree: Tree;
   parent: ReadonlyMap<string, string>;
-  runningIds?: ReadonlySet<string>;
+  runningIds: ReadonlySet<string>;
 };
-
-export const indexTree = (tree: Tree): ChromeIndex => ({
-  tree,
-  parent: parents(tree),
-});
 
 export function line(block: Block | undefined, max = 64) {
   const text =
@@ -95,12 +89,7 @@ export function trailOf({ tree, parent }: ChromeIndex, id: string) {
 }
 
 function busyRoots(index: ChromeIndex) {
-  const running =
-    index.runningIds ??
-    Object.values(index.tree.blocks)
-      .filter((b) => b.state === "running")
-      .map((b) => b.id);
-  return new Set(Array.from(running, (id) => trailOf(index, id)[0]));
+  return new Set(Array.from(index.runningIds, (id) => trailOf(index, id)[0]));
 }
 
 export function projectSidebar(

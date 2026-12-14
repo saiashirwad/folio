@@ -3,7 +3,7 @@ import { Subscription, UiSchema } from "@effect/ui";
 import { BrowserHost, Html } from "@effect/ui/html";
 import { Effect, Layer, Schema, Stream } from "effect";
 
-import { Rich, RichEvents } from "../src/client/web/rich/index.ts";
+import { Rich, type RichEvents } from "../src/client/web/rich/index.ts";
 
 import "../src/client/web/style.css";
 

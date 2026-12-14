@@ -106,7 +106,11 @@ const AppDef = Html.component({
 
 const request = (intent: Intent) => AppMessage.Requested({ intent });
 
-const indexOf = (v: View): ChromeIndex => ({ tree: v, parent: v.parent });
+const indexOf = (v: View): ChromeIndex => ({
+  tree: v,
+  parent: v.parent,
+  runningIds: v.runningIds,
+});
 // An editor or composer is open, so navigation waits for it.
 const locked = (v: View) => !!v.composer || !!v.editing;
 const sidebarOf = (v: View, props: typeof AppDef.props.Type) =>

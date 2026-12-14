@@ -93,7 +93,10 @@ export function applyDelta(index: Index, delta: Omit<Delta, "revision">) {
   }
   if (delta.roots) tree.roots = delta.roots;
 }
-export const outline = (index: Index): Outline => ({
+export const outline = (index: {
+  tree: Tree;
+  parent: ReadonlyMap<string, string>;
+}): Outline => ({
   get: (id) => own(index.tree, id),
   parent: (id) => index.parent.get(id),
 });

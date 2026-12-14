@@ -1,9 +1,6 @@
+import { outline } from "../../domain/indexed.ts";
 import type { Navigation, Preferences } from "../../domain/preferences.ts";
-import {
-  questionPrompt,
-  rewritePrompt,
-  type Activity,
-} from "../../domain/prompt.ts";
+import { questionIn, rewriteIn, type Activity } from "../../domain/prompt.ts";
 import {
   isPlayground,
   visible,
@@ -31,6 +28,7 @@ export type View = Tree & {
   // snapshots apart.
   revision: number;
   parent: ReadonlyMap<string, string>;
+  runningIds: ReadonlySet<string>;
   layout: Layout;
   focus: string;
   active: string;
@@ -95,8 +93,9 @@ export function composedQuestion({
 export function promptPreview(state: State) {
   const { composer } = state;
   if (!composer) return "";
+  const view = outline({ tree: state, parent: state.parent });
   if (composer.rewrite)
-    return rewritePrompt(state, composer.target, {
+    return rewriteIn(view, composer.target, {
       ...composer.rewrite,
       provider: state.provider,
       instruction: state.draft.trim(),
@@ -112,7 +111,7 @@ export function promptPreview(state: State) {
     },
     selected: state.selected,
   });
-  return questionPrompt(state, question, parent);
+  return questionIn(view, question, parent);
 }
 
 // Revisions are ordinary child questions, so a playground's versions follow

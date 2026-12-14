@@ -17,7 +17,9 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and the end-to-end browser workflows on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
 
-`pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. The lint rules use Oxlint correctness checks plus selected Ultracite rules for imports and asynchronous code. Effect UI and AI use experimental and unstable APIs, so those two diagnostics are disabled. Markdown examples are runtime input and retain their source formatting.
+`pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. Effect UI and AI use experimental and unstable APIs, so those two diagnostics are disabled.
+
+Oxlint combines its correctness checks with selected Ultracite core rules for type-only imports and exports, promise handling, thrown errors and exhaustive switches over tagged events. The floating promise rule allows `node:test` registrations in unit test files because the test runner tracks those promises. Oxfmt uses the Ultracite preset for formatting and import order. Markdown examples are runtime input and retain their source formatting.
 
 Run `pnpm smoke:sync` after building to check migration, conflicts, expired pairing and damaged or full browser storage against disposable servers and browser profiles.
 

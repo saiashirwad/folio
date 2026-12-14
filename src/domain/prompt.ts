@@ -27,14 +27,7 @@ export const activities = {
   },
 } satisfies Record<Activity, { title: string; instruction: string }>;
 
-export function rewritePrompt(
-  tree: Tree,
-  id: string,
-  edit: NonNullable<Block["rewrite"]>
-) {
-  return rewriteIn(outline(indexTree(tree)), id, edit);
-}
-function rewriteIn(
+export function rewriteIn(
   view: Outline,
   id: string,
   edit: NonNullable<Block["rewrite"]>
@@ -74,10 +67,7 @@ export function promptIn(view: Outline, id: string) {
   return questionIn(view, q, view.parent(id));
 }
 // The question may already be in the tree or still be in the composer.
-export function questionPrompt(tree: Tree, q: Block, parent?: string) {
-  return questionIn(outline(indexTree(tree)), q, parent);
-}
-function questionIn(view: Outline, q: Block, parent?: string) {
+export function questionIn(view: Outline, q: Block, parent?: string) {
   return format(view, {
     request: q.text,
     activity: q.activity,

@@ -8,13 +8,13 @@ import { examples } from "../../src/client/web/chrome/examples.ts";
 import {
   Chrome,
   ChromeEvents,
-  indexTree,
   projectBar,
   projectSidebar,
   restoreAppearance,
   type Layout,
 } from "../../src/client/web/chrome/index.ts";
 import { addExample } from "../../src/domain/example.ts";
+import { indexTree } from "../../src/domain/indexed.ts";
 import { insert, visible, type Tree } from "../../src/domain/tree.ts";
 
 import "../../src/client/web/reading-map.css";
@@ -73,7 +73,8 @@ function handle(event: typeof ChromeEvents.Type) {
     case "RequestedModel":
       state.model = event.model;
       break;
-    default:
+    case "ChangedAppearance":
+    case "RequestedNewTopic":
       break;
   }
 }

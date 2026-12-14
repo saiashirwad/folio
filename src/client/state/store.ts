@@ -108,7 +108,7 @@ export type Store = {
   changes(sink: (change: Change) => void): () => void;
 };
 
-type Fields = Omit<State, keyof Tree | "parent" | "revision">;
+type Fields = Omit<State, keyof Tree | "parent" | "runningIds" | "revision">;
 const inView = new Set<keyof Fields>([
   "layout",
   "focus",
@@ -632,6 +632,7 @@ export function createStore(
       blocks: tree.blocks,
       revision,
       parent: index.parent,
+      runningIds: index.runningIds,
       layout: fields.layout,
       focus: fields.focus,
       active: fields.active,

@@ -102,9 +102,11 @@ test("asking adds a question, previews its prompt and imports the answer", (t) =
   const [q] = store.get().blocks.a.children;
   assert.equal(store.get().blocks[q].state, "running");
   assert.equal(store.view().active, q);
+  assert.deepEqual([...store.view().runningIds], [q]);
   const sent = answer("Because.\n\nMore.").prompt;
   const done = store.get().blocks[q];
   assert.equal(done.state, undefined);
+  assert.equal(store.view().runningIds.size, 0);
   assert.equal(done.children.length, 2);
   assert.equal(sent, preview);
 });
@@ -124,6 +126,7 @@ test("a remote tree replaces ours, resets lost focus and keeps foreign runs", ()
   assert.equal(view.editing, null);
   assert.deepEqual(view.selected, []);
   assert.equal(view.blocks.q.state, "running");
+  assert.deepEqual([...view.runningIds], ["q"]);
   assert.deepEqual(settle(remote, "other", "q"), {
     focus: "other",
     active: "q",
@@ -155,7 +158,8 @@ test("the preview matches the SQLite job in every composer mode", (t) => {
       open(actions);
       actions.setWrite(provider === "codex");
       actions.setDraft(" Why? ");
-      const preview = promptPreview(store.get());
+      const state = store.get();
+      const preview = promptPreview({ ...state, ...liveView(state).next });
       actions.submit();
       const job = answer("Done");
       assert.equal(job.provider, provider);
