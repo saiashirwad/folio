@@ -1,10 +1,12 @@
 import React from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
+import InlineImage from "./InlineImage.tsx";
 import RichCode from "./RichCode.tsx";
 
 const plugins = [gfm];
-// Where a block's Markdown meets the app. Fenced code becomes a rich block, links open outside. Raw HTML stays text: there is no rehype-raw.
+// Where a block's Markdown meets the app. Fenced code becomes a rich block, images load
+// from the project or by choice and links open outside. Raw HTML stays text: there is no rehype-raw.
 const components: Components = {
   pre: ({ node, children }) => {
     const code = node?.children[0];
@@ -20,7 +22,7 @@ const components: Components = {
         ?.toLowerCase() || "";
     return <RichCode language={language} source={source} />;
   },
-  img: ({ alt }) => <em>{alt}</em>,
+  img: InlineImage,
   a: ({ href, children }) => (
     <a href={href} target="_blank" rel="noreferrer">
       {children}

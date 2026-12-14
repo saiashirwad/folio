@@ -78,7 +78,13 @@ test("only a paired device can read or change a private workspace", async (t) =>
       },
     );
   }
-  for (const path of ["/project", "/workspace", "/ask"])
+  for (const path of [
+    "/project",
+    "/workspace",
+    "/ask",
+    "/image?path=photo.png",
+    "/visual.html",
+  ])
     assert.equal(
       (await send(path, path === "/ask" ? "{}" : undefined)).status,
       401,

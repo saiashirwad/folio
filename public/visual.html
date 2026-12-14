@@ -1,0 +1,41 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<style>
+  body {
+    margin: 0;
+    padding: 14px;
+    font:
+      15px/1.5 system-ui,
+      sans-serif;
+    color: #222b39;
+    overflow-wrap: anywhere;
+  }
+  img,
+  svg,
+  canvas {
+    max-width: 100%;
+  }
+  input,
+  button,
+  select {
+    font: inherit;
+    accent-color: #2a58d8;
+  }
+</style>
+<body>
+  <script>
+    // Only render in an opaque sandbox. The fragment never goes to the server.
+    if (self !== top && self.origin === "null") {
+      const notify = (height) =>
+        parent.postMessage({ folioHeight: height }, "*");
+      const fit = () =>
+        notify(Math.ceil(document.body.getBoundingClientRect().height));
+      new ResizeObserver(fit).observe(document.body);
+      addEventListener("error", () =>
+        parent.postMessage({ folioError: true }, "*"),
+      );
+      document.write(decodeURIComponent(location.hash.slice(1)));
+    }
+  </script>
+</body>

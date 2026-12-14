@@ -3,7 +3,7 @@ import { chromium } from "playwright";
 import { createServer } from "node:https";
 import { request, type Server } from "node:http";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -24,7 +24,8 @@ async function start(server: Server) {
   return address.port;
 }
 try {
-  const project = "smoke";
+  const project = tmp;
+  copyFileSync("public/icon-192.png", join(tmp, "icon.png"));
   const store = workspace(project, tmp);
   const auth = pairing();
   const key = join(tmp, "test.key"),
@@ -118,6 +119,22 @@ try {
   await mobile.getByLabel("Edit block").fill("From phone");
   await mobile.getByLabel("Edit block").blur();
   await computer.getByText("From phone", { exact: true }).first().waitFor();
+  await mobile.locator(".more").click();
+  await mobile.getByLabel("Edit block").fill(`~~~html-live
+<button onclick="this.textContent='Clicked'">Ready</button>
+~~~`);
+  await mobile.getByLabel("Edit block").blur();
+  const frame = mobile.frameLocator("iframe");
+  await frame.getByText("Ready").click();
+  await frame.getByText("Clicked").waitFor();
+  await mobile.locator(".more").click();
+  await mobile.getByLabel("Edit block").fill("![Test icon](icon.png)");
+  await mobile.getByLabel("Edit block").blur();
+  await mobile.waitForFunction(
+    () =>
+      (document.querySelector<HTMLImageElement>('img[alt="Test icon"]')
+        ?.naturalWidth ?? 0) > 0,
+  );
   assert.ok(await mobile.locator("link[rel=manifest]").count());
   const manifest = await mobile.evaluate(
     async () => await (await fetch("/manifest.webmanifest")).json(),

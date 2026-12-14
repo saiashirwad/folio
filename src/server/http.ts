@@ -1,3 +1,4 @@
+import { readImage } from "./image.ts";
 import {
   createServer,
   type IncomingMessage,
@@ -19,6 +20,14 @@ const types: Record<string, string> = {
   ".webmanifest": "application/manifest+json",
   ".png": "image/png",
 };
+const appPolicy = [
+  "default-src 'self'",
+  "img-src 'self' data: https:",
+  "style-src 'self' 'unsafe-inline'",
+  "frame-ancestors 'none'",
+  "base-uri 'none'",
+  "form-action 'self'",
+].join("; ");
 const publicFiles = [
   "/manifest.webmanifest",
   "/icon-192.png",
@@ -52,10 +61,7 @@ export function http({ project, origin, store, auth }: Options) {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
     };
-    res.setHeader(
-      "Content-Security-Policy",
-      "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
-    );
+    res.setHeader("Content-Security-Policy", appPolicy);
     res.setHeader("Cache-Control", "no-store");
     res.setHeader("X-Content-Type-Options", "nosniff");
     try {
@@ -87,7 +93,38 @@ export function http({ project, origin, store, auth }: Options) {
           return json({ error: "Pair this device first" }, 401);
         }
       }
+      // The document is useful only as a frame. Keep scripting permissions here
+      // separate from the main app. Never grant the preview a same-origin identity.
+      if (req.method === "GET" && route === "/visual.html") {
+        res.setHeader(
+          "Content-Security-Policy",
+          "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'",
+        );
+        res.setHeader(
+          "Permissions-Policy",
+          "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
+        );
+        res.setHeader("Referrer-Policy", "no-referrer");
+        return await file(res, "visual.html");
+      }
       if (req.method === "GET") {
+        if (route === "/image") {
+          res.setHeader("Cross-Origin-Resource-Policy", "same-origin");
+          if (req.headers["sec-fetch-site"] === "cross-site")
+            return json({ error: "Invalid origin" }, 403);
+          return await Effect.runPromise(
+            Effect.match(
+              readImage(project, url.searchParams.get("path") ?? ""),
+              {
+                onFailure: () => json({ error: "Image unavailable" }, 404),
+                onSuccess: ({ body, type }) => {
+                  res.setHeader("Content-Type", type);
+                  res.end(body);
+                },
+              },
+            ),
+          );
+        }
         if (route === "/project") return json({ project });
         if (route === "/workspace") {
           const snapshot = store?.read();

@@ -1,3 +1,4 @@
+import { promptFor } from "../src/domain/prompt.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { insert, type Tree, move } from "../src/domain/tree.ts";
@@ -39,6 +40,29 @@ test("fenced diagrams and nested code move as a unit even with Markdown-looking 
   move(t, root.id, diagram, "up");
   assert.equal(root.children[0], diagram);
   assert.match(t.blocks[diagram].text, /mermaid\nflowchart LR\n  a --> b/);
+});
+test("interactive HTML survives Markdown import, nesting and prompt context as one block", () => {
+  const t: Tree = { blocks: {}, roots: [] };
+  const topic = insert(t, "root", "Explore prices");
+  const html = [
+    "<label>Price <input type=range></label>",
+    "",
+    "<script>",
+    "const labels = ['## heading', '~~~']",
+    "</script>",
+  ].join("\n");
+  importAnswer(
+    t,
+    topic.id,
+    ["## Model", "", "```html-live", html, "```", "", "Conclusion."].join("\n"),
+  );
+  const section = t.blocks[topic.children[0]];
+  assert.equal(section.children.length, 2);
+  const visual = t.blocks[section.children[0]];
+  assert.equal(visual.text, "```html-live\n" + html + "\n```");
+  const question = insert(t, "question", "Why does this change?", visual.id);
+  assert.ok(promptFor(t, question.id).includes(JSON.stringify(visual.text)));
+  assert.doesNotMatch(promptFor(t, question.id), /Conclusion\./);
 });
 test("nested tables and quotes lose their list indentation, and reference links keep their targets", () => {
   const t: Tree = { blocks: {}, roots: [] };

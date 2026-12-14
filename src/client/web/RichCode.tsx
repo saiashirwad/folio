@@ -1,5 +1,12 @@
 import React, { useState, useEffect } from "react";
-import { Check, Copy, Code2, ChartNoAxesCombined } from "lucide-react";
+import { Interactive } from "./Interactive.tsx";
+import {
+  Check,
+  Copy,
+  Code2,
+  ChartNoAxesCombined,
+  RotateCcw,
+} from "lucide-react";
 
 let diagrams: Promise<(typeof import("mermaid"))["default"]> | undefined;
 function engine() {
@@ -15,10 +22,17 @@ function engine() {
     return mermaid;
   }));
 }
-function Diagram({ source }: { source: string }) {
+function Diagram({ source, svg }: { source: string; svg: boolean }) {
   const [picture, setPicture] = useState<string>();
   const [failed, fail] = useState(false);
   useEffect(() => {
+    if (svg) {
+      setPicture(
+        "data:image/svg+xml;charset=utf-8," +
+          encodeURIComponent(source.toWellFormed()),
+      );
+      return;
+    }
     let disposed = false;
     void engine()
       .then(async (m) => {
@@ -37,7 +51,7 @@ function Diagram({ source }: { source: string }) {
     return () => {
       disposed = true;
     };
-  }, [source]);
+  }, [source, svg]);
   if (failed)
     return (
       <>
@@ -48,7 +62,11 @@ function Diagram({ source }: { source: string }) {
       </>
     );
   return picture ? (
-    <img alt="Mermaid diagram" src={picture} onError={() => fail(true)} />
+    <img
+      alt={svg ? "SVG illustration" : "Mermaid diagram"}
+      src={picture}
+      onError={() => fail(true)}
+    />
   ) : (
     <small>Drawing diagram…</small>
   );
@@ -87,7 +105,9 @@ export default function RichCode({
   source: string;
   language: string;
 }) {
-  const diagram = language === "mermaid";
+  const live = language === "html-live";
+  const diagram = language === "mermaid" || language === "svg";
+  const [revision, restart] = useState(0);
   const [raw, toggle] = useState(false);
   const [copy, label] = useState("Copy");
   async function copySource() {
@@ -102,11 +122,17 @@ export default function RichCode({
   return (
     <figure className="rich">
       <figcaption>
-        <span>{language || "text"}</span>
-        {diagram && (
+        <span>{live ? "Interactive" : language || "text"}</span>
+        {live && !raw && (
+          <button type="button" onClick={() => restart((n) => n + 1)}>
+            <RotateCcw />
+            Reset
+          </button>
+        )}
+        {(diagram || live) && (
           <button type="button" onClick={() => toggle(!raw)}>
             {raw ? <ChartNoAxesCombined /> : <Code2 />}
-            {raw ? "Diagram" : "Source"}
+            {raw ? (language === "mermaid" ? "Diagram" : "Preview") : "Source"}
           </button>
         )}
         <button type="button" onClick={copySource}>
@@ -114,10 +140,24 @@ export default function RichCode({
           {copy}
         </button>
       </figcaption>
-      {diagram && !raw ? (
-        <Diagram key={source} source={source} />
-      ) : (
-        <Syntax key={language + source} language={language} source={source} />
+      {live && (
+        <div hidden={raw}>
+          <Interactive key={revision + ":" + source} source={source} />
+        </div>
+      )}
+      {diagram && !raw && (
+        <Diagram
+          key={language + source}
+          source={source}
+          svg={language === "svg"}
+        />
+      )}
+      {(raw || (!live && !diagram)) && (
+        <Syntax
+          key={language + source}
+          language={live ? "html" : language}
+          source={source}
+        />
       )}
     </figure>
   );
