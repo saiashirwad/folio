@@ -3,7 +3,7 @@ import { Atom, AtomRegistry } from "effect/reactivity";
 
 import type { RequestData, Answer } from "../../domain/contract.ts";
 import { addExample, type Example } from "../../domain/example.ts";
-import { finishAnswer } from "../../domain/markdown.ts";
+import { finishAnswer, setText } from "../../domain/markdown.ts";
 import { activities, type Activity, promptFor } from "../../domain/prompt.ts";
 import {
   insert,
@@ -263,14 +263,7 @@ export function createStore(
           }
           delete b.previous;
           delete b.summary;
-          const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
-          if (heading) {
-            b.heading = heading[1].length;
-            b.text = heading[2];
-          } else if (text.trim()) {
-            b.text = text.trim();
-            delete b.heading;
-          }
+          if (text.trim()) setText(b, text.trim());
         });
       registry.set(editingAtom, null);
     },

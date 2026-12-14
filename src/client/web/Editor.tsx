@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import { isStructured } from "../../domain/markdown.ts";
 import type { ViewProps } from "../react.ts";
 import { useGrow } from "./helpers.ts";
 
@@ -43,8 +44,7 @@ export function Editor({
       onBlur={() => handled.current || actions.edit(id, value)}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
-        const structured =
-          /^\s*(```|~~~|\$\$|\\\[|\|)|\n\s*\|? *:?-+:? *\|/.test(value);
+        const structured = isStructured(value);
         if (structured && e.key === "Enter") {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();
