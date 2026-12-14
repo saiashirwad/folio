@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+
 import { chromium } from "playwright";
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
@@ -53,7 +54,7 @@ try {
   assert.equal(await frame.locator("output").innerText(), "Margin 4");
   await frame.locator("input").press("ArrowRight");
   assert.equal(await frame.locator("output").innerText(), "Margin 5");
-  const boundary = await frame.locator("output").evaluate(async (el) => {
+  const boundary = await frame.locator("output").evaluate(async () => {
     const canRead = (fn) => {
       try {
         fn();
@@ -67,7 +68,7 @@ try {
       storage: canRead(() => localStorage.length),
       api: await fetch("/project").then(
         () => true,
-        () => false,
+        () => false
       ),
     };
   });
@@ -85,27 +86,26 @@ try {
   assert.equal(await page.locator("iframe").count(), 1);
   assert.equal(
     await page.getByRole("button", { name: "Example only" }).count(),
-    0,
+    0
   );
   await page.waitForFunction(
     () =>
-      document.querySelector('img[src^="data:image/svg+xml"]')?.naturalWidth >
-      0,
+      document.querySelector('img[src^="data:image/svg+xml"]')?.naturalWidth > 0
   );
   await page.waitForFunction(
-    () => document.querySelector('img[alt="Local icon"]')?.naturalWidth > 0,
+    () => document.querySelector('img[alt="Local icon"]')?.naturalWidth > 0
   );
   assert.equal(external, 0);
   await page.getByRole("button", { name: /Load from example[.]org/ }).click();
   await page.waitForFunction(
-    () => document.querySelector('img[alt="Remote chart"]')?.naturalWidth > 0,
+    () => document.querySelector('img[alt="Remote chart"]')?.naturalWidth > 0
   );
   assert.equal(external, 1);
   await page.reload();
   await frame.getByText("Margin 4").waitFor();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.waitForFunction(
-    () => document.documentElement.scrollWidth <= innerWidth,
+    () => document.documentElement.scrollWidth <= innerWidth
   );
   assert.deepEqual(errors, []);
   // A broken answer should leave its source and the rest of the outline usable.
@@ -124,7 +124,7 @@ try {
           "![Broken image](missing.png)",
         ].join("\n"),
       },
-    }),
+    })
   );
   await page.locator(".bar .new").click();
   await page.locator(".composer textarea").fill("Test rendering errors");
@@ -138,7 +138,7 @@ try {
   await live.locator("pre").filter({ hasText: "bad visual" }).waitFor();
   assert.deepEqual(errors, ["bad visual"]);
   console.log(
-    "Visuals: interactive HTML, sandbox, source, reset, SVG, local and opt-in external images, reload and phone width passed",
+    "Visuals: interactive HTML, sandbox, source, reset, SVG, local and opt-in external images, reload and phone width passed"
   );
 } finally {
   await browser.close();

@@ -1,16 +1,17 @@
+import { randomBytes } from "node:crypto";
+import { homedir } from "node:os";
+import { basename, join, relative, resolve } from "node:path";
+
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
-import * as NodeServices from "@effect/platform-node/NodeServices";
+
 import {
   type RequestData,
   type Answer,
   defaultModels,
 } from "../domain/contract.ts";
 import { withTools, visualNames } from "./tools.ts";
-
-import { randomBytes } from "node:crypto";
-import { homedir } from "node:os";
-import { basename, join, relative, resolve } from "node:path";
 
 const GO_PROVIDER = "opencode-go";
 
@@ -36,7 +37,7 @@ export const GO_CONFIG = {
         rule("read", "*.env", "deny"),
         rule("read", "*.env.*", "deny"),
         ...["edit", "shell", "subagent", "external_directory"].map((action) =>
-          rule(action, "*", "deny"),
+          rule(action, "*", "deny")
         ),
       ],
     },
@@ -52,14 +53,14 @@ const event = Schema.decodeUnknownEffect(
           type: Schema.String,
           text: Schema.optional(Schema.String),
           phase: Schema.optional(Schema.NullOr(Schema.String)),
-        }),
+        })
       ),
       part: Schema.optional(
-        Schema.Struct({ text: Schema.optional(Schema.String) }),
+        Schema.Struct({ text: Schema.optional(Schema.String) })
       ),
       error: Schema.optional(Schema.Unknown),
-    }),
-  ),
+    })
+  )
 );
 
 function message(error: unknown): string {
@@ -81,8 +82,8 @@ function answer(provider: string, lines: Stream.Stream<string, Error>) {
         Effect.gen(function* () {
           const e = yield* event(line).pipe(
             Effect.mapError(() =>
-              Error(provider + " returned an invalid event."),
-            ),
+              Error(provider + " returned an invalid event.")
+            )
           );
           if (provider === "codex") {
             if (e.type === "turn.failed")
@@ -99,8 +100,8 @@ function answer(provider: string, lines: Stream.Stream<string, Error>) {
           return e.type === "text" && e.part?.text
             ? text + "\n\n" + e.part.text
             : text;
-        }),
-    ),
+        })
+    )
   );
 }
 
@@ -109,7 +110,7 @@ const exec = Effect.fn("Folio.exec")(function* (
   args: string[],
   cwd: string,
   env = process.env,
-  stdin?: string,
+  stdin?: string
 ) {
   const child = yield* ChildProcess.make(command, args, {
     cwd,
@@ -123,8 +124,8 @@ const exec = Effect.fn("Folio.exec")(function* (
     Effect.mapError((e) =>
       e.reason._tag === "NotFound"
         ? Error(command + " is not installed or " + cwd + " does not exist")
-        : e,
-    ),
+        : e
+    )
   );
   const lines = child.stdout.pipe(Stream.decodeText(), Stream.splitLines);
   const [code, output, err] = yield* Effect.all(
@@ -134,22 +135,22 @@ const exec = Effect.fn("Folio.exec")(function* (
         ? Stream.runFold(
             lines,
             () => "",
-            (s, line) => s + line,
+            (s, line) => s + line
           )
         : answer(command, lines),
       child.stderr.pipe(
         Stream.decodeText(),
         Stream.runFold(
           () => "",
-          (s, c) => (s + c).slice(-2000),
-        ),
+          (s, c) => (s + c).slice(-2000)
+        )
       ),
     ],
-    { concurrency: "unbounded" },
+    { concurrency: "unbounded" }
   );
   if (code !== 0)
     return yield* Effect.fail(
-      Error(command + " failed (" + code + "): " + err.trim()),
+      Error(command + " failed (" + code + "): " + err.trim())
     );
   return output.trim();
 }, Effect.scoped);
@@ -160,7 +161,7 @@ const addWorktree = Effect.fn("Folio.worktree")(function* (project: string) {
     homedir(),
     ".folio",
     "worktrees",
-    basename(repo) + "-" + randomBytes(4).toString("hex"),
+    basename(repo) + "-" + randomBytes(4).toString("hex")
   );
   if (!relative(repo, path).startsWith(".."))
     return yield* Effect.fail(Error("Worktree would be inside the repo"));
@@ -170,7 +171,7 @@ const addWorktree = Effect.fn("Folio.worktree")(function* (project: string) {
 
 export function run(
   input: RequestData,
-  project = resolve(process.env.FOLIO_PROJECT || "."),
+  project = resolve(process.env.FOLIO_PROJECT || ".")
 ): Effect.Effect<Answer, Error> {
   return withTools((url) =>
     Effect.gen(function* () {
@@ -179,13 +180,13 @@ export function run(
       if (input.provider === "go") {
         if (input.write)
           return yield* Effect.fail(
-            Error("writes are only allowed with the codex provider"),
+            Error("writes are only allowed with the codex provider")
           );
         const model =
           input.model.replace(/^opencode-go\//, "") || defaultModels.go;
         if (model.includes("/"))
           return yield* Effect.fail(
-            Error(input.model + " is not an OpenCode Go model"),
+            Error(input.model + " is not an OpenCode Go model")
           );
         const env = {
           ...process.env,
@@ -210,7 +211,7 @@ export function run(
             input.prompt,
           ],
           project,
-          env,
+          env
         );
         if (!text)
           return yield* Effect.fail(Error("OpenCode returned no answer."));
@@ -244,16 +245,16 @@ export function run(
         [...args, "-"],
         cwd,
         env,
-        input.prompt,
+        input.prompt
       ).pipe(
         Effect.filterOrFail(Boolean, () => Error("Codex returned no answer.")),
         Effect.mapError((e) =>
           worktree
             ? Error(e.message + " (worktree kept at " + worktree + ")")
-            : e,
-        ),
+            : e
+        )
       );
       return { text, worktree };
-    }),
+    })
   ).pipe(Effect.provide(NodeServices.layer));
 }

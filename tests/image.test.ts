@@ -11,16 +11,18 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, test } from "node:test";
+
 import { Effect } from "effect";
+
 import { MAX_IMAGE_BYTES, readImage } from "../src/server/image.ts";
 
 const png = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
-  "base64",
+  "base64"
 );
 const gif = Buffer.from(
   "R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7",
-  "base64",
+  "base64"
 );
 const jpeg = Buffer.from([
   0xff, 0xd8, 0xff, 0xe0, 0, 16, 0x4a, 0x46, 0x49, 0x46,
@@ -105,7 +107,7 @@ test("vector, text and disguised files are refused", async () => {
     assert.equal(
       await refusal(path),
       "Not a PNG, JPEG, GIF or WebP image",
-      path,
+      path
     );
 });
 

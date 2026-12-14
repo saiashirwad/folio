@@ -1,11 +1,12 @@
+import React, { useEffect } from "react";
+
+import { useAtomValue, type ViewProps } from "../react.ts";
 import {
   draftAtom,
   modelAtom,
   providerAtom,
   writeAtom,
 } from "../state/atoms.ts";
-import React, { useEffect } from "react";
-import { useAtomValue, type ViewProps } from "../react.ts";
 import { line, useGrow } from "./helpers.ts";
 import PromptPreview from "./PromptPreview.tsx";
 
@@ -17,7 +18,7 @@ export function Composer({ v }: { v: ViewProps }) {
   const model = useAtomValue(modelAtom);
   const write = useAtomValue(writeAtom);
   const ref = useGrow(draft);
-  useEffect(() => ref.current?.focus(), [c.mode, c.target]);
+  useEffect(() => ref.current?.focus(), [c.mode, c.target, ref]);
   const label =
     c.mode === "ask"
       ? "Ask about this branch"

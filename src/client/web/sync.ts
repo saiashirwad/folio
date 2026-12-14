@@ -1,5 +1,6 @@
-import type { Tree } from "../../domain/tree.ts";
 import { Schema } from "effect";
+
+import type { Tree } from "../../domain/tree.ts";
 import { Workspace } from "../../domain/workspace.ts";
 
 type Listener = (tree: Tree) => void;
@@ -41,7 +42,7 @@ export async function connectWorkspace(project: string, initial: Tree) {
     return null;
   }
   const snapshot = Schema.decodeUnknownSync(Workspace.read)(
-    await response.json(),
+    await response.json()
   );
   if (!snapshot.tree && location.protocol === "https:") {
     status("Open Folio on your computer first to share its outlines.", "Retry");
@@ -69,7 +70,7 @@ export async function connectWorkspace(project: string, initial: Tree) {
               headers: { "Content-Type": "application/json" },
               body: JSON.stringify({ revision, tree: latest }),
             }
-          : {},
+          : {}
       );
       if (res.status === 401) {
         paused = true;
@@ -86,23 +87,23 @@ export async function connectWorkspace(project: string, initial: Tree) {
             a.href = URL.createObjectURL(
               new Blob([JSON.stringify({ project, tree: latest }, null, 2)], {
                 type: "application/json",
-              }),
+              })
             );
             a.download = "folio-local.json";
             a.click();
             setTimeout(() => URL.revokeObjectURL(a.href), 5000);
             status(
               "Local copy saved. Reload to open the shared version.",
-              "Reload",
+              "Reload"
             );
-          },
+          }
         );
         return;
       }
       if (res.status === 413) {
         paused = true;
         status(
-          "Workspace too large to sync. Keep this tab open to retain local changes.",
+          "Workspace too large to sync. Keep this tab open to retain local changes."
         );
         return;
       }
@@ -111,13 +112,13 @@ export async function connectWorkspace(project: string, initial: Tree) {
       if (res.status === 204) return;
       if (writing) {
         revision = Schema.decodeUnknownSync(Workspace.saved)(
-          await res.json(),
+          await res.json()
         ).revision;
         synced = data;
         return;
       }
       const incoming = Schema.decodeUnknownSync(Workspace.read)(
-        await res.json(),
+        await res.json()
       );
       if (incoming.tree && latest === synced) {
         if (document.activeElement?.matches("textarea,input")) return;
@@ -129,15 +130,15 @@ export async function connectWorkspace(project: string, initial: Tree) {
     } catch {
       failed = true;
       status(
-        "Sync unavailable. Changes remain on this device while Folio reconnects.",
+        "Sync unavailable. Changes remain on this device while Folio reconnects."
       );
     } finally {
       busy = false;
       if (!paused) {
         clearTimeout(retry);
         retry = setTimeout(
-          update,
-          failed ? 5000 : latest !== synced ? 50 : 2200,
+          () => void update(),
+          failed ? 5000 : latest !== synced ? 50 : 2200
         );
       }
     }

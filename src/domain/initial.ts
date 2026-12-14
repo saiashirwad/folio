@@ -1,6 +1,6 @@
-import { insert, parents, type Tree, type Block } from "./tree.ts";
-import { importAnswer } from "./markdown.ts";
 import type { RequestData } from "./contract.ts";
+import { importAnswer } from "./markdown.ts";
+import { insert, parents, type Tree, type Block } from "./tree.ts";
 type Legacy = {
   id: string;
   question: string;
@@ -19,7 +19,7 @@ export function initialTree(previous: Legacy[] = []) {
     (p) =>
       !examples.includes(p.id) &&
       (examples.includes(p.anchor?.parent || "") ||
-        p.sources?.some((s) => examples.includes(s))),
+        p.sources?.some((s) => examples.includes(s)))
   );
   // Leave v1 storage untouched. Preserve old questions beneath the closest matching block.
   for (const p of previous) {
@@ -41,7 +41,7 @@ export function initialTree(previous: Legacy[] = []) {
       target ? "question" : "root",
       p.question,
       target?.id,
-      p.id,
+      p.id
     );
     b.quote = p.anchor?.quote;
     b.settings = p.settings;
@@ -59,7 +59,7 @@ export function initialTree(previous: Legacy[] = []) {
     "root",
     "How does undo work in a text editor?",
     undefined,
-    "demo",
+    "demo"
   );
   importAnswer(
     tree,
@@ -84,7 +84,7 @@ A branching history can keep both versions. Each new edit remembers the state it
 
 ## Make undo work with collaborators
 
-If a friend adds a sentence while you’re typing, your Undo should leave their sentence alone. An editor can track the characters you inserted by identity, even when another edit moves them.`,
+If a friend adds a sentence while you’re typing, your Undo should leave their sentence alone. An editor can track the characters you inserted by identity, even when another edit moves them.`
   );
   return tree;
 }

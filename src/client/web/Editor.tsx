@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
+
 import type { ViewProps } from "../react.ts";
 import { useGrow } from "./helpers.ts";
 
@@ -13,7 +14,7 @@ export function Editor({
 }) {
   const [value, setValue] = useState(
     (v.blocks[id].heading ? "#".repeat(v.blocks[id].heading!) + " " : "") +
-      v.blocks[id].text,
+      v.blocks[id].text
   );
   const ref = useGrow(value);
   // Enter, Tab and Escape hand off themselves; the blur they cause must not commit again.
@@ -22,7 +23,7 @@ export function Editor({
     const el = ref.current!;
     el.focus();
     el.setSelectionRange(el.value.length, el.value.length);
-  }, []);
+  }, [ref]);
   const hand = (then: () => void) => {
     handled.current = true;
     setTimeout(() => (handled.current = false));

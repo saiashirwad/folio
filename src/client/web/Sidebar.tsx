@@ -1,4 +1,3 @@
-import React, { useEffect, useRef, useMemo, useState } from "react";
 import {
   Archive,
   ArchiveRestore,
@@ -9,13 +8,15 @@ import {
   Search,
   X,
 } from "lucide-react";
-import type { ViewProps } from "../react.ts";
+import React, { useEffect, useRef, useMemo, useState } from "react";
+
 import { parents } from "../../domain/tree.ts";
-import { line } from "./helpers.ts";
-import queue from "./examples/queue.md?raw";
-import offline from "./examples/offline.md?raw";
-import service from "./examples/service.md?raw";
+import type { ViewProps } from "../react.ts";
 import deep from "./examples/deep.md?raw";
+import offline from "./examples/offline.md?raw";
+import queue from "./examples/queue.md?raw";
+import service from "./examples/service.md?raw";
+import { line } from "./helpers.ts";
 
 const examples = [
   {
@@ -73,13 +74,13 @@ export function Sidebar({
     return byRoot;
   }, [blocks, roots]);
   const matching = roots.filter((id) =>
-    blocks[id].text.toLowerCase().includes(term),
+    blocks[id].text.toLowerCase().includes(term)
   );
   const archiveCount = roots.filter((k) => blocks[k].archived).length;
   const archived = matching.filter((id) => blocks[id].archived);
   const active = matching.filter((id) => !blocks[id].archived);
   const unopened = examples.filter(
-    (ex) => !roots.some((k) => blocks[k].example === ex.title),
+    (ex) => !roots.some((k) => blocks[k].example === ex.title)
   );
   function list(ids: string[]) {
     return (

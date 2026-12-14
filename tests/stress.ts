@@ -1,13 +1,15 @@
-import { chromium } from "playwright";
-import { once } from "node:events";
-import { createServer } from "node:net";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { workspace } from "../src/server/workspace.ts";
-import { http } from "../src/server/http.ts";
+
+import { chromium } from "playwright";
+
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { http } from "../src/server/http.ts";
+import { workspace } from "../src/server/workspace.ts";
 const dir = mkdtempSync(join(tmpdir(), "folio-stress-"));
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const store = workspace(dir, dir);
@@ -18,16 +20,16 @@ for (let n = 1; n <= 500; n++) {
     "root",
     "Session " +
       n +
-      " · What happens if two clients edit the same paragraph before reconnecting to their workspace?",
+      " · What happens if two clients edit the same paragraph before reconnecting to their workspace?"
   );
   for (let j = 0; j < (n === 499 ? 350 : 25); j++)
     insert(
       tree,
       "answer",
       "Compare the revision to the one you downloaded before saving. ".repeat(
-        5,
+        5
       ) + j,
-      root.id,
+      root.id
     );
 }
 let parent = tree.roots[0];
@@ -36,13 +38,13 @@ for (let n = 1; n <= 32; n++) {
     tree,
     "answer",
     "Consider the next failure in the sequence. Which part of the operation can we safely repeat?",
-    parent,
+    parent
   );
   parent = insert(
     tree,
     "question",
     "Follow-up " + n + " · Can the worker retry?",
-    anchor.id,
+    anchor.id
   ).id;
 }
 insert(tree, "answer", "Deepest answer " + "x".repeat(260), parent);
@@ -50,26 +52,26 @@ insert(
   tree,
   "answer",
   "| First | Second | Third |\n|---|---|---|\n| AAAAAAAAAAAAAA | BBBBBBBBBBBB | CCCCCCCCCCCCC |",
-  parent,
+  parent
 );
 insert(
   tree,
   "answer",
   "~~~html-live\n<button>Deep visual</button>\n~~~",
-  parent,
+  parent
 );
 insert(
   tree,
   "answer",
   "~~~ts\nconst longValue = '" + "x".repeat(180) + "'\n~~~",
-  parent,
+  parent
 );
 store.save({ tree, revision: 0 });
 const probe = createServer().listen(0, "127.0.0.1");
 await once(probe, "listening");
 const address = probe.address();
 assert.ok(address && typeof address !== "string");
-await new Promise<void>((r) => probe.close(() => r()));
+await probe[Symbol.asyncDispose]();
 const origin = "http://127.0.0.1:" + address.port;
 const server = http({ origin, project: dir, store });
 try {
@@ -90,7 +92,7 @@ try {
     "500 sessions, " +
       Object.keys(tree.blocks).length +
       " blocks. Initial render ms",
-    Date.now() - start,
+    Date.now() - start
   );
   const search = p.getByLabel("Find a session");
   await search.fill("Session 123 ");
@@ -98,7 +100,7 @@ try {
   await p.getByRole("button", { name: /Archive Session 123 / }).click();
   await p.getByRole("button", { name: /Restore Session 123 / }).waitFor();
   await p.waitForFunction(() =>
-    Object.keys(localStorage).some((k) => localStorage[k] === "indexeddb"),
+    Object.keys(localStorage).some((k) => localStorage[k] === "indexeddb")
   );
   await search.fill("");
   await rows.nth(498).waitFor({ state: "attached" });
@@ -128,7 +130,7 @@ try {
         const m = document.querySelector("main")!;
         const widths = Array.from(
           document.querySelectorAll(".row[data-kind=question] .body"),
-          (n) => n.clientWidth,
+          (n) => n.clientWidth
         );
         return {
           min: Math.min(...widths),
@@ -164,16 +166,16 @@ try {
   await example(/Two devices/);
   await p.locator("table").first().waitFor();
   await p.waitForFunction(
-    () => document.querySelector<HTMLImageElement>("img.mermaid")?.naturalWidth,
+    () => document.querySelector<HTMLImageElement>("img.mermaid")?.naturalWidth
   );
   await example(/split the service/);
   await p.locator(".row[data-kind=question]").nth(13).waitFor();
   await p.waitForFunction(
-    () => document.querySelector<HTMLImageElement>(".rich img")?.naturalWidth,
+    () => document.querySelector<HTMLImageElement>(".rich img")?.naturalWidth
   );
   assert.deepEqual(errors, []);
   console.log(
-    "Archive, restore, IndexedDB reload, 350 paragraphs and deep focus navigation passed",
+    "Archive, restore, IndexedDB reload, 350 paragraphs and deep focus navigation passed"
   );
 } finally {
   await browser.close();

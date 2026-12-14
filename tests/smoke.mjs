@@ -1,8 +1,9 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
-const b = await chromium.launch({ executablePath: process.env.CHROME });
+
+import { chromium } from "playwright";
+const browser = await chromium.launch({ executablePath: process.env.CHROME });
 try {
-  const p = await b.newPage({ viewport: { width: 1380, height: 900 } });
+  const p = await browser.newPage({ viewport: { width: 1380, height: 900 } });
   p.setDefaultTimeout(4000);
   const errors = [];
   p.on("console", (m) => {
@@ -27,9 +28,9 @@ try {
     p.evaluate(() =>
       JSON.parse(
         localStorage.getItem(
-          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:")),
-        ),
-      ),
+          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:"))
+        )
+      )
     );
   const first = (await snapshot()).active;
   await press("Space");
@@ -46,7 +47,7 @@ try {
   await row("My own thought").waitFor();
   let state = await snapshot();
   const mine = Object.values(state.tree.blocks).find(
-    (b) => b.text === "My own thought",
+    (b) => b.text === "My own thought"
   );
   assert.ok(state.tree.blocks[first].children.includes(mine.id));
   await press("Shift+Tab");
@@ -82,11 +83,11 @@ try {
     assert.equal(await paper("Keep a history"), await paper("Deleting a word"));
     assert.notEqual(
       await paper("Keep a history"),
-      await paper("Reply to First question"),
+      await paper("Reply to First question")
     );
     assert.equal(
       await paper("Reply to First question"),
-      await paper("A nested example"),
+      await paper("A nested example")
     );
   }
   await p.emulateMedia({ colorScheme: "light" });
@@ -120,11 +121,11 @@ try {
   await p.waitForFunction(() => !document.querySelector(".side-open"));
   if (process.env.MOBILE) await p.screenshot({ path: process.env.MOBILE });
   assert.ok(
-    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+    await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth)
   );
   await p.evaluate(() => {
     const key = Object.keys(localStorage).find((s) =>
-      s.startsWith("folio:v3:"),
+      s.startsWith("folio:v3:")
     );
     localStorage.removeItem(key);
     localStorage.setItem(
@@ -139,10 +140,10 @@ try {
             text: "# Potato chips\n## Research the market\n- Try a local flavor",
           },
         ],
-      }),
+      })
     );
   });
-  await p.reload();
+  await p.goto("http://127.0.0.1:4317/");
   await row("Try a local flavor").waitFor();
   assert.equal((await snapshot()).focus, "chips");
   await p.setViewportSize({ width: 1280, height: 800 });
@@ -171,7 +172,7 @@ try {
   for (let i = 0; i < 25 && pending.length < 4; i++) await p.waitForTimeout(30);
   assert.match(
     pending.at(-1).request().postDataJSON().prompt,
-    /Selected passage:\nTry a local flavor/,
+    /Selected passage:\nTry a local flavor/
   );
   await pending.at(-1).fulfill({
     json: {
@@ -217,7 +218,7 @@ try {
   await p.waitForFunction(
     () => document.querySelector(".rich img")?.naturalWidth > 0,
     undefined,
-    { timeout: 12000 },
+    { timeout: 12000 }
   );
   const diagram = await p.locator(".rich img").getAttribute("src");
   assert.match(decodeURIComponent(diagram), /class="pele pele-flowchart"/);
@@ -227,7 +228,7 @@ try {
   await p.getByRole("button", { name: "Diagram", exact: true }).click();
   assert.equal(
     await p.locator(".rich pre").first().innerText(),
-    "const a = 42\n\nconsole.log(a)",
+    "const a = 42\n\nconsole.log(a)"
   );
   const codeRow = row("console.log(a)");
   await codeRow.hover();
@@ -245,8 +246,8 @@ try {
   assert.equal(await p.locator(".rich").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
-    "Reading, editing, parallel replies, structured blocks, Mermaid, migration, and mobile layout passed",
+    "Reading, editing, parallel replies, structured blocks, Mermaid, migration, and mobile layout passed"
   );
 } finally {
-  await b.close();
+  await browser.close();
 }

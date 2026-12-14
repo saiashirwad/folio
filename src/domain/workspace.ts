@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+
 import { Ask, RunId } from "./contract.ts";
 
 export const BlockSchema = Schema.Struct({
@@ -9,8 +10,8 @@ export const BlockSchema = Schema.Struct({
   heading: Schema.optional(
     Schema.Number.check(
       Schema.isInt(),
-      Schema.isBetween({ minimum: 1, maximum: 6 }),
-    ),
+      Schema.isBetween({ minimum: 1, maximum: 6 })
+    )
   ),
   marker: Schema.optional(Schema.String),
   indented: Schema.optional(Schema.Boolean),
@@ -28,7 +29,7 @@ export const BlockSchema = Schema.Struct({
       provider: Ask.input.fields.provider,
       model: Schema.String,
       write: Schema.Boolean,
-    }),
+    })
   ),
 });
 export const TreeSchema = Schema.Struct({
@@ -36,10 +37,10 @@ export const TreeSchema = Schema.Struct({
   blocks: Schema.Record(Schema.String, BlockSchema),
 });
 export const Workspace = {
-  save: Schema.Struct({ revision: Schema.Number, tree: TreeSchema }),
+  save: Schema.Struct({ revision: Schema.Int, tree: TreeSchema }),
   read: Schema.Struct({
-    revision: Schema.Number,
+    revision: Schema.Int,
     tree: Schema.NullOr(TreeSchema),
   }),
-  saved: Schema.Struct({ revision: Schema.Number }),
+  saved: Schema.Struct({ revision: Schema.Int }),
 };

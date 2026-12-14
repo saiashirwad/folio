@@ -1,10 +1,12 @@
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
+
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Effect, Layer, Schema } from "effect";
 import { McpProtocol, McpServer, Tool, Toolkit } from "effect/ai";
 import { HttpRouter, HttpServer } from "effect/http";
-import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { render } from "pele";
+
 import { fencedCode } from "../domain/markdown.ts";
 
 const source = Schema.NonEmptyString.check(Schema.isMaxLength(150000));
@@ -37,13 +39,13 @@ const visuals = Toolkit.make(
     failure: Schema.String,
   })
     .annotate(Tool.Readonly, true)
-    .annotate(Tool.OpenWorld, false),
+    .annotate(Tool.OpenWorld, false)
 );
 export const visualNames = Object.keys(visuals.tools);
 
 // One loopback endpoint per request. Nothing is written to disk or shared with sibling replies.
 export function withTools<A extends { text: string }, E, R>(
-  invoke: (url: string) => Effect.Effect<A, E, R>,
+  invoke: (url: string) => Effect.Effect<A, E, R>
 ) {
   const path = `/folio/${randomUUID()}` as const;
   const blocks = new Map<string, string>();
@@ -72,7 +74,7 @@ export function withTools<A extends { text: string }, E, R>(
           alt.replace(/[\r\n]/g, " ").replace(/[\\[\]]/g, "\\$&") +
           "](<" +
           src +
-          ">)",
+          ">)"
       );
     },
   });
@@ -95,15 +97,15 @@ export function withTools<A extends { text: string }, E, R>(
       NodeHttpServer.layerServer(() => createServer(), {
         host: "127.0.0.1",
         port: 0,
-      }),
-    ),
+      })
+    )
   );
   // Finish binding before interruption can close the scope. Closing a pending
   // Node listen otherwise leaves an orphaned listener when the bind completes.
   return Effect.gen(function* () {
     const context = yield* Effect.uninterruptible(Layer.build(server));
     const address = yield* HttpServer.addressFormattedWith(Effect.succeed).pipe(
-      Effect.provide(context),
+      Effect.provide(context)
     );
     return yield* invoke(address + path);
   }).pipe(
@@ -118,6 +120,6 @@ export function withTools<A extends { text: string }, E, R>(
       });
       for (const block of blocks.values()) text += "\n\n" + block;
       return { ...result, text: text.trim() };
-    }),
+    })
   );
 }

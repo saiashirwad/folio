@@ -1,5 +1,6 @@
 import { Effect } from "effect";
 import { get, set } from "idb-keyval";
+
 import type { Session, Stored } from "../state/session.ts";
 
 const key = (version: number, project: string) =>

@@ -1,9 +1,9 @@
-import React, { useLayoutEffect, useRef, useState } from "react";
 import { Schema } from "effect";
+import React, { useLayoutEffect, useRef, useState } from "react";
 
 const isSize = Schema.is(Schema.Struct({ folioHeight: Schema.Finite }));
 const isFailure = Schema.is(
-  Schema.Struct({ folioError: Schema.Literal(true) }),
+  Schema.Struct({ folioError: Schema.Literal(true) })
 );
 
 // Only accept sizing and failure signals from this specific opaque frame.

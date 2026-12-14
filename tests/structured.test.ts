@@ -1,9 +1,10 @@
-import { promptFor } from "../src/domain/prompt.ts";
-import { test } from "node:test";
 import assert from "node:assert/strict";
-import { insert, type Tree, move } from "../src/domain/tree.ts";
-import { importAnswer } from "../src/domain/markdown.ts";
+import { test } from "node:test";
+
 import { repairTables } from "../src/domain/initial.ts";
+import { importAnswer } from "../src/domain/markdown.ts";
+import { promptFor } from "../src/domain/prompt.ts";
+import { insert, type Tree, move } from "../src/domain/tree.ts";
 test("a split price table keeps row questions, selection and source links", () => {
   const t: Tree = { blocks: {}, roots: [] };
   const root = insert(t, "root", "Costs");
@@ -20,7 +21,7 @@ test("a split price table keeps row questions, selection and source links", () =
   assert.equal(q.quote, row.text);
   assert.equal(
     header.text,
-    "| Expense | Cost |\n|---|---:|\n| Potatoes | ₹3 |",
+    "| Expense | Cost |\n|---|---:|\n| Potatoes | ₹3 |"
   );
   assert.equal(repairTables(t).size, 0);
 });
@@ -30,7 +31,7 @@ test("fenced diagrams and nested code move as a unit even with Markdown-looking 
   importAnswer(
     t,
     root.id,
-    "- One\n  ~~~js\n  const x = 1;\n\n  // # Another\n  ~~~\n\n~~~mermaid\nflowchart LR\n  a --> b\n~~~",
+    "- One\n  ~~~js\n  const x = 1;\n\n  // # Another\n  ~~~\n\n~~~mermaid\nflowchart LR\n  a --> b\n~~~"
   );
   const [list, diagram] = root.children;
   assert.equal(root.children.length, 2);
@@ -54,7 +55,7 @@ test("interactive HTML survives Markdown import, nesting and prompt context as o
   importAnswer(
     t,
     topic.id,
-    ["## Model", "", "```html-live", html, "```", "", "Conclusion."].join("\n"),
+    ["## Model", "", "```html-live", html, "```", "", "Conclusion."].join("\n")
   );
   const section = t.blocks[topic.children[0]];
   assert.equal(section.children.length, 2);
@@ -70,17 +71,17 @@ test("nested tables and quotes lose their list indentation, and reference links 
   importAnswer(
     t,
     root.id,
-    "10. Costs, see [the sheet][s]\n\n    | a | b |\n    |---|---|\n    | 1 | 2 |\n\n    > one\n    > two\n\n[s]: https://example.com/sheet\n\n##\n\nPlain [brackets] stay.",
+    "10. Costs, see [the sheet][s]\n\n    | a | b |\n    |---|---|\n    | 1 | 2 |\n\n    > one\n    > two\n\n[s]: https://example.com/sheet\n\n##\n\nPlain [brackets] stay."
   );
   const [item, empty] = root.children.map((id) => t.blocks[id]);
   assert.equal(root.children.length, 2);
   assert.equal(
     item.text,
-    "Costs, see [the sheet][s]\n\n[s]: https://example.com/sheet",
+    "Costs, see [the sheet][s]\n\n[s]: https://example.com/sheet"
   );
   assert.deepEqual(
     item.children.map((id) => t.blocks[id].text),
-    ["| a | b |\n|---|---|\n| 1 | 2 |", "> one\n> two"],
+    ["| a | b |\n|---|---|\n| 1 | 2 |", "> one\n> two"]
   );
   assert.deepEqual([empty.text, empty.heading], ["", 2]);
   assert.equal(t.blocks[empty.children[0]].text, "Plain [brackets] stay.");

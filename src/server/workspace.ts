@@ -8,9 +8,10 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { Schema } from "effect";
-import type { Tree } from "../domain/tree.ts";
 
+import { Schema } from "effect";
+
+import type { Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 // Reject broken references, duplicate parents and cycles before replacing the saved tree.
 function validate(value: unknown) {
@@ -36,11 +37,11 @@ function validate(value: unknown) {
 }
 export function workspace(
   project: string,
-  dir = join(homedir(), ".folio", "projects"),
+  dir = join(homedir(), ".folio", "projects")
 ) {
   const file = join(
     dir,
-    createHash("sha256").update(project).digest("hex") + ".json",
+    createHash("sha256").update(project).digest("hex") + ".json"
   );
   let state: { revision: number; tree: Tree | null } = existsSync(file)
     ? validate(JSON.parse(readFileSync(file, "utf8")))

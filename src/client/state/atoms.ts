@@ -1,4 +1,5 @@
 import { Atom } from "effect/reactivity";
+
 import { formatPrompt } from "../../domain/prompt.ts";
 import type { Tree } from "../../domain/tree.ts";
 import { defaultModels, type Provider, type Session } from "./session.ts";
@@ -49,7 +50,7 @@ export const promptPreviewAtom = Atom.make((get) => {
         ? get(selectedAtom)
         : [],
     undefined,
-    { provider: get(providerAtom), write: get(writeAtom) },
+    { provider: get(providerAtom), write: get(writeAtom) }
   );
 });
 

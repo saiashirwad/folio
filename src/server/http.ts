@@ -1,16 +1,19 @@
-import { readImage } from "./image.ts";
+import { readFile } from "node:fs/promises";
 import {
   createServer,
   type IncomingMessage,
   type ServerResponse,
 } from "node:http";
-import { readFile } from "node:fs/promises";
 import { extname } from "node:path";
+
 import { Effect, Schema, Cause, Exit, Fiber } from "effect";
+
 import { Start, RunRef } from "../domain/contract.ts";
+import { routeBlock } from "../domain/routes.ts";
+import { readImage } from "./image.ts";
+import type { pairing } from "./pair.ts";
 import { createRuns } from "./runs.ts";
 import type { workspace } from "./workspace.ts";
-import type { pairing } from "./pair.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -44,7 +47,9 @@ async function body(req: IncomingMessage, max: number) {
   return text;
 }
 async function file(res: ServerResponse, name: string) {
-  const content = await readFile("dist/" + name);
+  const content = await readFile(
+    new URL("../../dist/" + name, import.meta.url)
+  );
   res.setHeader("Content-Type", types[extname(name)]);
   res.end(content);
 }
@@ -53,6 +58,7 @@ type Options = {
   origin: string;
   store?: ReturnType<typeof workspace>;
   runs?: ReturnType<typeof createRuns>;
+  pairCode?: () => { url: string; code: string } | undefined;
   auth?: ReturnType<typeof pairing>;
 };
 export function http({
@@ -60,10 +66,14 @@ export function http({
   origin,
   store,
   auth,
+  pairCode,
   runs = createRuns(project),
 }: Options) {
   const host = new URL(origin).host;
-  return createServer(async (req, res) => {
+  return createServer((req, res) => {
+    void handle(req, res);
+  });
+  async function handle(req: IncomingMessage, res: ServerResponse) {
     const json = (value: unknown, status = 200) => {
       res.writeHead(status, { "Content-Type": "application/json" });
       res.end(JSON.stringify(value));
@@ -80,22 +90,25 @@ export function http({
         return await file(res, route.slice(1));
       if (req.method === "POST" && req.headers.origin !== origin)
         return json({ error: "Invalid origin" }, 403);
+      const documentRoute = route === "/" || !!routeBlock(route);
       if (auth) {
-        if (route === "/pair" && req.method === "POST") {
+        if ((route === "/pair" || documentRoute) && req.method === "POST") {
+          // routeBlock admits only percent-encoded paths, safe inside an attribute.
+          const back = documentRoute ? route : "/";
           const cookie = auth.accept(
-            new URLSearchParams(await body(req, 512)).get("code")?.trim() || "",
+            new URLSearchParams(await body(req, 512)).get("code")?.trim() || ""
           );
           if (!cookie) {
             res.writeHead(403, { "Content-Type": "text/html" });
-            res.end('Code invalid or expired. <a href="/">Try again</a>');
+            res.end(`Code invalid or expired. <a href="${back}">Try again</a>`);
             return;
           }
-          res.writeHead(303, { "Set-Cookie": cookie, Location: "/" });
+          res.writeHead(303, { "Set-Cookie": cookie, Location: back });
           res.end();
           return;
         }
         if (!auth.paired(req.headers.cookie)) {
-          if (req.method === "GET" && route === "/")
+          if (req.method === "GET" && documentRoute)
             return await file(res, "pair.html");
           return json({ error: "Pair this device first" }, 401);
         }
@@ -105,11 +118,11 @@ export function http({
       if (req.method === "GET" && route === "/visual.html") {
         res.setHeader(
           "Content-Security-Policy",
-          "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'",
+          "sandbox allow-scripts; default-src 'none'; frame-ancestors 'self'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; form-action 'none'; base-uri 'none'"
         );
         res.setHeader(
           "Permissions-Policy",
-          "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()",
+          "camera=(), microphone=(), geolocation=(), payment=(), clipboard-read=(), clipboard-write=()"
         );
         res.setHeader("Referrer-Policy", "no-referrer");
         return await file(res, "visual.html");
@@ -124,12 +137,12 @@ export function http({
               readImage(project, url.searchParams.get("path") ?? ""),
               {
                 onFailure: () => json({ error: "Image unavailable" }, 404),
-                onSuccess: ({ body, type }) => {
+                onSuccess: ({ body: bytes, type }) => {
                   res.setHeader("Content-Type", type);
-                  res.end(body);
+                  res.end(bytes);
                 },
-              },
-            ),
+              }
+            )
           );
         }
         if (route === "/project") return json({ project });
@@ -145,7 +158,7 @@ export function http({
           }
           return json(snapshot);
         }
-        if (route === "/") return await file(res, "index.html");
+        if (documentRoute) return await file(res, "index.html");
         if (/^\/assets\/[\w.-]+\.(js|css|woff2)$/.test(route))
           return await file(res, route.slice(1));
         return json({ error: "Missing asset" }, 404);
@@ -155,6 +168,18 @@ export function http({
         req.headers["content-type"] !== "application/json"
       )
         return json({ error: "Invalid request" }, 403);
+      if (!auth && route === "/pair-code") {
+        const code = pairCode?.();
+        return code
+          ? json(code)
+          : json(
+              {
+                error:
+                  "Phone access is unavailable. Start with --phone and check Tailscale.",
+              },
+              503
+            );
+      }
       if (route === "/workspace" && store) {
         if (auth && !store.read().tree)
           return json({ error: "Initialize on desktop first" }, 409);
@@ -182,7 +207,7 @@ export function http({
       if (!job)
         return json(
           { error: "Run unavailable. Check any worktree before retrying." },
-          404,
+          404
         );
       if (route === "/stop") await Effect.runPromise(Fiber.interrupt(job));
       if (res.destroyed) return;
@@ -199,7 +224,7 @@ export function http({
               : String(error)
             ).slice(-1800),
           },
-          502,
+          502
         );
       });
       res.once("close", detach);
@@ -210,5 +235,5 @@ export function http({
       if (req.method === "GET") return json({ error: "Missing asset" }, 404);
       return json({ error: "Invalid request body or failed save" }, 400);
     }
-  });
+  }
 }

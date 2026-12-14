@@ -1,14 +1,22 @@
 import { constants } from "node:fs";
 import { open, realpath } from "node:fs/promises";
 import { isAbsolute, join, normalize, relative, sep } from "node:path";
-import { Effect } from "effect";
+
+import { Data, Effect } from "effect";
 
 export const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
 
 const notRaster = "Not a PNG, JPEG, GIF or WebP image";
-const failure = (message: string) => Effect.fail(Error(message));
+class ImageError extends Data.TaggedError("ImageError")<{
+  message: string;
+  cause?: unknown;
+}> {}
+const failure = (message: string) => Effect.fail(new ImageError({ message }));
 const attempt = <A>(io: () => Promise<A>, message: string) =>
-  Effect.tryPromise({ try: io, catch: (cause) => Error(message, { cause }) });
+  Effect.tryPromise({
+    try: io,
+    catch: (cause) => new ImageError({ message, cause }),
+  });
 const leaves = (path: string) =>
   isAbsolute(path) || path.split(sep)[0] === "..";
 
@@ -24,7 +32,7 @@ function rasterType(body: Buffer) {
 /** Reads a raster image by its path relative to the project. Symlinks may not lead out of the project. */
 export const readImage = (
   project: string,
-  path: string,
+  path: string
 ): Effect.Effect<{ body: Uint8Array; type: string }, Error> =>
   Effect.gen(function* () {
     const name = normalize(path);
@@ -33,7 +41,7 @@ export const readImage = (
     const root = yield* attempt(() => realpath(project), "Project not found");
     const real = yield* attempt(
       () => realpath(join(root, name)),
-      "Image not found",
+      "Image not found"
     );
     if (leaves(relative(root, real)))
       return yield* failure("Image is outside the project");
@@ -43,9 +51,9 @@ export const readImage = (
         () =>
           open(
             real,
-            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK,
+            constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK
           ),
-        "Image not found",
+        "Image not found"
       ),
       (file) =>
         Effect.gen(function* () {
@@ -53,17 +61,17 @@ export const readImage = (
           if (!stat.isFile()) return yield* failure(notRaster);
           if (stat.size > MAX_IMAGE_BYTES)
             return yield* failure(
-              "Image is larger than " + MAX_IMAGE_BYTES / 2 ** 20 + " MB",
+              "Image is larger than " + MAX_IMAGE_BYTES / 2 ** 20 + " MB"
             );
           const { buffer, bytesRead } = yield* attempt(
             () => file.read(Buffer.allocUnsafe(stat.size), 0, stat.size, 0),
-            "Image not found",
+            "Image not found"
           );
           const body = buffer.subarray(0, bytesRead);
           const type = rasterType(body);
           if (!type) return yield* failure(notRaster);
           return { body, type };
         }),
-      (file) => Effect.promise(() => file.close()),
+      (file) => Effect.promise(() => file.close())
     );
   });

@@ -1,14 +1,16 @@
-import { chromium } from "playwright";
 import assert from "node:assert/strict";
+import { once } from "node:events";
 import { mkdtempSync, writeFileSync, rmSync, readFileSync } from "node:fs";
+import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { once } from "node:events";
-import { workspace } from "../src/server/workspace.ts";
+
+import { Effect } from "effect";
+import { chromium } from "playwright";
+
 import { http } from "../src/server/http.ts";
 import { createRuns } from "../src/server/runs.ts";
-import { Effect } from "effect";
-import { createServer } from "node:net";
+import { workspace } from "../src/server/workspace.ts";
 const tmp = mkdtempSync(join(tmpdir(), "folio-jobs-"));
 const browser = await chromium.launch({ executablePath: process.env.CHROME });
 const probe = createServer().listen(0, "127.0.0.1");
@@ -16,7 +18,7 @@ await once(probe, "listening");
 const address = probe.address();
 assert.ok(address && typeof address !== "string");
 const origin = "http://127.0.0.1:" + address.port;
-await new Promise<void>((done) => probe.close(() => done()));
+await probe[Symbol.asyncDispose]();
 const runs = createRuns(tmp);
 const server = http({ origin, project: tmp, runs, store: workspace(tmp, tmp) });
 try {
@@ -38,7 +40,7 @@ esac
 echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"Only the final answer."}}'
 echo '{"type":"turn.completed"}'
 `,
-    { mode: 0o755 },
+    { mode: 0o755 }
   );
   process.env.PATH = tmp + ":" + process.env.PATH;
   server.listen(address.port, "127.0.0.1");
@@ -87,9 +89,9 @@ echo '{"type":"turn.completed"}'
   await p.waitForFunction(() =>
     localStorage
       .getItem(
-        Object.keys(localStorage).find((k) => k.startsWith("folio:v3:"))!,
+        Object.keys(localStorage).find((k) => k.startsWith("folio:v3:"))!
       )
-      ?.includes("Only the final answer."),
+      ?.includes("Only the final answer.")
   );
   assert.equal(await p.getByText("Only the final answer.").count(), 0);
   await p
@@ -99,7 +101,7 @@ echo '{"type":"turn.completed"}'
   await p.getByText("Only the final answer.", { exact: true }).waitFor();
   assert.equal(await file("starts"), "started");
   console.log(
-    "Notebook switching, reconnect, final-only output, scoped Stop and child cleanup passed",
+    "Notebook switching, reconnect, final-only output, scoped Stop and child cleanup passed"
   );
 } finally {
   await browser.close();

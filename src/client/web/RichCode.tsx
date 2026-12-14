@@ -1,6 +1,4 @@
-import React, { useState, useEffect } from "react";
 import { Effect } from "effect";
-import { Interactive } from "./Interactive.tsx";
 import {
   Check,
   Copy,
@@ -8,6 +6,9 @@ import {
   ChartNoAxesCombined,
   RotateCcw,
 } from "lucide-react";
+import React, { useState, useEffect } from "react";
+
+import { Interactive } from "./Interactive.tsx";
 
 function Diagram({ source, svg }: { source: string; svg: boolean }) {
   const [picture, setPicture] = useState<string>();
@@ -27,10 +28,10 @@ function Diagram({ source, svg }: { source: string; svg: boolean }) {
         onSuccess: (markup) =>
           setPicture(
             "data:image/svg+xml;charset=utf-8," +
-              encodeURIComponent(markup.toWellFormed()),
+              encodeURIComponent(markup.toWellFormed())
           ),
       }),
-      { signal: controller.signal },
+      { signal: controller.signal }
     );
     return () => controller.abort();
   }, [source, svg]);
@@ -63,7 +64,7 @@ function Syntax({ language, source }: { language: string; source: string }) {
         .then(({ default: hljs }) => {
           if (!disposed && hljs.getLanguage(language))
             setHtml(
-              hljs.highlight(source, { language, ignoreIllegals: true }).value,
+              hljs.highlight(source, { language, ignoreIllegals: true }).value
             );
         })
         .catch(() => {});
@@ -118,7 +119,7 @@ export default function RichCode({
             {raw ? (language === "mermaid" ? "Diagram" : "Preview") : "Source"}
           </button>
         )}
-        <button type="button" onClick={copySource}>
+        <button type="button" onClick={() => void copySource()}>
           {copy === "Copied" ? <Check /> : <Copy />}
           {copy}
         </button>

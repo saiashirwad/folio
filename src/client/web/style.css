@@ -1449,3 +1449,16 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
     width: 13px;
   }
 }
+
+.route-notice {
+  position: fixed;
+  z-index: 10;
+  inset: auto 1rem 1rem;
+  margin: auto;
+  width: fit-content;
+  padding: 8px 14px;
+  border-radius: 8px;
+  background: var(--ink);
+  color: var(--bg);
+  font-size: 14px;
+}

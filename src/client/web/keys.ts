@@ -32,7 +32,7 @@ export function bindKeys({ registry, actions }: Store) {
     if (
       busy ||
       (e.target as HTMLElement)?.closest(
-        "textarea,input,select,[contenteditable=true]",
+        "textarea,input,select,[contenteditable=true]"
       )
     )
       return;

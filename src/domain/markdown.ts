@@ -1,7 +1,8 @@
-import { unified } from "unified";
-import remarkParse from "remark-parse";
-import gfm from "remark-gfm";
 import type { Nodes, RootContent } from "mdast";
+import gfm from "remark-gfm";
+import remarkParse from "remark-parse";
+import { unified } from "unified";
+
 import { insert, type Tree } from "./tree.ts";
 
 const markdownParser = unified().use(remarkParse).use(gfm);
@@ -28,7 +29,7 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     if (node.type === "code")
       return fencedCode(
         [node.lang, node.meta].filter(Boolean).join(" "),
-        node.value,
+        node.value
       );
     const { start, end } = node.position!;
     // Later lines of a nested block keep the list's indentation, which turns a table or quote into plain text.
@@ -54,7 +55,7 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
       tree,
       "answer",
       used.size ? text + "\n\n" + [...used].join("\n") : text,
-      owner,
+      owner
     );
   }
   function append(node: RootContent, owner: string) {
@@ -80,7 +81,7 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
       const text = node.children.length
         ? markdown.slice(
             node.children[0].position!.start.offset,
-            node.children.at(-1)!.position!.end.offset,
+            node.children.at(-1)!.position!.end.offset
           )
         : "";
       const b = add(node, headings.at(-1)?.id || parent, text);

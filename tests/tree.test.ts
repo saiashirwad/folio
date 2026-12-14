@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insert, move, visible, path, type Tree } from "../src/domain/tree.ts";
+
+import { initialTree } from "../src/domain/initial.ts";
 import { importAnswer } from "../src/domain/markdown.ts";
 import { promptFor } from "../src/domain/prompt.ts";
-import { initialTree } from "../src/domain/initial.ts";
+import { insert, move, visible, path, type Tree } from "../src/domain/tree.ts";
 
 function fixture() {
   const t: Tree = { blocks: {}, roots: [] };
@@ -31,7 +32,7 @@ test("nested bullets, headings and fenced code become movable blocks", () => {
   importAnswer(
     t,
     "q",
-    "# Main\n- Claim\n  - Detail\n  - Another\n- Code\n  ~~~ts\n  const x=0\n  ~~~\n- End",
+    "# Main\n- Claim\n  - Detail\n  - Another\n- Code\n  ~~~ts\n  const x=0\n  ~~~\n- End"
   );
   const [heading] = t.blocks.q.children;
   const [claim, code, end] = t.blocks[heading].children;
@@ -65,7 +66,7 @@ test("preserve legacy replies attached to a sample passage", () => {
   ]);
   assert.deepEqual(
     path(t, "custom").map((id) => t.blocks[id].text),
-    ["Old", "Title", "Body", "My question"],
+    ["Old", "Title", "Body", "My question"]
   );
 });
 test("an old page named demo replaces the sample and stays a single root", () => {
@@ -76,7 +77,7 @@ test("an old page named demo replaces the sample and stays a single root", () =>
   assert.equal(t.blocks.demo.text, "Mine");
   assert.deepEqual(
     t.blocks.demo.children.map((id) => t.blocks[id].text),
-    ["Kept"],
+    ["Kept"]
   );
 });
 test("fresh requests have no hidden branch context or fixed word budget", () => {
@@ -109,7 +110,7 @@ test("short prose, hard-wrapped lines and a table stay in readable units at any 
   importAnswer(
     tree,
     "q",
-    "First sentence.\nStill one paragraph.\n\n## Costs\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |\n\nOne more paragraph.",
+    "First sentence.\nStill one paragraph.\n\n## Costs\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |\n\nOne more paragraph."
   );
   const [intro, section] = tree.blocks.q.children;
   assert.match(tree.blocks[intro].text, /Still one paragraph/);

@@ -11,7 +11,7 @@ export function promptFor(tree: Tree, id: string) {
     q.quote,
     q.sources ?? (parent ? [parent] : []),
     id,
-    q.settings,
+    q.settings
   );
 }
 export function formatPrompt(
@@ -20,7 +20,7 @@ export function formatPrompt(
   quote: string | undefined,
   sources: string[],
   exclude?: string,
-  settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">,
+  settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">
 ) {
   const format = (b: Block) => ({ text: b.text, quote: b.quote, kind: b.kind });
   function branch(k: string): unknown {

@@ -1,10 +1,11 @@
+import type { Atom } from "effect/reactivity";
 import {
   createContext,
   useCallback,
   useContext,
   useSyncExternalStore,
 } from "react";
-import type { Atom } from "effect/reactivity";
+
 import { viewAtom, type View } from "./state/atoms.ts";
 import type { Store } from "./state/store.ts";
 
@@ -21,7 +22,7 @@ export function useAtomValue<A>(atom: Atom.Atom<A>): A {
   const { registry } = useStore();
   return useSyncExternalStore(
     useCallback((notify) => registry.subscribe(atom, notify), [registry, atom]),
-    () => registry.get(atom),
+    () => registry.get(atom)
   );
 }
 

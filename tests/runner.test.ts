@@ -12,7 +12,9 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
+
 import { Effect, Cause, Exit } from "effect";
+
 import { GO_CONFIG, run as execute } from "../src/server/runner.ts";
 
 // Fake `codex` and `opencode` on PATH stand in for the real CLIs: no network, no paid calls.
@@ -48,7 +50,7 @@ before(() => {
     execFileSync(
       "git",
       ["-c", "user.name=t", "-c", "user.email=t@t", ...args],
-      { cwd: repo },
+      { cwd: repo }
     );
   git("init", "-q");
   writeFileSync(join(repo, "a.txt"), "a");
@@ -71,21 +73,21 @@ test("codex read-only runs in the project with the prompt on stdin and no API ke
   fake("codex", codexEcho);
   const { text, worktree } = await run(
     { provider: "codex", model: "", prompt: "explain this", write: false },
-    never,
+    never
   );
   assert.equal(worktree, undefined);
   assert.match(
     text,
     new RegExp(
-      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --json --ephemeral -\n`,
-    ),
+      `ARGS:--search exec -c mcp_servers.folio.url="http://127[.]0[.]0[.]1:[0-9]+/folio/[a-f0-9-]+" --sandbox read-only --cd ${repo} --skip-git-repo-check --color never --json --ephemeral -\n`
+    )
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
   assert.match(text, /KEY:\n/);
   assert.match(text, /explain this$/);
   const withModel = await run(
     { provider: "codex", model: "gpt-x", prompt: "p", write: false },
-    never,
+    never
   );
   assert.match(withModel.text, /--model gpt-x -\n/);
 });
@@ -104,7 +106,7 @@ test("codex write runs workspace-write in a new detached worktree under home, re
   assert.notEqual(first.worktree, second.worktree);
   assert.match(
     first.text,
-    new RegExp(`--sandbox workspace-write --cd ${first.worktree} `),
+    new RegExp(`--sandbox workspace-write --cd ${first.worktree} `)
   );
   assert.doesNotMatch(first.text, /--ephemeral/);
   assert.ok(existsSync(join(first.worktree!, "wrote.txt")));
@@ -123,30 +125,30 @@ test("write fails outside a git repo and for the go provider", async () => {
   process.env.FOLIO_PROJECT = home;
   await assert.rejects(
     run({ provider: "codex", model: "", prompt: "p", write: true }, never),
-    /git failed/,
+    /git failed/
   );
   process.env.FOLIO_PROJECT = repo;
   await assert.rejects(
     run({ provider: "go", model: "", prompt: "p", write: true }, never),
-    /only allowed with the codex/,
+    /only allowed with the codex/
   );
 });
 
 test("go runs the read-only agent with a default or normalized model", async () => {
   fake(
     "opencode",
-    `echo '{"type":"retry"}'; (${echo}) | node -e 'console.log(JSON.stringify({type:"text",part:{text:require("fs").readFileSync(0,"utf8")}}))'`,
+    `echo '{"type":"retry"}'; (${echo}) | node -e 'console.log(JSON.stringify({type:"text",part:{text:require("fs").readFileSync(0,"utf8")}}))'`
   );
   const go = (model: string) =>
     run(
       { provider: "go", model, prompt: "--tricky prompt", write: false },
-      never,
+      never
     );
   const { text, worktree } = await go("");
   assert.equal(worktree, undefined);
   assert.match(
     text,
-    /ARGS:run --standalone --archived --format json --agent folio-read --model opencode-go\/muse-ember-1.1-free -- --tricky prompt\n/,
+    /ARGS:run --standalone --archived --format json --agent folio-read --model opencode-go\/muse-ember-1.1-free -- --tricky prompt\n/
   );
   assert.match(text, new RegExp(`PWD:${repo}\n`));
   const { mcp, ...config } = JSON.parse(/CONFIG:(.*)/.exec(text)![1]);
@@ -156,7 +158,7 @@ test("go runs the read-only agent with a default or normalized model", async () 
   assert.match((await go("kimi-k3")).text, /--model opencode-go\/kimi-k3 /);
   assert.match(
     (await go("opencode-go/kimi-k3#max")).text,
-    /--model opencode-go\/kimi-k3#max /,
+    /--model opencode-go\/kimi-k3#max /
   );
   await assert.rejects(go("openai/gpt-x"), /not an OpenCode Go model/);
 });
@@ -165,7 +167,7 @@ test("go agent denies edits and shell as the last matching rules", () => {
   const rules = GO_CONFIG.agents["folio-read"].permissions;
   for (const action of ["edit", "shell", "subagent", "anything-else"]) {
     const last = rules.findLast(
-      (r) => (r.action === action || r.action === "*") && r.resource === "*",
+      (r) => (r.action === action || r.action === "*") && r.resource === "*"
     );
     assert.equal(last?.effect, "deny", action);
   }
@@ -182,22 +184,22 @@ test("errors: non-zero exit, missing CLI, empty prompt, unknown provider", async
   await assert.rejects(run(input, never), /codex failed \(3\): boom/);
   await assert.rejects(
     run({ ...input, write: true }, never),
-    /boom \(worktree kept at .*\.folio/,
+    /boom \(worktree kept at .*\.folio/
   );
   rmSync(join(bin, "opencode"), { force: true });
   process.env.PATH = bin;
   await assert.rejects(
     run({ ...input, provider: "go" }, never),
-    /opencode is not installed/,
+    /opencode is not installed/
   );
   process.env.PATH = `${bin}:${saved.PATH}`;
   await assert.rejects(
     run({ ...input, prompt: " " }, never),
-    /prompt is empty/,
+    /prompt is empty/
   );
   await assert.rejects(
     run({ ...input, provider: "x" as "go" }, never),
-    /unknown provider/,
+    /unknown provider/
   );
 });
 
@@ -230,7 +232,7 @@ test("Codex excludes commentary and tool traces and rejects malformed or failed 
       "codex",
       "cat >/dev/null\ncat <<'EVENTS'\n" +
         events.map((e) => JSON.stringify(e)).join("\n") +
-        "\nEVENTS",
+        "\nEVENTS"
     );
   const progress = {
     type: "item.completed",
@@ -263,15 +265,15 @@ test("OpenCode returns only the final step after tool use", async () => {
 echo '{"type":"text","part":{"text":"Working"}}'
 echo '{"type":"tool_use"}'
 echo '{"type":"step_start"}'
-echo '{"type":"text","part":{"text":"Answer"}}'`,
+echo '{"type":"text","part":{"text":"Answer"}}'`
   );
   assert.equal(
     (
       await run(
         { provider: "go", model: "", prompt: "Explain", write: false },
-        never,
+        never
       )
     ).text,
-    "Answer",
+    "Answer"
   );
 });

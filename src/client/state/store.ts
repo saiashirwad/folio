@@ -1,7 +1,8 @@
-import { addExample, type Example } from "../../domain/example.ts";
 import { Effect, Cause, Exit } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
+
 import type { RequestData, Answer } from "../../domain/contract.ts";
+import { addExample, type Example } from "../../domain/example.ts";
 import { importAnswer } from "../../domain/markdown.ts";
 import { promptFor } from "../../domain/prompt.ts";
 import {
@@ -82,7 +83,7 @@ export type Store = {
 export function createStore(
   project: string,
   session: Session,
-  ports: Ports,
+  ports: Ports
 ): Store {
   const registry = AtomRegistry.make({
     initialValues: [
@@ -167,7 +168,7 @@ export function createStore(
         error: undefined,
         settings,
         collapsed: false,
-      }),
+      })
     );
     observe(id, runId, { ...settings, prompt });
   }
@@ -190,7 +191,7 @@ export function createStore(
     },
     openExample(example) {
       let id = tree().roots.find(
-        (k) => tree().blocks[k].example === example.title,
+        (k) => tree().blocks[k].example === example.title
       );
       if (!id)
         change((t) => {
@@ -233,7 +234,7 @@ export function createStore(
     },
     select(id) {
       registry.update(selectedAtom, (ids) =>
-        ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id],
+        ids.includes(id) ? ids.filter((k) => k !== id) : [...ids, id]
       );
     },
     clearSelection: () => registry.set(selectedAtom, []),
@@ -297,7 +298,7 @@ export function createStore(
         return;
       change((next) => {
         next.blocks[p].children = next.blocks[p].children.filter(
-          (k) => k !== id,
+          (k) => k !== id
         );
         for (const k of removed) delete next.blocks[k];
         for (const b of Object.values(next.blocks))
@@ -305,7 +306,7 @@ export function createStore(
             b.sources = b.sources.filter((k) => !removed.includes(k));
       });
       registry.update(selectedAtom, (ids) =>
-        ids.filter((k) => !removed.includes(k)),
+        ids.filter((k) => !removed.includes(k))
       );
       activate(p);
       registry.set(editingAtom, null);
@@ -327,7 +328,7 @@ export function createStore(
       cancel();
       registry.set(
         draftAtom,
-        "Bring these ideas together. Where do they agree, and what should I explore next?",
+        "Bring these ideas together. Where do they agree, and what should I explore next?"
       );
       registry.set(composerAtom, { mode: "combine", target: focus() });
     },
@@ -373,8 +374,8 @@ export function createStore(
           ports
             .stop(runId)
             .pipe(
-              Effect.catch((e) => Effect.sync(() => ports.alert(e.message))),
-            ),
+              Effect.catch((e) => Effect.sync(() => ports.alert(e.message)))
+            )
         );
     },
     replaceTree(next) {
@@ -384,7 +385,7 @@ export function createStore(
       if (!has(registry.get(composerAtom)?.target))
         registry.set(composerAtom, null);
       registry.update(selectedAtom, (ids) =>
-        ids.every(has) ? ids : ids.filter(has),
+        ids.every(has) ? ids : ids.filter(has)
       );
       // Blocks another device is still running stay running: they are not ours to fail.
       Atom.batch(() => {

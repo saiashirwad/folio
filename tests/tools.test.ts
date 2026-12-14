@@ -1,8 +1,10 @@
-import { test } from "node:test";
 import assert from "node:assert/strict";
+import { test } from "node:test";
+
 import { Effect } from "effect";
-import { withTools } from "../src/server/tools.ts";
+
 import { formatPrompt } from "../src/domain/prompt.ts";
+import { withTools } from "../src/server/tools.ts";
 
 async function connect(url: string) {
   const headers = new Headers({
@@ -51,7 +53,7 @@ test("MCP discovers read-only visuals and places validated results within just t
             const { tools } = await list();
             assert.deepEqual(
               tools.map((t: { name: string }) => t.name).sort(),
-              ["render_html", "render_mermaid", "show_image"],
+              ["render_html", "render_mermaid", "show_image"]
             );
             for (const tool of tools) {
               assert.equal(tool.annotations.readOnlyHint, true);
@@ -60,12 +62,12 @@ test("MCP discovers read-only visuals and places validated results within just t
             }
             assert.equal(
               (await use("render_mermaid", { diagram: "invalid" })).isError,
-              true,
+              true
             );
             assert.equal(
               (await use("show_image", { alt: "a", src: "file:///etc/hosts" }))
                 .isError,
-              true,
+              true
             );
             const first = await use("render_html", {
               html: "<button>" + label + "</button>\n<!-- ``` -->",
@@ -77,10 +79,10 @@ test("MCP discovers read-only visuals and places validated results within just t
               src: "https://example.org/x.png",
             });
             return { text: "Start\n\n[[folio-2]]\n\n[[folio-1]]\n\nEnd" };
-          }),
-        ),
-      ),
-    ),
+          })
+        )
+      )
+    )
   );
   assert.equal(urls.size, 2);
   for (const url of urls) await assert.rejects(fetch(url));

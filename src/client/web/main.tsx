@@ -1,7 +1,7 @@
 import { Effect, Exit } from "effect";
 import React from "react";
 import { createRoot } from "react-dom/client";
-import { connectWorkspace } from "./sync.ts";
+
 import type { Tree } from "../../domain/tree.ts";
 import { StoreContext, useAtomValue } from "../react.ts";
 import { sessionAtom, storageFullAtom, treeAtom } from "../state/atoms.ts";
@@ -10,7 +10,10 @@ import { createStore } from "../state/store.ts";
 import { bindKeys } from "./keys.ts";
 import Outline from "./Outline.tsx";
 import { browserPorts } from "./ports.ts";
+import { bindRouter } from "./router.ts";
 import { readStored, saveSession } from "./storage.ts";
+import { connectWorkspace } from "./sync.ts";
+
 import "./style.css";
 
 // Composition root: local session, then the shared workspace, then the UI.
@@ -22,11 +25,11 @@ if (Exit.isFailure(saved)) {
   throw Error("Storage unavailable");
 }
 const local = restoreSession(saved.value);
-const sync = await connectWorkspace(project, local.tree);
-if (sync) mount(sync);
+const connection = await connectWorkspace(project, local.tree);
+if (connection) mount(connection);
 
 function mount(
-  sync: NonNullable<Awaited<ReturnType<typeof connectWorkspace>>>,
+  sync: NonNullable<Awaited<ReturnType<typeof connectWorkspace>>>
 ) {
   const store = createStore(
     project,
@@ -36,10 +39,11 @@ function mount(
       // The shared tree may come from another device.
       ...settle(sync.tree, local.focus, local.active),
     },
-    browserPorts,
+    browserPorts
   );
   const { registry, actions } = store;
 
+  bindRouter(store);
   registry.subscribe(
     sessionAtom,
     (session) => {
@@ -47,7 +51,7 @@ function mount(
         onExit: (exit) => registry.set(storageFullAtom, Exit.isFailure(exit)),
       });
     },
-    { immediate: true },
+    { immediate: true }
   );
   registry.subscribe(treeAtom, (tree) => sync.save(tree));
   sync.listen((tree: Tree) => actions.replaceTree(tree));
@@ -63,6 +67,6 @@ function mount(
     <StoreContext value={store}>
       <StorageWarning />
       <Outline />
-    </StoreContext>,
+    </StoreContext>
   );
 }

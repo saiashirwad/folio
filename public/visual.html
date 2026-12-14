@@ -33,7 +33,7 @@
         notify(Math.ceil(document.body.getBoundingClientRect().height));
       new ResizeObserver(fit).observe(document.body);
       addEventListener("error", () =>
-        parent.postMessage({ folioError: true }, "*"),
+        parent.postMessage({ folioError: true }, "*")
       );
       document.write(decodeURIComponent(location.hash.slice(1)));
     }

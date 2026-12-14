@@ -1,13 +1,22 @@
-import { Sidebar } from "./Sidebar.tsx";
+import {
+  ArrowUp,
+  Link,
+  Check,
+  Combine,
+  ListPlus,
+  PanelLeft,
+  Plus,
+} from "lucide-react";
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowUp, Combine, ListPlus, PanelLeft, Plus } from "lucide-react";
+
 import { path, type Block } from "../../domain/tree.ts";
 import { useView } from "../react.ts";
 import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";
 import { control, line } from "./helpers.ts";
-import { Kids } from "./Row.tsx";
 import { Prose } from "./Prose.tsx";
+import { Kids } from "./Row.tsx";
+import { Sidebar } from "./Sidebar.tsx";
 import { Status } from "./Status.tsx";
 import { usePick } from "./usePick.ts";
 
@@ -26,6 +35,24 @@ export default function Outline() {
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
   }, []);
+  const [copiedId, setCopied] = useState<string>();
+  const copied = copiedId === focus;
+  useEffect(() => {
+    document.title = f ? line(f, 60) + " · Folio" : "Folio";
+  }, [f]);
+  useEffect(() => {
+    if (!copied) return;
+    const id = setTimeout(() => setCopied(undefined), 1800);
+    return () => clearTimeout(id);
+  }, [copied]);
+  async function copyLink() {
+    try {
+      await navigator.clipboard.writeText(location.href);
+      setCopied(focus);
+    } catch {
+      window.prompt("Copy this link", location.href);
+    }
+  }
   const main = useRef<HTMLElement>(null);
   const pick = usePick();
   useEffect(() => {
@@ -44,10 +71,10 @@ export default function Outline() {
           (row) =>
             row.classList.contains("active") &&
             row.getBoundingClientRect().top >= 44 &&
-            row.getBoundingClientRect().top < innerHeight,
+            row.getBoundingClientRect().top < innerHeight
         ) ??
         rows.find(
-          (row) => row.getBoundingClientRect().bottom > innerHeight * 0.35,
+          (row) => row.getBoundingClientRect().bottom > innerHeight * 0.35
         );
       if (anchor) actions.activate(anchor.dataset.block!);
       layoutOrigin.current = focus;
@@ -116,6 +143,15 @@ export default function Outline() {
                 </li>
               ))}
           </ol>
+          {f && (
+            <button
+              aria-label={copied ? "Link copied" : "Copy link"}
+              title="Copy link to this view"
+              onClick={() => void copyLink()}
+            >
+              {copied ? <Check /> : <Link />}
+            </button>
+          )}
           <select
             className="layout"
             aria-label="Reply layout"
@@ -142,7 +178,7 @@ export default function Outline() {
                   trail
                     .slice(0, -1)
                     .reverse()
-                    .find((k) => blocks[k].kind === "question") ?? trail[0],
+                    .find((k) => blocks[k].kind === "question") ?? trail[0]
                 )
               }
             >

@@ -1,5 +1,6 @@
-import React from "react";
 import { CornerDownRight, GitBranch, RotateCw, Square } from "lucide-react";
+import React from "react";
+
 import type { Block } from "../../domain/tree.ts";
 import type { ViewProps } from "../react.ts";
 import { line } from "./helpers.ts";

@@ -1,9 +1,10 @@
-import { execFileSync, spawn } from "node:child_process";
 import { resolve } from "node:path";
-import { Effect } from "effect";
-import { createRuns } from "./src/server/runs.ts";
+
+import { Effect, Fiber } from "effect";
+
 import { http } from "./src/server/http.ts";
-import { pairing } from "./src/server/pair.ts";
+import { remote } from "./src/server/remote.ts";
+import { createRuns } from "./src/server/runs.ts";
 import { workspace } from "./src/server/workspace.ts";
 
 const port = Number(process.env.PORT || 4317);
@@ -14,60 +15,29 @@ const runs = createRuns(project);
 const phone = process.argv.includes("--phone");
 const shared = workspace(project);
 const store = phone || shared.read().tree ? shared : undefined;
-let remote = "";
-if (phone) {
-  const status = JSON.parse(
-    execFileSync("tailscale", ["status", "--json"], { encoding: "utf8" }),
-  );
-  const dns = status.Self?.DNSName?.replace(/\.$/, "");
-  if (status.BackendState !== "Running" || !dns) {
-    console.error(
-      "Tailscale is stopped. Connect this Mac to the same tailnet as your phone, then run pnpm phone again.",
-    );
-    process.exit(1);
-  }
-  remote = "https://" + dns + ":8443";
-}
-const local = http({ project, origin, store, runs });
-let closePhone = () => {};
-async function shutdown() {
+const gateway = phone ? remote({ project, store, runs }) : undefined;
+const local = http({
+  project,
+  origin,
+  store,
+  runs,
+  pairCode: gateway?.pairCode,
+});
+let stopRemote: Effect.Effect<void> = Effect.void;
+function shutdown() {
   local.close();
-  closePhone();
-  await Effect.runPromise(runs.shutdown());
-  process.exit();
+  Effect.runCallback(
+    Effect.all([stopRemote, runs.shutdown()], { concurrency: "unbounded" }),
+    { onExit: () => process.exit() }
+  );
 }
 process.once("SIGINT", shutdown);
 process.once("SIGTERM", shutdown);
+local.once("error", (error) => {
+  console.error("Could not start Folio at " + origin + ": " + error.message);
+  process.exitCode = 1;
+});
 local.listen(port, loopback, () => {
   console.log("Folio at " + origin + " · " + project);
-  if (!phone) return;
-  const auth = pairing();
-  const gateway = http({ project, origin: remote, store, auth, runs });
-  gateway.listen(0, loopback, () => {
-    const address = gateway.address();
-    if (!address || typeof address === "string") throw Error("No gateway");
-    const proxy = spawn(
-      "tailscale",
-      ["serve", "--https=8443", "http://" + loopback + ":" + address.port],
-      { stdio: "inherit" },
-    );
-    console.log(
-      "Open " +
-        origin +
-        " on the Mac first. Add " +
-        remote +
-        " to your phone’s home screen, then open it.",
-    );
-    const show = () =>
-      console.log("Single-use code (10 minutes): " + auth.rotate());
-    show();
-    console.log("Press Enter for a new code. Ctrl+C stops phone access.");
-    process.stdin.on("data", show);
-    closePhone = () => {
-      gateway.close();
-      proxy.off("exit", shutdown);
-      proxy.kill();
-    };
-    proxy.once("exit", shutdown);
-  });
+  if (gateway) stopRemote = Fiber.interrupt(Effect.runFork(gateway.serve));
 });

@@ -1,5 +1,6 @@
-import React from "react";
 import { Check, ChevronRight, ListPlus, Pencil, Plus, X } from "lucide-react";
+import React from "react";
+
 import type { ViewProps } from "../react.ts";
 import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";

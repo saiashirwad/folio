@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef } from "react";
 import type React from "react";
+
 import type { Block } from "../../domain/tree.ts";
 
 export const line = (b: Block | undefined, max = 64) => {

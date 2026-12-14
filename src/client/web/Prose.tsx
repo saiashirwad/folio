@@ -1,6 +1,7 @@
 import React from "react";
 import Markdown, { type Components } from "react-markdown";
 import gfm from "remark-gfm";
+
 import InlineImage from "./InlineImage.tsx";
 import RichCode from "./RichCode.tsx";
 

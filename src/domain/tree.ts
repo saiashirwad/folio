@@ -11,7 +11,7 @@ export function insert(
   kind: Block["kind"],
   text: string,
   parent?: string,
-  id: string = crypto.randomUUID(),
+  id: string = crypto.randomUUID()
 ) {
   const b: Block = { kind, id, text, children: [] };
   tree.blocks[id] = b;
@@ -35,7 +35,7 @@ export function visible(
   tree: Tree,
   focus: string,
   includeFolded = false,
-  single = false,
+  single = false
 ) {
   const list: string[] = [];
   function visit(id: string) {

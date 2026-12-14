@@ -1,7 +1,8 @@
-import { Effect } from "effect";
 import assert from "node:assert/strict";
 import test from "node:test";
-import { insert, type Tree } from "../src/domain/tree.ts";
+
+import { Effect } from "effect";
+
 import {
   composerAtom,
   promptPreviewAtom,
@@ -11,9 +12,10 @@ import {
 } from "../src/client/state/atoms.ts";
 import { defaultModels, settle } from "../src/client/state/session.ts";
 import { createStore, type Ports } from "../src/client/state/store.ts";
+import { insert, type Tree } from "../src/domain/tree.ts";
 
 function setup(
-  ask: Ports["ask"] = () => Effect.succeed({ text: "Because.\n\nMore." }),
+  ask: Ports["ask"] = () => Effect.succeed({ text: "Because.\n\nMore." })
 ) {
   const tree: Tree = { blocks: {}, roots: [] };
   insert(tree, "root", "Topic", undefined, "root");
@@ -36,7 +38,7 @@ function setup(
       provider: "codex",
       models: defaultModels,
     },
-    ports,
+    ports
   );
 }
 
@@ -61,7 +63,7 @@ test("asking adds a question, previews its prompt and imports the answer", async
     Effect.promise(async () => {
       sent = request!.prompt;
       return { text: "Because.\n\nMore." };
-    }),
+    })
   );
   actions.ask("a", "Fir");
   actions.setDraft(" Why? ");
@@ -73,7 +75,9 @@ test("asking adds a question, previews its prompt and imports the answer", async
   const [q] = registry.get(treeAtom).blocks.a.children;
   assert.equal(registry.get(treeAtom).blocks[q].state, "running");
   assert.equal(registry.get(viewAtom).active, q);
-  await new Promise((done) => setTimeout(done));
+  await new Promise((done) => {
+    setTimeout(done);
+  });
   const done = registry.get(treeAtom).blocks[q];
   assert.equal(done.state, undefined);
   assert.equal(done.children.length, 2);

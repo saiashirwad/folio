@@ -1,13 +1,15 @@
-// Exercise the loopback gateway through a disposable HTTPS proxy, with no tailnet changes.
-import { chromium } from "playwright";
-import { createServer } from "node:https";
-import { request, type Server } from "node:http";
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { once } from "node:events";
 import { copyFileSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { request, type Server } from "node:http";
+import { createServer } from "node:https";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { once } from "node:events";
-import assert from "node:assert/strict";
+
+// Exercise the loopback gateway through a disposable HTTPS proxy, with no tailnet changes.
+import { chromium } from "playwright";
+
 import { http } from "../src/server/http.ts";
 import { pairing } from "../src/server/pair.ts";
 import { workspace } from "../src/server/workspace.ts";
@@ -48,7 +50,7 @@ try {
       "-out",
       cert,
     ],
-    { stdio: "ignore" },
+    { stdio: "ignore" }
   );
   let gateway: number;
   const tls = createServer(
@@ -65,10 +67,10 @@ try {
         (result) => {
           res.writeHead(result.statusCode!, result.headers);
           result.pipe(res);
-        },
+        }
       );
       req.pipe(upstream);
-    },
+    }
   );
   const remote = "https://127.0.0.1:" + (await start(tls));
   gateway = await start(http({ project, store, auth, origin: remote }));
@@ -77,7 +79,7 @@ try {
     cert: readFileSync(cert),
   });
   const port = await start(desktopServer);
-  await new Promise<void>((done) => desktopServer.close(() => done()));
+  await desktopServer[Symbol.asyncDispose]();
   const local = "http://127.0.0.1:" + port;
   const desktop = http({ project, store, origin: local });
   servers.push(desktop);
@@ -108,13 +110,30 @@ try {
         res.url().endsWith("/workspace") &&
         res.request().method() === "POST" &&
         res.ok(),
-      { timeout: 2500 },
+      { timeout: 2500 }
     )
     .catch(() => {});
-  await mobile.goto(remote);
+  const rootUrl = computer.url();
+  await computer
+    .getByRole("button", { name: "Zoom into From desktop" })
+    .click();
+  const branch = new URL(computer.url()).pathname;
+  assert.match(branch, /^\/b\//);
+  assert.notEqual(computer.url(), rootUrl);
+  await computer.goBack();
+  await computer.waitForURL(rootUrl);
+  await computer.goForward();
+  await computer.waitForURL(local + branch);
+  await computer.reload();
+  await computer
+    .locator(".head")
+    .getByText("From desktop", { exact: true })
+    .waitFor();
+  await mobile.goto(remote + branch);
   await mobile.getByLabel("Pairing code").fill(auth.rotate());
   await mobile.getByRole("button", { name: "Connect" }).click();
   await mobile.getByText("From desktop", { exact: true }).first().waitFor();
+  assert.equal(mobile.url(), remote + branch);
   await mobile.locator(".more").click();
   await mobile.getByLabel("Edit block").fill("From phone");
   await mobile.getByLabel("Edit block").blur();
@@ -133,18 +152,21 @@ try {
   await mobile.waitForFunction(
     () =>
       (document.querySelector<HTMLImageElement>('img[alt="Test icon"]')
-        ?.naturalWidth ?? 0) > 0,
+        ?.naturalWidth ?? 0) > 0
   );
   assert.ok(await mobile.locator("link[rel=manifest]").count());
   const manifest = await mobile.evaluate(
-    async () => await (await fetch("/manifest.webmanifest")).json(),
+    async () => await (await fetch("/manifest.webmanifest")).json()
   );
   assert.equal(manifest.display, "standalone");
   await mobile.waitForFunction(
-    async () => !!(await navigator.serviceWorker.getRegistration())?.active,
+    async () => !!(await navigator.serviceWorker.getRegistration())?.active
   );
+  await computer.goto(local + "/b/constructor");
+  await computer.locator(".route-notice").waitFor();
+  assert.equal(computer.url(), local + branch);
   console.log(
-    "HTTPS pairing, phone and desktop sync in both directions, manifest and service worker passed",
+    "HTTPS pairing, phone and desktop sync in both directions, manifest and service worker passed"
   );
 } finally {
   await browser.close();
