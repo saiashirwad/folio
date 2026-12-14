@@ -1,6 +1,7 @@
 import { Effect, Cause, Exit } from "effect";
 import { Atom, AtomRegistry } from "effect/reactivity";
 
+import { dropStaleSummaries } from "../../domain/changes.ts";
 import type { RequestData, Answer } from "../../domain/contract.ts";
 import { addExample, type Example } from "../../domain/example.ts";
 import { finishAnswer } from "../../domain/markdown.ts";
@@ -110,8 +111,10 @@ export function createStore(
   const focus = () => registry.get(focusAtom);
 
   function change(fn: (t: Tree) => void) {
-    const t = structuredClone(tree());
+    const before = tree(),
+      t = structuredClone(before);
     fn(t);
+    dropStaleSummaries(before, t);
     registry.set(treeAtom, t);
   }
   function activate(id: string) {
@@ -157,7 +160,7 @@ export function createStore(
           }
           q.state = undefined;
           if (!q.rewrite) q.worktree = exit.value.worktree;
-          finishAnswer(t, id, exit.value.text);
+          finishAnswer(t, id, exit.value.text, runId);
         });
       },
     });
@@ -262,7 +265,6 @@ export function createStore(
             return;
           }
           delete b.previous;
-          delete b.summary;
           const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
           if (heading) {
             b.heading = heading[1].length;

@@ -45,6 +45,8 @@ export const BlockSchema = Schema.Struct({
   example: Schema.optional(Schema.String),
   collapsed: Schema.optional(Schema.Boolean),
   runId: Schema.optional(RunId),
+  // The summarize run whose branch changed after it was requested.
+  staleRun: Schema.optional(RunId),
   state: Schema.optional(Schema.Literals(["running", "error"])),
   error: Schema.optional(Schema.String),
   worktree: Schema.optional(Schema.String),
