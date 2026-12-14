@@ -68,6 +68,17 @@ test("preserve legacy replies attached to a sample passage", () => {
     ["Old", "Title", "Body", "My question"],
   );
 });
+test("an old page named demo replaces the sample and stays a single root", () => {
+  const t = initialTree([
+    { id: "demo", question: "Mine", state: "ready", text: "Kept" },
+  ]);
+  assert.deepEqual(t.roots, ["demo"]);
+  assert.equal(t.blocks.demo.text, "Mine");
+  assert.deepEqual(
+    t.blocks.demo.children.map((id) => t.blocks[id].text),
+    ["Kept"],
+  );
+});
 test("fresh requests have no hidden branch context or fixed word budget", () => {
   const tree = fixture();
   const q = insert(tree, "root", "How do I start a potato chip company?");

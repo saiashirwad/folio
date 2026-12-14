@@ -52,6 +52,8 @@ export function initialTree(previous: Legacy[] = []) {
       b.error = p.error || "Imported pending question. Retry to send.";
     } else importAnswer(tree, b.id, p.text);
   }
+  // insert replaces a block that shares its ID and lists the root twice, so an old page named "demo" wins.
+  if (tree.blocks.demo) return tree;
   const root = insert(
     tree,
     "root",

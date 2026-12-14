@@ -10,16 +10,17 @@ import { Prose } from "./Prose.tsx";
 import { Status } from "./Status.tsx";
 import { usePick } from "./usePick.ts";
 
+// Matches the sidebar breakpoint in style.css. Below it the sidebar overlays the page.
+const wide = "(min-width: 760px)";
+
 export default function Outline() {
   const v = useView();
   const { blocks, roots, focus, actions, composer } = v;
   const f = blocks[focus] as Block | undefined;
   const trail = f ? path({ blocks, roots }, focus) : [];
-  const [side, setSide] = useState(
-    () => matchMedia("(min-width: 760px)").matches,
-  );
+  const [side, setSide] = useState(() => matchMedia(wide).matches);
   useEffect(() => {
-    const mq = matchMedia("(min-width: 760px)");
+    const mq = matchMedia(wide);
     const sync = () => setSide(mq.matches);
     mq.addEventListener("change", sync);
     return () => mq.removeEventListener("change", sync);
@@ -31,9 +32,16 @@ export default function Outline() {
       ?.querySelector(`[data-block="${CSS.escape(v.active)}"]`)
       ?.scrollIntoView({ block: "nearest" });
   }, [v.active]);
+  const closeOverlay = () => {
+    if (!matchMedia(wide).matches) setSide(false);
+  };
   const go = (id: string) => {
     actions.zoom(id);
-    if (!matchMedia("(min-width: 760px)").matches) setSide(false);
+    closeOverlay();
+  };
+  const newTopic = () => {
+    closeOverlay();
+    actions.newRoot();
   };
   const standalone = composer && composer.mode !== "ask";
   const asking = composer?.mode === "ask" && composer.target === focus;
@@ -42,14 +50,7 @@ export default function Outline() {
       <nav className="side" aria-label="Outlines">
         <div className="brand">
           <span>Folio</span>
-          <button
-            aria-label="New topic"
-            title="New topic"
-            onClick={() => {
-              if (innerWidth < 760) setSide(false);
-              actions.newRoot();
-            }}
-          >
+          <button aria-label="New topic" title="New topic" onClick={newTopic}>
             <Plus />
           </button>
         </div>
@@ -114,14 +115,7 @@ export default function Outline() {
               </li>
             ))}
           </ol>
-          <button
-            aria-label="New topic"
-            className="new"
-            onClick={() => {
-              if (innerWidth < 760) setSide(false);
-              actions.newRoot();
-            }}
-          >
+          <button aria-label="New topic" className="new" onClick={newTopic}>
             <Plus />
             <span>New topic</span>
           </button>
@@ -188,13 +182,7 @@ export default function Outline() {
             !standalone && (
               <div className="none">
                 <p>No outline here yet.</p>
-                <button
-                  className="send"
-                  onClick={() => {
-                    if (innerWidth < 760) setSide(false);
-                    actions.newRoot();
-                  }}
-                >
+                <button className="send" onClick={newTopic}>
                   <Plus />
                   New outline
                 </button>
