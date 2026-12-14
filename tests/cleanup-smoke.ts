@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { copyFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const cleanups: (() => Promise<void>)[] = [];
 
 function sample() {

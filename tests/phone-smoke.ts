@@ -6,16 +6,15 @@ import { request, type Server } from "node:http";
 import { createServer } from "node:https";
 import { join } from "node:path";
 
-// Exercise the loopback gateway through a disposable HTTPS proxy, with no tailnet changes.
-import { chromium } from "playwright";
-
 import { http } from "../src/server/http.ts";
 import { pairing } from "../src/server/pair.ts";
 import { workspace } from "../src/server/workspace.ts";
+// Exercise the loopback gateway through a disposable HTTPS proxy, with no tailnet changes.
+import { launchBrowser } from "./browser.ts";
 import { bindLoopback, listen, tempDir } from "./disposable.ts";
 
 const tmp = tempDir("folio-smoke-");
-let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+let browser: Awaited<ReturnType<typeof launchBrowser>> | undefined;
 let store: ReturnType<typeof workspace> | undefined;
 const servers: Server[] = [];
 async function start(server: Server) {
@@ -56,10 +55,9 @@ try {
     format: "der",
   });
   const pin = createHash("sha256").update(publicKey).digest("base64");
-  browser = await chromium.launch({
-    executablePath: process.env.CHROME,
-    args: ["--ignore-certificate-errors-spki-list=" + pin],
-  });
+  browser = await launchBrowser([
+    "--ignore-certificate-errors-spki-list=" + pin,
+  ]);
   // Nothing here starts an agent. If a change ever does, keep real CLIs and
   // logins out of reach.
   process.env.PATH = "/usr/bin:/bin";

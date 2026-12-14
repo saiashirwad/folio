@@ -13,9 +13,9 @@ import { defaultModels, type Provider } from "./session.ts";
 export type Composer = {
   recovered?: boolean;
   target: string;
-  quote?: string;
+  quote?: string | undefined;
   rewrite?: Rewrite;
-  playground?: Playground;
+  playground?: Playground | undefined;
   mode: "ask" | "new" | "combine";
 };
 
@@ -63,7 +63,7 @@ export function composedQuestion({
   text: string;
   settings: NonNullable<Block["settings"]>;
   selected: string[];
-  activity?: Activity;
+  activity?: Activity | undefined;
 }) {
   const parent = composer.mode === "ask" ? composer.target : undefined;
   const question: Block = {

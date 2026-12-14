@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 
-import { chromium, type Page } from "playwright";
+import type { Page } from "playwright";
 
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const folio = await disposableFolio();
 try {
   const errors: string[] = [];

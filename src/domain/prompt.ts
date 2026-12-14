@@ -88,11 +88,13 @@ export function formatPrompt(
     blockOnly = false,
   }: {
     request: string;
-    activity?: Activity;
-    quote?: string;
+    activity?: Activity | undefined;
+    quote?: string | undefined;
     sources?: string[];
     exclude?: string;
-    settings?: Pick<NonNullable<Block["settings"]>, "provider" | "write">;
+    settings?:
+      | Pick<NonNullable<Block["settings"]>, "provider" | "write">
+      | undefined;
     playground?: Block["playground"];
     nameSession?: boolean;
     blockOnly?: boolean;

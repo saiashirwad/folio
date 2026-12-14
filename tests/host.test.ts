@@ -49,9 +49,9 @@ test("only a paired device can read or change a private workspace", async (t) =>
   function send(route: string, body?: string, cookie = "", from = origin) {
     return new Promise<{
       status: number;
-      cookie?: string;
+      cookie?: string | undefined;
       data: string;
-      cache?: string;
+      cache?: string | undefined;
     }>((accept, reject) => {
       const req = request(
         {

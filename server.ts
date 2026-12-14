@@ -20,7 +20,7 @@ const local = http({
   origin,
   store,
   runs,
-  pairCode: gateway?.pairCode,
+  ...(gateway && { pairCode: gateway.pairCode }),
 });
 let stopRemote: Effect.Effect<void> = Effect.void;
 function shutdown() {

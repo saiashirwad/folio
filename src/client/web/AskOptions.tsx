@@ -26,7 +26,7 @@ export function AskOptions({
 }: {
   block: Block;
   quote?: string;
-  offset?: number;
+  offset?: number | undefined;
 }) {
   const { id } = block;
   const editable = block.kind === "answer" || block.kind === "note";

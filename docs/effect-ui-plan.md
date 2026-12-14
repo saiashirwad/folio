@@ -2,14 +2,9 @@
 
 [Issue 1](https://github.com/saiashirwad/folio/issues/1) replaces the Atom requirement. Ship one browser client. Keep Effect, the CLI, providers, gateway, launcher, URLs and playground format. No parallel store, React bridge or runtime flag.
 
-## Freeze the comparison first
+## Verification scope
 
-Inspected main at `1d99b9ba10f067f1965863a2c85549ec4a2549bf`. The tree, store and concurrency suites passed (42 tests) in a disposable checkout. At implementation start resolve latest main again, record its full SHA in `docs/benchmarks/` and capture production traces **before** changing code. Keep that baseline fixed. Reconcile later main changes before release and rerun affected cases.
-
-Trace these observed paths separately. Their relative costs are unmeasured.
-
-- `state/store.ts` clones the tree per change. `domain/tree.ts` rebuilds parents for path lookup. `web/sync.ts` calls `diff`, which enumerates both block dictionaries even though POST already sends pairs.
-- `server/workspace.ts` serializes, parses and validates the snapshot on write and clones for job updates. GET `/workspace?since=N` returns 204 or a snapshot. Measure CPU, allocation, JSON bytes and SQLite/WAL bytes per action, including polling and job completion.
+Start from main at `1d99b9ba10f067f1965863a2c85549ec4a2549bf`. The owner dropped the exhaustive before/after comparison. Keep the 500-session stress workflow, deterministic work counts and focused checks for regressions. Reconcile later main changes before release.
 
 ## Integration owner and dependency pin
 
@@ -21,7 +16,7 @@ pnpm add -E effect@4.2.1 @effect/platform-node@4.2.1 @effect/ui@https://pkg.pr.n
 
 Keep strict mode, enable `exactOptionalPropertyTypes`, fix omitted fields and commit manifest and lockfile together. Upgrade by checking the candidate tarball's peer range and upstream examples, replacing the SHA in that command, aligning Effect packages if needed, reviewing integrity and running the clean verification below. The snapshot reports 0.0.0, so retain the URL pin.
 
-Integration owns dependencies, config, benchmark harness, shared test fixtures and final entry switch. Publish the domain and sync signatures below first with a fixture for local edit, remote completion, duplicate acknowledgement and conflict. Both lanes use those fixtures in tests only. Merge data then UI on the integration branch and release together.
+Integration owns dependencies, config, shared test fixtures and final entry switch. Publish the domain and sync signatures below first with a fixture for local edit, remote completion, duplicate acknowledgement and conflict. Both lanes use those fixtures in tests only. Merge data then UI on the integration branch and release together.
 
 ## Fable owns domain, persistence and transport
 
@@ -81,8 +76,6 @@ Before reopening writes, rollback by restoring verified backup and matching clie
 
 ## Release evidence
 
-- Keep the 500-session, 32-level stress test. Seed 1,000 sessions and exactly 100,000 blocks with wide lists, articles, math, tables, code, Pele and interactive frames. Compare the same visible 20 paragraphs in small and large fixtures on identical hardware, browser, viewport and CPU settings with disposable databases and fake CLIs.
-- Report median and p95 over at least 50 warm samples per scenario. Separate main-thread work from event-to-next-paint. Desktop p95 targets are under 4 ms for typing and cursor, 8 ms for fold, 5 ms for cached diagrams, 50 ms to loaded session content and 30 ms to filtered results. Report frame misses at native refresh including 8.3 ms at 120 Hz, cold start, first render, long tasks, retained memory after switching, payloads and writes separately. Include throttled mobile and real phone checks. Publish traces, bottlenecks and gaps for misses.
 - Gate CI on counts and correctness. Typing causes zero workspace writes or unrelated Markdown renders. Cursor moves remount zero rich blocks. Single edits visit only affected records and paths. Background completion preserves editor, selection, scroll and frame state.
 - From a clean checkout without dist run `pnpm install --frozen-lockfile`, `pnpm check`, `pnpm test`, `pnpm build`, `pnpm exec playwright install --with-deps chromium`, then `pnpm smoke` and each `pnpm smoke:<suffix>` in order — visuals, jobs, sync, cleanup, stress, phone, connect.
 - Map issue acceptance cases to tests. Cover archive/restore, examples, prompts, themes/layouts, sibling/map/history links, pointer and keyboard editing, native controls, IME, undo, rewrites and summaries. Exercise both providers, preview parity, read-only and explicit writes, quizzes, brainstorming, playground revisions, Stop failure, retry, final-only output, reload and closed-tab completion. Exercise desktop/phone conflicts in both orders, lost acknowledgement, offline replay, expired pairing, PWA and private gateway launch.

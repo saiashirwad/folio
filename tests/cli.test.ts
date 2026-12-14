@@ -268,8 +268,8 @@ for (const [name, runtime] of runtimes) {
     async (t) => {
       let seen:
         | {
-            url?: string;
-            method?: string;
+            url?: string | undefined;
+            method?: string | undefined;
             headers: IncomingHttpHeaders;
             body: string;
           }

@@ -2,12 +2,11 @@ import assert from "node:assert/strict";
 import { writeFileSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { chromium } from "playwright";
-
 import { workspace } from "../src/server/workspace.ts";
+import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
-const browser = await chromium.launch({ executablePath: process.env.CHROME });
+const browser = await launchBrowser();
 const folio = await disposableFolio(
   `#!/bin/sh
 prompt=$(cat)

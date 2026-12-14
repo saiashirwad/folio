@@ -22,9 +22,9 @@ export default function InlineImage({
   alt = "",
   title,
 }: {
-  src?: string;
-  alt?: string;
-  title?: string;
+  src?: string | undefined;
+  alt?: string | undefined;
+  title?: string | undefined;
 }) {
   const image = source(src);
   // Both remember the address they apply to, so an edited address starts over.

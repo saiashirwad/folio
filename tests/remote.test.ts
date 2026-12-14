@@ -149,25 +149,27 @@ fi
       : [];
   // fetch cannot set Host, which the gateway checks against its tailnet name.
   const send = (route: string, cookie = "", code?: string) =>
-    new Promise<{ status?: number; cookie?: string }>((done, reject) => {
-      const host = "mac.example.ts.net:8443";
-      const req = request(
-        targets().at(-1) + route,
-        {
-          method: code ? "POST" : "GET",
-          headers: { host, origin: "https://" + host, cookie },
-        },
-        (res) => {
-          res.resume();
-          done({
-            status: res.statusCode,
-            cookie: res.headers["set-cookie"]?.[0]?.split(";")[0],
-          });
-        }
-      );
-      req.on("error", reject);
-      req.end(code && "code=" + code);
-    });
+    new Promise<{ status?: number | undefined; cookie?: string | undefined }>(
+      (done, reject) => {
+        const host = "mac.example.ts.net:8443";
+        const req = request(
+          targets().at(-1) + route,
+          {
+            method: code ? "POST" : "GET",
+            headers: { host, origin: "https://" + host, cookie },
+          },
+          (res) => {
+            res.resume();
+            done({
+              status: res.statusCode,
+              cookie: res.headers["set-cookie"]?.[0]?.split(";")[0],
+            });
+          }
+        );
+        req.on("error", reject);
+        req.end(code && "code=" + code);
+      }
+    );
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* Effect.forkScoped(gateway.serve);
