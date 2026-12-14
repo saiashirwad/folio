@@ -10,6 +10,7 @@ try {
   const site = process.env.FOLIO_CONNECT_URL || "https://launcher.test/";
   const host = "mac.tail123.ts.net";
   const destination = "https://" + host + ":8443/open";
+  const alternate = "https://" + host + ":10000/open";
   const requests: string[] = [];
   const headers = Object.fromEntries(
     readFileSync("connect/dist/_headers", "utf8")
@@ -24,7 +25,7 @@ try {
   await page.route("**/*", (route) => {
     const req = route.request();
     requests.push(req.method() + " " + req.url());
-    if (req.url() === destination)
+    if (req.url() === destination || req.url() === alternate)
       return route.fulfill({
         contentType: "text/html",
         body: "Private gateway",
@@ -57,24 +58,26 @@ try {
   await page.waitForURL(destination);
   await page.goto(site);
   assert.equal(await page.locator("#recent").isVisible(), false);
-  await address.fill("https://" + host + ":8443/");
+  await address.fill("https://" + host + ":10000/");
   await page.getByRole("checkbox").check();
   await address.press("Enter");
-  await page.waitForURL(destination);
+  await page.waitForURL(alternate);
   await page.goto(site);
   assert.equal(
     await page.evaluate(() => document.documentElement.scrollWidth),
     320
   );
-  await page.getByRole("button", { name: host, exact: true }).click();
-  await page.waitForURL(destination);
+  await page
+    .getByRole("button", { name: host + ":10000", exact: true })
+    .click();
+  await page.waitForURL(alternate);
   await page.goto(site);
   await page.getByRole("button", { name: /Forget/ }).click();
   await page.reload();
   assert.equal(await page.locator("#recent").isVisible(), false);
   assert.deepEqual(
     requests.filter((r) => !r.startsWith("GET " + site) || r.includes(host)),
-    Array(3).fill("GET " + destination)
+    [destination, alternate, alternate].map((url) => "GET " + url)
   );
   console.log(
     "Private navigation, validation, opt-in address storage and removal passed"

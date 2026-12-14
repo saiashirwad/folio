@@ -12,7 +12,9 @@ test("the launcher only accepts private Folio device names and origins", () => {
     "https://" + host,
   ])
     assert.equal(tailnetHost(input), host);
+  assert.equal(tailnetHost("https://" + host + ":10000/"), host + ":10000");
   for (const input of [
+    host + ":10001",
     "",
     "http://" + host,
     host + ".evil.test",

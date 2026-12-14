@@ -31,7 +31,9 @@ function save() {
 }
 
 function connect(host: string) {
-  location.assign("https://" + host + ":8443/open");
+  location.assign(
+    "https://" + (host.includes(":") ? host : host + ":8443") + "/open"
+  );
 }
 function render() {
   recent.hidden = hosts.size === 0;
@@ -59,7 +61,7 @@ document.querySelector("form")!.onsubmit = (event) => {
   const host = tailnetHost(address.value);
   if (!host) {
     error.textContent =
-      "Enter only the device address, such as mac.tailnet.ts.net or its HTTPS URL on port 8443.";
+      "Enter only the device address, such as mac.tailnet.ts.net or its HTTPS URL on port 8443 or 10000.";
     error.hidden = false;
     address.focus();
     return;

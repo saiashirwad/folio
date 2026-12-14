@@ -8,9 +8,15 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-for (const online of [false, true]) {
+for (const [online, occupied, port] of [
+  [false, [], 0],
+  [true, [], 8443],
+  [true, [8443], 10000],
+  [true, [8443, 10000], 0],
+] as const) {
   test(
-    "Local access with Tailscale " + (online ? "running" : "stopped"),
+    "Local access with Tailscale " +
+      (online ? "running, occupied ports " + occupied.join(",") : "stopped"),
     { timeout: 15000 },
     async (t) => {
       const tmp = mkdtempSync(join(tmpdir(), "folio-remote-"));
@@ -28,6 +34,11 @@ if [ "$1" = status ]; then
   echo '{"BackendState":"${online ? "Running" : "Stopped"}","Self":{"DNSName":"mac.example.ts.net."}}'
   exit
 fi
+if [ "$2" = status ]; then
+  echo '${JSON.stringify({ TCP: occupied.length ? { 8443: { HTTPS: true } } : {}, Foreground: occupied.length === 2 ? { other: { TCP: { 10000: { HTTPS: true } } } } : {} })}'
+  exit
+fi
+[ "$2" = "--https=${port}" ] || exit 1
 exec sleep 20
 `,
         { mode: 0o755 }
@@ -56,11 +67,11 @@ exec sleep 20
       for (
         let i = 0;
         i < 150 &&
-        !log.includes(online ? "Phone gateway:" : "gateway unavailable");
+        !log.includes(port ? "Phone gateway:" : "gateway unavailable");
         i++
       )
         await sleep(50);
-      assert.match(log, online ? /Phone gateway:/ : /gateway unavailable/);
+      assert.match(log, port ? /Phone gateway:/ : /gateway unavailable/);
       assert.equal((await fetch(origin + "/b/demo")).status, 200);
       assert.equal((await fetch(origin + "/b/a/b")).status, 404);
       const code = (from = origin) =>
@@ -71,10 +82,10 @@ exec sleep 20
         });
       assert.equal((await code("https://other.example")).status, 403);
       const result = await code();
-      assert.equal(result.status, online ? 200 : 503);
-      if (online) {
+      assert.equal(result.status, port ? 200 : 503);
+      if (port) {
         const data = await result.json();
-        assert.equal(data.url, "https://mac.example.ts.net:8443");
+        assert.equal(data.url, "https://mac.example.ts.net:" + port);
         assert.match(data.code, /^[a-f0-9]{16}$/);
         assert.ok(!log.includes(data.code));
         assert.notEqual((await (await code()).json()).code, data.code);

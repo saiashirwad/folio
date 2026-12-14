@@ -14,6 +14,16 @@ const status = Schema.fromJsonString(
   })
 );
 
+const tcp = Schema.optional(Schema.Record(Schema.String, Schema.Unknown));
+const serveStatus = Schema.fromJsonString(
+  Schema.Struct({
+    TCP: tcp,
+    Foreground: Schema.optional(
+      Schema.Record(Schema.String, Schema.Struct({ TCP: tcp }))
+    ),
+  })
+);
+
 export function remote(
   options: Pick<Parameters<typeof http>[0], "project" | "runs" | "store">
 ) {
@@ -29,7 +39,23 @@ export function remote(
     const name = info.Self.DNSName.replace(/\.$/, "");
     if (!/^[a-z0-9.-]+$/i.test(name))
       return yield* Effect.fail(Error("No DNS name"));
-    const url = "https://" + name + ":8443";
+    const routes = yield* ChildProcess.make(
+      "tailscale",
+      ["serve", "status", "--json"],
+      { stderr: "ignore" }
+    );
+    const config = yield* Schema.decodeEffect(serveStatus)(
+      yield* routes.stdout.pipe(Stream.decodeText(), Stream.mkString)
+    );
+    const listeners = [config, ...Object.values(config.Foreground ?? {})];
+    const port = [8443, 10000].find((candidate) =>
+      listeners.every(
+        (listener) => !Object.hasOwn(listener.TCP ?? {}, candidate)
+      )
+    );
+    if (!port)
+      return yield* Effect.fail(Error("No available Folio HTTPS port"));
+    const url = "https://" + name + ":" + port;
     const auth = pairing();
     const gateway = http({ ...options, origin: url, auth });
     yield* Effect.addFinalizer(() =>
@@ -48,7 +74,7 @@ export function remote(
       return yield* Effect.fail(Error("No gateway"));
     const proxy = yield* ChildProcess.make(
       "tailscale",
-      ["serve", "--https=8443", "http://127.0.0.1:" + address.port],
+      ["serve", "--https=" + port, "http://127.0.0.1:" + address.port],
       { stdout: "inherit", stderr: "inherit", forceKillAfter: "2 seconds" }
     );
     current = { url, auth };
@@ -78,7 +104,7 @@ export function remote(
     Effect.tapError(() =>
       Effect.sync(() =>
         console.error(
-          "Phone gateway unavailable. Check Tailscale and port 8443. Retrying in 30 seconds."
+          "Phone gateway unavailable. Check Tailscale and ports 8443 and 10000. Retrying in 30 seconds."
         )
       )
     ),
