@@ -55,7 +55,8 @@ export function AskOptions({
           : rect.top - el.offsetHeight - 4
       ) + "px";
     el.querySelector("button")?.focus({ preventScroll: true });
-    const close = () => el.hidePopover();
+    // Scrolling the menu itself must not dismiss it.
+    const close = (e: Event) => e.target === el || el.hidePopover();
     window.addEventListener("resize", close);
     window.addEventListener("scroll", close, true);
     return () => {
