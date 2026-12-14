@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Schema } from "effect";
 import { Ask } from "./contract.ts";
-import { initialTree } from "./initial.ts";
+import { initialTree, restorePresentation } from "./initial.ts";
 import {
   insert,
   importAnswer,
@@ -20,10 +20,15 @@ import Outline from "./Outline.tsx";
 import "./style.css";
 
 const project: string = (await (await fetch("/project")).json()).project;
-const key = "folio:v2:" + project;
+const key = "folio:v3:" + project;
 const old = JSON.parse(localStorage.getItem("folio:v1:" + project) || "null");
-const saved = JSON.parse(localStorage.getItem(key) || "null");
+const current = localStorage.getItem(key);
+const saved = JSON.parse(
+  current || localStorage.getItem("folio:v2:" + project) || "null",
+);
 const initial: Tree = saved?.tree || initialTree(old?.pages);
+if (!current && saved?.tree)
+  restorePresentation(initial, old?.pages, [saved.active, saved.focus]);
 for (const b of Object.values(initial.blocks)) {
   if (b.state === "running") {
     b.state = "error";
@@ -188,17 +193,29 @@ function App() {
       if (live.current.blocks[id])
         change((t) => {
           const b = t.blocks[id];
-          b.text = text.trim() || b.text;
+          const heading = /^(#{1,6})\s+(.+)/s.exec(text.trim());
+          if (heading) {
+            b.heading = heading[1].length;
+            b.text = heading[2];
+          } else if (text.trim()) {
+            b.text = text.trim();
+            delete b.heading;
+          }
         });
       startEdit(null);
     },
-    add(id, child) {
+    add(id, child, quote) {
       const p = child || id === focus ? id : parents(live.current).get(id)!;
       const k = crypto.randomUUID();
       change((t) => {
         const parent = t.blocks[p];
         parent.collapsed = false;
-        insert(t, "note", "", p, k);
+        const note = insert(t, "note", "", p, k);
+        if (quote) {
+          note.quote = quote;
+          parent.children.pop();
+          parent.children.unshift(k);
+        }
         if (p !== id) {
           parent.children.pop();
           parent.children.splice(parent.children.indexOf(id) + 1, 0, k);

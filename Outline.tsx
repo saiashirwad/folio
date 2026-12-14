@@ -11,6 +11,7 @@ import {
   GitBranch,
   ListPlus,
   PanelLeft,
+  Pencil,
   Plus,
   RotateCw,
   Square,
@@ -75,8 +76,8 @@ function usePick() {
       setPick({
         id: (a.dataset.block || a.dataset.focus)!,
         quote,
-        x: Math.min(Math.max(r.left + r.width / 2, 84), innerWidth - 84),
-        y: r.top,
+        x: Math.min(Math.max(r.left + r.width / 2, 108), innerWidth - 108),
+        y: r.top < 48 ? r.bottom + 42 : r.top,
       });
     };
     const clear = () => setPick(null);
@@ -99,7 +100,10 @@ function Editor({
   v: ViewProps;
   title?: boolean;
 }) {
-  const [value, setValue] = useState(v.blocks[id].text);
+  const [value, setValue] = useState(
+    (v.blocks[id].heading ? "#".repeat(v.blocks[id].heading!) + " " : "") +
+      v.blocks[id].text,
+  );
   const ref = useGrow(value);
   // Enter, Tab and Escape hand off themselves; the blur they cause must not commit again.
   const handled = useRef(false);
@@ -219,7 +223,7 @@ function Composer({ v }: { v: ViewProps }) {
     c.mode === "ask"
       ? "Ask about this branch"
       : c.mode === "new"
-        ? "New outline"
+        ? "New topic"
         : `Combine ${v.selected.length} blocks`;
   return (
     <form
@@ -257,7 +261,7 @@ function Composer({ v }: { v: ViewProps }) {
             c.mode === "ask"
               ? "Ask a follow-up about this branch…"
               : c.mode === "new"
-                ? "A question or a title. It becomes the outline's root…"
+                ? "What do you want to explore?"
                 : "What should the agent make of these?"
           }
           onChange={(e) => actions.setDraft(e.target.value)}
@@ -349,9 +353,16 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
     .filter(Boolean)
     .join(" ");
   return (
-    <li data-kind={b.kind} className={running ? "running" : undefined}>
+    <li
+      data-kind={b.kind}
+      data-heading={b.heading}
+      data-list={b.marker}
+      data-indented={b.indented || undefined}
+      className={running ? "running" : undefined}
+    >
       <div
         className={cls}
+        data-marker={b.marker}
         data-block={id}
         data-kind={b.kind}
         onMouseDown={(e) => {
@@ -364,7 +375,9 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
           if (e.metaKey || e.ctrlKey || e.shiftKey) actions.select(id);
           else if (v.active !== id) actions.activate(id);
         }}
-        onDoubleClick={(e) => control(e) || actions.edit(id)}
+        onDoubleClick={(e) =>
+          b.kind === "answer" || control(e) || actions.edit(id)
+        }
       >
         {has ? (
           <button
@@ -395,7 +408,13 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
           ) : (
             <div className="text">
               {b.text ? (
-                <Prose text={b.text} />
+                <Prose
+                  text={
+                    b.heading
+                      ? "#".repeat(Math.max(2, b.heading)) + " " + b.text
+                      : b.text
+                  }
+                />
               ) : (
                 <p className="blank">Empty</p>
               )}
@@ -417,6 +436,15 @@ function Row({ id, v }: { id: string; v: ViewProps }) {
           >
             Ask
           </button>
+          {b.kind === "answer" && (
+            <button
+              title="Edit (E)"
+              aria-label="Edit paragraph"
+              onClick={() => actions.edit(id)}
+            >
+              <Pencil />
+            </button>
+          )}
           <button
             aria-label="Add child"
             title="Add child (⌘⇧↵)"
@@ -487,7 +515,7 @@ function Kids({
           </li>
         )}
       </ul>
-      {!top && (
+      {!top && b.kind !== "answer" && (
         <button
           className="guide"
           tabIndex={-1}
@@ -532,8 +560,8 @@ export default function Outline(v: ViewProps) {
         <div className="brand">
           <span>Folio</span>
           <button
-            aria-label="New outline"
-            title="New outline"
+            aria-label="New topic"
+            title="New topic"
             onClick={() => {
               if (innerWidth < 760) setSide(false);
               actions.newRoot();
@@ -604,7 +632,7 @@ export default function Outline(v: ViewProps) {
             ))}
           </ol>
           <button
-            aria-label="New outline"
+            aria-label="New topic"
             className="new"
             onClick={() => {
               if (innerWidth < 760) setSide(false);
@@ -612,7 +640,7 @@ export default function Outline(v: ViewProps) {
             }}
           >
             <Plus />
-            <span>New outline</span>
+            <span>New topic</span>
           </button>
         </div>
         <div className="page">
@@ -709,19 +737,32 @@ export default function Outline(v: ViewProps) {
         </div>
       </main>
       {pick && (
-        <button
+        <div
           className="pick"
-          data-action="ask-quote"
           style={{ left: pick.x, top: pick.y }}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => {
-            actions.ask(pick.id, pick.quote);
-            getSelection()?.removeAllRanges();
-          }}
         >
-          <ArrowUp />
-          Ask about selection
-        </button>
+          <button
+            data-action="ask-quote"
+            onClick={() => {
+              actions.ask(pick.id, pick.quote);
+              getSelection()?.removeAllRanges();
+            }}
+          >
+            <ArrowUp />
+            Ask
+          </button>
+          <button
+            data-action="outline-quote"
+            onClick={() => {
+              actions.add(pick.id, true, pick.quote);
+              getSelection()?.removeAllRanges();
+            }}
+          >
+            <ListPlus />
+            Start outline
+          </button>
+        </div>
       )}
     </div>
   );

@@ -99,3 +99,32 @@ test("the preview matches the prompt once its question is inserted", async () =>
   q.quote = "Second";
   assert.equal(promptFor(t, q.id), preview);
 });
+test("short prose, hard-wrapped lines and a table stay in readable units at any depth", () => {
+  const tree = fixture();
+  importAnswer(
+    tree,
+    "q",
+    "First sentence.\nStill one paragraph.\n\n## Costs\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |\n\nOne more paragraph.",
+  );
+  const [intro, section] = tree.blocks.q.children;
+  assert.match(tree.blocks[intro].text, /Still one paragraph/);
+  assert.equal(tree.blocks[section].heading, 2);
+  const [table, conclusion] = tree.blocks[section].children;
+  assert.match(tree.blocks[table].text, /Expense[\s\S]+Potatoes/);
+  assert.equal(tree.blocks[conclusion].text, "One more paragraph.");
+});
+test("recover old page formatting and retain IDs for follow-ups", async () => {
+  const { restorePresentation } = await import("./initial.ts");
+  const t = fixture();
+  const title = insert(t, "answer", "1. Research the market", "root");
+  const body = insert(t, "answer", "Keep my edited text", title.id);
+  const q = insert(t, "question", "What about competitors?", body.id);
+  for (const text of ["| Item | Cost |", "| --- | ---: |", "| Chips | ₹3 |"])
+    insert(t, "answer", text, title.id);
+  restorePresentation(t);
+  assert.equal(title.heading, 2);
+  assert.equal(title.children.length, 2);
+  assert.match(t.blocks[title.children[1]].text, /Cost[\s\S]+Chips/);
+  assert.equal(t.blocks[body.id].text, "Keep my edited text");
+  assert.deepEqual(path(t, q.id), ["root", title.id, body.id, q.id]);
+});

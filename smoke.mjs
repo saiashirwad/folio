@@ -22,13 +22,13 @@ try {
     p.evaluate(() =>
       JSON.parse(
         localStorage.getItem(
-          Object.keys(localStorage).find((s) => s.startsWith("folio:v2:")),
+          Object.keys(localStorage).find((s) => s.startsWith("folio:v3:")),
         ),
       ),
     );
   const first = (await snapshot()).active;
   await press("Space");
-  await row("Group adjacent").waitFor({ state: "hidden" });
+  await row("Deleting a word").waitFor({ state: "hidden" });
   await press("Space");
   await press("Meta+Enter");
   await row("Decide what happens").waitFor({ state: "hidden" });
@@ -104,11 +104,11 @@ try {
   );
   await p.evaluate(() => {
     const key = Object.keys(localStorage).find((s) =>
-      s.startsWith("folio:v2:"),
+      s.startsWith("folio:v3:"),
     );
     localStorage.removeItem(key);
     localStorage.setItem(
-      key.replace(":v2:", ":v1:"),
+      key.replace(":v3:", ":v1:"),
       JSON.stringify({
         id: "chips",
         pages: [
@@ -125,6 +125,49 @@ try {
   await p.reload();
   await row("Try a local flavor").waitFor();
   assert.equal((await snapshot()).focus, "chips");
+  await p.setViewportSize({ width: 1280, height: 800 });
+  const passage = p
+    .locator("[data-block]")
+    .filter({ has: p.locator(".text", { hasText: "Try a local flavor" }) })
+    .first();
+  async function highlight() {
+    await passage.locator(".text").evaluate((el) => {
+      const range = new Range();
+      range.selectNodeContents(el);
+      getSelection().removeAllRanges();
+      getSelection().addRange(range);
+    });
+  }
+  await highlight();
+  await p.getByRole("button", { name: "Start outline" }).click();
+  await p.getByLabel("Edit block").fill("Local flavors to try");
+  await p.getByLabel("Edit block").press("Enter");
+  await p.getByLabel("Edit block").press("Escape");
+  await row("Local flavors to try").waitFor();
+  await highlight();
+  await p.locator('[data-action="ask-quote"]').click();
+  await p.locator(".composer textarea").fill("How do I test that?");
+  await p.locator(".composer textarea").press("Enter");
+  for (let i = 0; i < 25 && pending.length < 4; i++) await p.waitForTimeout(30);
+  assert.match(
+    pending.at(-1).request().postDataJSON().prompt,
+    /Selected passage:\nTry a local flavor/,
+  );
+  await pending
+    .at(-1)
+    .fulfill({
+      json: {
+        text: "Try two batches. Keep the recipe simple.\n\n## Listen for differences\n\nOffer samples. Compare notes.\n\n| Expense | Cost |\n| --- | ---: |\n| Potatoes | ₹3 |",
+      },
+    });
+  await p.getByRole("cell", { name: "₹3" }).waitFor();
+  const h = await p
+    .getByRole("heading", { name: "Listen for differences" })
+    .boundingBox();
+  const para = await row("Offer samples").locator(".text").boundingBox();
+  assert.equal(h.x, para.x);
+  if (process.env.SCREENSHOT)
+    await p.screenshot({ path: "/tmp/folio-branch.png" });
   assert.deepEqual(errors, []);
   console.log(
     "Fold, zoom, add, indent, outdent, reload, parallel replies, nested import and mobile width passed",

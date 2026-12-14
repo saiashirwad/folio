@@ -1,4 +1,10 @@
-import { insert, importAnswer, type Tree, type Block } from "./tree.ts";
+import {
+  insert,
+  importAnswer,
+  parents,
+  type Tree,
+  type Block,
+} from "./tree.ts";
 import type { RequestData } from "./contract.ts";
 type Legacy = {
   id: string;
@@ -58,52 +64,87 @@ export function initialTree(previous: Legacy[] = []) {
     undefined,
     "demo",
   );
-  const add = (p: Block, text: string, kind: Block["kind"] = "answer") =>
-    insert(tree, kind, text, p.id);
-  const history = add(root, "Keep a history of edits");
-  add(
-    history,
-    "Store the change itself, so a single keystroke doesn’t copy the entire document.",
+  importAnswer(
+    tree,
+    root.id,
+    `## Keep a history of edits
+
+Type “hello” at position eight. To undo that change, the editor only needs to remember where you started and how many characters you added.
+
+Deleting a word is a little trickier. The editor needs to save the word itself, along with its position, so it can put it back later.
+
+## Group adjacent edits into one undo step
+
+Imagine typing a sentence, going back one word, and adding a comma. When you press Undo, you probably expect just the comma to disappear.
+
+The editor has to decide which keystrokes belong together. A pause, a paste, or a change in cursor position can mark the end of a group.
+
+## Decide what happens after an undo
+
+Type “cat,” undo the last letter, then type “r.” Now the document says “car.” Most editors throw away the path back to “cat” as soon as you type the new letter.
+
+A branching history can keep both versions. Each new edit remembers the state it came from, so two different edits can share the same starting point.
+
+## Make undo work with collaborators
+
+If a friend adds a sentence while you’re typing, your Undo should leave their sentence alone. An editor can track the characters you inserted by identity, even when another edit moves them.`,
   );
-  const inverse = add(history, "Every operation needs a way back.");
-  add(
-    inverse,
-    "Insert “hello” at position 8 → delete five characters at position 8.",
-  );
-  add(
-    inverse,
-    "Delete a word → save the deleted text and its original position.",
-  );
-  const typing = add(history, "Group adjacent edits into one undo step.");
-  const ask = add(typing, "What breaks a group when I’m typing?", "question");
-  add(
-    ask,
-    "Moving the cursor, pasting, or pausing usually starts a new group.",
-  );
-  add(
-    ask,
-    "Try typing a sentence, moving back one word, then adding a comma. Undo should remove only the comma.",
-  );
-  const redo = add(root, "Decide what happens after an undo");
-  add(
-    redo,
-    "Most editors clear the redo stack as soon as you type something new.",
-  );
-  const branch = add(redo, "Could I keep both versions instead?", "question");
-  add(
-    branch,
-    "Yes. Give each edit a parent. Editing an older state creates a sibling branch and keeps both futures reachable.",
-  );
-  branch.collapsed = true;
-  const remote = add(root, "Make undo work with collaborators");
-  add(
-    remote,
-    "Undo your own last action while preserving edits made by other people.",
-  );
-  add(
-    remote,
-    "Stable character identities let an inverse operation find its target even when a collaborator inserts text before it.",
-  );
-  remote.collapsed = true;
   return tree;
+}
+
+// Older imports discarded Markdown markers. Recover them from original pages when
+// available, keeping local edits, follow-ups and block IDs in the working tree.
+export function restorePresentation(
+  tree: Tree,
+  previous: Legacy[] = [],
+  protectedIds: string[] = [],
+) {
+  const referenced = new Set([
+    ...protectedIds,
+    ...Object.values(tree.blocks).flatMap((b) => b.sources || []),
+  ]);
+  const hints = new Map<string, Map<string, Block>>();
+  const parentOf = parents(tree);
+  for (const p of previous) {
+    if (!p.text || !tree.blocks[p.id]) continue;
+    const parsed: Tree = { roots: [], blocks: {} };
+    const root = insert(parsed, "root", p.question);
+    importAnswer(parsed, root.id, p.text);
+    const pageHints = new Map<string, Block>();
+    for (const b of Object.values(parsed.blocks))
+      if (b.heading || b.marker) pageHints.set(b.text, b);
+    hints.set(p.id, pageHints);
+  }
+  for (const parent of Object.values(tree.blocks)) {
+    let owner = parent;
+    while (owner.kind === "answer" && parentOf.has(owner.id))
+      owner = tree.blocks[parentOf.get(owner.id)!];
+    for (let i = 0; i < parent.children.length; i++) {
+      const b = tree.blocks[parent.children[i]];
+      if (b.kind !== "answer") continue;
+      const hint = hints.get(owner.id)?.get(b.text);
+      if (hint) {
+        b.heading = hint.heading;
+        b.marker = hint.marker;
+      } else if (
+        b.children.some((k) => tree.blocks[k].kind === "answer") &&
+        b.text.length < 120 &&
+        !/[.!?]$/.test(b.text)
+      )
+        b.heading = 2;
+      if (!/^\s*\|/.test(b.text)) continue;
+      const rows = [b];
+      for (const k of parent.children.slice(i + 1)) {
+        const r = tree.blocks[k];
+        if (r.kind !== "answer" || !/^\s*\|/.test(r.text)) break;
+        rows.push(r);
+      }
+      if (rows.length < 2 || !/^\|[ :|-]+$/.test(rows[1].text)) continue;
+      const rest = rows.slice(1);
+      if (rest.some((r) => r.children.length || referenced.has(r.id))) continue;
+      b.text = rows.map((r) => r.text).join("\n");
+      parent.children.splice(i + 1, rest.length);
+      for (const r of rest) delete tree.blocks[r.id];
+    }
+  }
 }

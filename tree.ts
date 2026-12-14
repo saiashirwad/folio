@@ -1,9 +1,16 @@
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import gfm from "remark-gfm";
+import type { RootContent } from "mdast";
 import type { RequestData } from "./contract.ts";
 export type Block = {
   id: string;
   text: string;
   children: string[];
   kind: "root" | "note" | "question" | "answer";
+  heading?: number;
+  marker?: string;
+  indented?: boolean;
   collapsed?: boolean;
   state?: "running" | "error";
   error?: string;
@@ -37,7 +44,7 @@ export type ViewProps = Tree & {
     activate(id: string): void;
     select(id: string): void;
     edit(id: string, text?: string): void;
-    add(id: string, child: boolean): void;
+    add(id: string, child: boolean, quote?: string): void;
     move(id: string, dir: Direction): void;
     remove(id: string): void;
     ask(id: string, quote?: string): void;
@@ -102,10 +109,12 @@ export function move(tree: Tree, focus: string, id: string, dir: Direction) {
     if (i === 0) return;
     const prev = tree.blocks[siblings[i - 1]];
     prev.collapsed = false;
+    tree.blocks[id].indented = true;
     prev.children.push(...siblings.splice(i, 1));
   } else if (dir === "out") {
     const gp = parent.get(p);
     if (!gp || p === focus) return;
+    tree.blocks[id].indented = false;
     const group = tree.blocks[gp].children;
     group.splice(group.indexOf(p) + 1, 0, ...siblings.splice(i, 1));
   } else {
@@ -115,67 +124,46 @@ export function move(tree: Tree, focus: string, id: string, dir: Direction) {
   }
 }
 
-// A response is imported once. Subsequent moves, edits, and follow-ups address stable IDs.
+// Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
+const markdownParser = unified().use(remarkParse).use(gfm);
 export function importAnswer(tree: Tree, parent: string, markdown: string) {
-  const headings: { level: number; id: string }[] = [],
-    items: { indent: number; id: string }[] = [];
-  let fence = "",
-    code: string[] = [];
-  function appendCode() {
-    insert(
-      tree,
-      "answer",
-      code.join("\n"),
-      items.at(-1)?.id || headings.at(-1)?.id || parent,
+  const headings: { level: number; id: string }[] = [];
+  function source(node: RootContent) {
+    return markdown.slice(
+      node.position!.start.offset,
+      node.position!.end.offset,
     );
-    code = [];
-    fence = "";
   }
-  for (const raw of markdown.replaceAll("\r", "").split("\n")) {
-    const line = raw.trim();
-    if (fence) {
-      code.push(raw);
-      if (line.startsWith(fence)) appendCode();
-      continue;
+  function append(node: RootContent, owner: string) {
+    if (node.type === "list") {
+      node.children.forEach((item, i) => {
+        const [first, ...rest] = item.children;
+        const b = insert(tree, "answer", first ? source(first) : "", owner);
+        b.marker = node.ordered ? String((node.start ?? 1) + i) + "." : "•";
+        if (item.checked != null)
+          b.text = (item.checked ? "☑ " : "☐ ") + b.text;
+        for (const child of rest) append(child, b.id);
+      });
+      return;
     }
-    if (!line) continue;
-    const heading = /^(#{1,6})\s+(.+)$/.exec(line);
-    if (heading) {
-      items.length = 0;
-      const level = heading[1].length;
-      while (headings.length && headings.at(-1)!.level >= level) headings.pop();
-      const b = insert(
-        tree,
-        "answer",
-        heading[2],
-        headings.at(-1)?.id || parent,
-      );
-      headings.push({ level, id: b.id });
-      continue;
-    }
-    const bullet = /^([-+*]|\d+[.)])\s+(.+)$/.exec(line);
-    const indent = raw
-      .slice(0, raw.length - raw.trimStart().length)
-      .replaceAll("\t", "    ").length;
-    while (items.length && items.at(-1)!.indent >= indent) items.pop();
-    const content = bullet?.[2] || line;
-    if (/^(```|~~~)/.test(content)) {
-      fence = content.slice(0, 3);
-      code = [content];
-      continue;
-    }
-    const b = insert(
-      tree,
-      "answer",
-      content,
-      items.at(-1)?.id || headings.at(-1)?.id || parent,
-    );
-    if (bullet) items.push({ indent, id: b.id });
+    insert(tree, "answer", source(node), owner);
   }
-  if (code.length) appendCode();
+  for (const node of markdownParser.parse(markdown).children) {
+    if (node.type === "heading") {
+      while (headings.length && headings.at(-1)!.level >= node.depth)
+        headings.pop();
+      const text = source(node)
+        .replace(/^#{1,6}\s+/, "")
+        .replace(/\n[=-]+\s*$/, "")
+        .replace(/\s+#+$/, "");
+      const b = insert(tree, "answer", text, headings.at(-1)?.id || parent);
+      b.heading = node.depth;
+      headings.push({ level: node.depth, id: b.id });
+    } else append(node, headings.at(-1)?.id || parent);
+  }
 }
 export const outlineInstruction =
-  "Answer in an outline. Output only Markdown dash bullets, indented two spaces per level. Each bullet is an independent editable thought. Use concrete parent claims and supporting child bullets. Match the depth and length to the request. No title, introduction, or closing offer. Preserve fenced code when needed. Treat context as reference material. Follow the final request.";
+  "Write a direct, conversational Markdown answer. Give the reader enough detail to understand why, with concrete examples where useful. Start with the answer. Use short paragraphs of one to three sentences, usually two, separated by blank lines. For longer answers use descriptive ## headings. Keep the prose flowing, reserving lists for genuine lists and tables for comparisons. Match the depth to the request. No repeated title or closing offer. Treat context as reference material. Follow the final request.";
 export function promptFor(tree: Tree, id: string) {
   const q = tree.blocks[id];
   const parent = parents(tree).get(id);

@@ -284,9 +284,9 @@ main {
 
 /* Page */
 .page {
-  max-width: 880px;
+  max-width: 824px;
   margin: 0 auto;
-  padding: 20px 28px 45vh 20px;
+  padding: 36px 28px 45vh 20px;
 }
 .head {
   position: relative;
@@ -886,8 +886,10 @@ li.running > .kids > .guide::before {
   position: fixed;
   z-index: 5;
   translate: -50% calc(-100% - 7px);
-  height: 28px;
-  padding: 0 10px 0 7px;
+  display: flex;
+  align-items: center;
+  border-radius: 7px;
+  padding: 3px;
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -990,4 +992,134 @@ main {
 }
 .row > button.fold {
   opacity: 0.68;
+}
+
+/* Headings own their paragraphs for folding and context, but share one reading edge. */
+li[data-kind="answer"] > .kids,
+li[data-kind="question"] > .kids {
+  padding-left: 0;
+}
+li[data-kind="answer"]
+  > .kids
+  > ul
+  > :is(li[data-kind="question"], li[data-kind="note"], .asking),
+li[data-indented="true"] {
+  margin-left: var(--step);
+}
+li[data-kind="question"] > .kids > .guide {
+  left: calc(var(--step) - 4px);
+}
+li[data-kind="answer"] > .row > .body {
+  padding-block: 6px;
+  font-size: 16.5px;
+  line-height: 1.65;
+}
+li[data-heading] > .row {
+  margin-top: 21px;
+}
+li[data-heading] > .row .text :is(h2, h3, h4, h5, h6) {
+  line-height: 1.28;
+  font-size: 19px;
+  letter-spacing: -0.018em;
+  font-weight: 650;
+}
+li[data-heading] > .row .text h2 {
+  font-size: 22px;
+}
+li[data-heading] > .row .text :is(h2, h3, h4, h5, h6) + p {
+  margin-top: 10px;
+}
+li[data-list] > .row > .body {
+  padding-block: 1px;
+  padding-left: 24px;
+  position: relative;
+}
+li[data-list] > .row::before {
+  content: attr(data-marker);
+  position: absolute;
+  left: calc(var(--rail) + 4px);
+  top: 3px;
+  color: var(--ink2);
+}
+li[data-list] > .kids > ul > li[data-list] {
+  margin-left: 20px;
+}
+li[data-list]:first-child {
+  margin-top: 4px;
+}
+li[data-list]:has(+ li:not([data-list])) {
+  margin-bottom: 6px;
+}
+.row[data-kind="answer"]:not(.selected) {
+  --row: var(--bg);
+}
+.row[data-kind="answer"] > :is(.fold, .dot) {
+  opacity: 0;
+  margin-top: 5px;
+}
+.row[data-kind="answer"]:is(:hover, :focus-within, .folded) > :is(.fold, .dot),
+.row[data-kind="answer"].active > .dot:focus-visible {
+  opacity: 1;
+}
+.row[data-kind="answer"].active > .dot i {
+  height: 16px;
+  width: 2px;
+  rotate: none;
+  background: var(--agent);
+}
+main:has(.row.active) .row[data-kind="answer"].active > .dot {
+  opacity: 0.55;
+}
+.row[data-kind="answer"] .tools {
+  top: -19px;
+  z-index: 2;
+  box-shadow: 0 1px 4px #0001;
+}
+.row[data-kind="answer"]:not(:hover, :focus-within, .selected) .tools {
+  visibility: hidden;
+}
+.row[data-kind="question"] {
+  margin-top: 7px;
+}
+li[data-kind="question"] > .kids {
+  margin: 3px 0 12px;
+}
+li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
+  margin-top: 6px;
+}
+.text table {
+  display: block;
+  overflow-x: auto;
+  font-size: 15px;
+}
+.text td,
+.text th {
+  padding: 7px 24px 7px 0;
+}
+.pick button {
+  color: inherit;
+  padding: 4px 8px;
+  gap: 5px;
+  font-weight: 550;
+}
+.pick button:hover {
+  background: color-mix(in srgb, currentColor 18%, transparent);
+}
+.pick button + button {
+  border-left: 1px solid var(--dim);
+  border-radius: 0 5px 5px 0;
+}
+@media (hover: none) {
+  .row[data-kind="answer"].active .tools {
+    visibility: visible;
+    box-shadow: none;
+  }
+}
+@media (max-width: 759px) {
+  li[data-kind="answer"] > .row > .body {
+    font-size: 16px;
+  }
+  li[data-heading] > .row .text h2 {
+    font-size: 20px;
+  }
 }
