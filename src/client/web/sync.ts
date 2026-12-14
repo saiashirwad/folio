@@ -206,8 +206,7 @@ export async function connectWorkspace(
     const roots = equal(view.roots, next.roots) ? view.roots : next.roots;
     if (!touched.size && roots === view.roots) return;
     view = { roots, blocks: view.blocks };
-    // Temporary, with `save`: React memoizes on the dictionary, so copy it.
-    listener?.({ roots, blocks: { ...view.blocks } }, touched);
+    listener?.(view, touched);
   }
   // Replaces the confirmed state. Returns the blocks that may have changed.
   function load(snapshot: typeof Workspace.read.Type) {
@@ -586,10 +585,6 @@ export async function connectWorkspace(
           while: () => !paused,
         })
       ),
-    // Temporary, for the React store: remove with its last caller.
-    save(tree: Tree) {
-      submit(diff(view, tree));
-    },
     listen(fn: Listener) {
       listener = fn;
       sync();

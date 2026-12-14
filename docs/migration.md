@@ -4,7 +4,7 @@
 
 A server from before this change stores the whole folio as one JSON snapshot in the `workspace` row and rewrites it on every edit. The current server stores one row per block in `blocks`, the root order and history name in `meta`, and the after-images of recent revisions in `journal`. The `changes` (receipts) and `jobs` tables keep their layout, and so does the `workspace` row: it still holds the revision, but its `tree` is a marker the old server cannot decode.
 
-Nothing here touches a browser. Queued edits stay in each browser's storage and replay against whichever server answers.
+Reload open tabs after upgrading. The new server rejects writes from older clients with HTTP 426. Queued edits stay in each browser’s storage for replay after reload.
 
 ## What the first start does
 
@@ -42,7 +42,7 @@ node src/server/migration.ts restore ~/folio-legacy.sqlite ~/.folio/projects/<ha
 
 `legacy` leaves the source untouched. It writes the current blocks into the `workspace` row of the copy at the current revision, keeps jobs and receipts, removes the new tables, then reads the copy back the way the old server does and compares ids, order and content. If that check fails it deletes the copy and you stay on the current database with both backups. With the old server on the copy, finished jobs stay finished, queued ones run once, and a browser's unsent changes replay to their receipts.
 
-`restore` checks the incoming file, keeps the database it replaces as `<hash>.replaced-<time>.sqlite` and, when the incoming file is in the new layout, gives it a new epoch. A restore can reuse revision numbers for different content, so every reader of the replaced history is told its history is gone (410) and takes a fresh snapshot. Starting the current server on a legacy copy migrates it again, also under a new epoch.
+`restore` checks the incoming file, keeps the database it replaces as `<hash>.replaced-<uuid>.sqlite` and, when the incoming file is in the new layout, gives it a new epoch. A restore can reuse revision numbers for different content, so every reader of the replaced history is told its history is gone (410) and takes a fresh snapshot. Starting the current server on a legacy copy migrates it again, also under a new epoch.
 
 Rehearse on a copy with fake agents before switching a real folio: `tests/rows.test.ts` runs this whole path, including the old server's own reader from the baseline commit when Git has it.
 

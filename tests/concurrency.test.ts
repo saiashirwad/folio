@@ -8,7 +8,6 @@ import { test, type TestContext } from "node:test";
 
 import { Effect } from "effect";
 
-import { treeAtom } from "../src/client/state/atoms.ts";
 import { defaultModels } from "../src/client/state/session.ts";
 import { createStore } from "../src/client/state/store.ts";
 import { Conflict, diff } from "../src/domain/changes.ts";
@@ -424,7 +423,7 @@ test("an offline edit still syncs after the summary it saw was replaced", (t) =>
 
 test("the client store drops its own stale summaries, pending and shown", (t) => {
   const { db, tree } = saved(t);
-  const { registry, actions } = createStore(
+  const store = createStore(
     "/project",
     {
       tree,
@@ -440,11 +439,13 @@ test("the client store drops its own stale summaries, pending and shown", (t) =>
       reveal() {},
       scrollTop: () => 0,
       scrollTo() {},
+      anchor: () => undefined,
     }
   );
-  const p = () => registry.get(treeAtom).blocks.p;
+  const { actions } = store;
+  const p = () => store.get().blocks.p;
   function sync() {
-    db.apply(diff(db.read().tree!, registry.get(treeAtom)));
+    db.apply(diff(db.read().tree!, store.get()));
   }
   function answer(text: string) {
     const [job] = db.claim();

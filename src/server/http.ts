@@ -218,11 +218,9 @@ export function http({
               503
             );
       }
-      // A client that names another protocol would misread the replies. One
-      // that names none predates the header.
+      // Older tabs lack the protocol header. Reject writes before opening a transaction.
       const sent = req.headers["x-folio-protocol"];
       if (
-        sent !== undefined &&
         sent !== protocol &&
         ["/changes", "/workspace", "/stop"].includes(route)
       )

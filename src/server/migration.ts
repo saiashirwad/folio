@@ -1,6 +1,6 @@
 // Operator commands for the move to block rows and back. Each works on a
 // stopped project and writes a new file. See docs/migration.md.
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { existsSync, renameSync, rmSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -11,7 +11,6 @@ import {
   atomic,
   backup,
   claimProject,
-  legacySnapshot,
   migrated,
   newEpoch,
   readTree,
@@ -24,11 +23,18 @@ export const databaseFile = (
 ) => join(dir, createHash("sha256").update(project).digest("hex") + ".sqlite");
 
 // Runs with the project's claim held, so no server writes meanwhile.
-function stopped<A>(file: string, fn: (db: DatabaseSync) => A) {
+function withClaim<A>(file: string, fn: () => A) {
   if (!existsSync(file)) throw Error("No database at " + file);
   const lock = claimProject(file);
   if (!lock) throw Error("Stop the Folio server for this project first.");
   try {
+    return fn();
+  } finally {
+    lock.close();
+  }
+}
+function stopped<A>(file: string, fn: (db: DatabaseSync) => A) {
+  return withClaim(file, () => {
     const db = new DatabaseSync(file);
     try {
       db.exec("PRAGMA busy_timeout=5000");
@@ -36,9 +42,7 @@ function stopped<A>(file: string, fn: (db: DatabaseSync) => A) {
     } finally {
       db.close();
     }
-  } finally {
-    lock.close();
-  }
+  });
 }
 function fresh(target: string) {
   if (existsSync(target)) throw Error(target + " already exists");
@@ -103,31 +107,44 @@ export function legacyCopy(file: string, target: string) {
  */
 export function restoreDatabase(from: string, file: string) {
   if (!existsSync(from)) throw Error("No backup at " + from);
-  const aside = file.replace(
-    /\.sqlite$/,
-    ".replaced-" + Date.now() + ".sqlite"
-  );
-  const incoming = file + ".restoring";
-  rmSync(incoming, { force: true });
-  const source = new DatabaseSync(from);
-  try {
-    backup(source, incoming);
-  } finally {
-    source.close();
-  }
-  const next = new DatabaseSync(incoming);
-  try {
-    // Opens the workspace row, so a file that is not a Folio database stops here.
-    legacySnapshot(next);
-    if (migrated(next)) atomic(next, () => newEpoch(next));
-  } finally {
-    next.close();
-  }
-  stopped(file, (db) => backup(db, aside));
-  for (const suffix of ["", "-wal", "-shm"])
-    rmSync(file + suffix, { force: true });
-  renameSync(incoming, file);
-  return aside;
+  if (!file.endsWith(".sqlite")) throw Error("Expected a .sqlite destination");
+  return withClaim(file, () => {
+    const aside = file.replace(
+      /\.sqlite$/,
+      ".replaced-" + randomUUID() + ".sqlite"
+    );
+    const incoming = aside + ".restoring";
+    try {
+      const source = new DatabaseSync(from, { readOnly: true });
+      try {
+        backup(source, incoming);
+      } finally {
+        source.close();
+      }
+      const next = new DatabaseSync(incoming);
+      try {
+        if (migrated(next)) {
+          readTree(next);
+          atomic(next, () => newEpoch(next));
+        } else legacyRead(next);
+        next.exec("PRAGMA journal_mode=DELETE");
+      } finally {
+        next.close();
+      }
+      const current = new DatabaseSync(file);
+      try {
+        backup(current, aside);
+        current.exec("PRAGMA journal_mode=DELETE");
+      } finally {
+        current.close();
+      }
+      // Keep the original path valid until the replacement is ready.
+      renameSync(incoming, file);
+      return aside;
+    } finally {
+      rmSync(incoming, { force: true });
+    }
+  });
 }
 
 if (import.meta.main) {

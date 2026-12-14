@@ -64,6 +64,7 @@ test("only a paired device can read or change a private workspace", async (t) =>
             host: new URL(origin).host,
             origin: from,
             cookie,
+            "X-Folio-Protocol": "2",
             "content-type": "application/json",
           },
         },

@@ -156,13 +156,15 @@ export function merge(staged: Stage, change: Change) {
       // Recompute its marker below against the current branch.
       if (key === "children" || key === "staleRun" || equal(a[key], b[key]))
         continue;
-      // Adding a child unfolds its parent. A summary completed in the
-      // meantime will be invalidated by that same child below.
+      // Unfolded is written as false or left out, so a change between the two
+      // says nothing about a fold made elsewhere, such as by a summary that
+      // completed in the meantime. A new child below still drops that summary
+      // and unfolds the block.
       if (
         key === "collapsed" &&
-        b.collapsed === false &&
-        current.summary &&
-        !equal(a.children, b.children)
+        !a.collapsed &&
+        !b.collapsed &&
+        current.collapsed
       )
         continue;
       // A summary is derived from the branch, so dropping one loses no content.

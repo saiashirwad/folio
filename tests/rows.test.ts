@@ -383,6 +383,21 @@ test("a stored snapshot moves into rows with its revision, jobs, receipts and a 
   );
 });
 
+test("restore rejects corrupt backups without replacing the current folio", (t) => {
+  const { dir, file } = scratch(t);
+  const { tree } = legacyFolio(file);
+  const bad = join(dir, "bad.sqlite");
+  legacyDatabase(bad, "not JSON").close();
+  assert.throws(() => restoreDatabase(bad, file));
+  const db = new DatabaseSync(file);
+  assert.deepEqual(legacyRead(db), { revision: 3, tree });
+  db.close();
+  assert.equal(
+    readdirSync(dir).some((name) => name.includes(".replaced-")),
+    false
+  );
+});
+
 test("the automatic backup restores what the old server left, and migrates again", (t) => {
   const { dir, file } = scratch(t);
   const { tree } = legacyFolio(file);
@@ -613,7 +628,7 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   const edit = change(first.tree!, (next) => {
     next.blocks.a.text = "Over HTTP";
   });
-  for (const version of ["1", "3"]) {
+  for (const version of [undefined, "1", "3"]) {
     const refused = await post("/changes", edit, version);
     assert.equal(refused.status, 426);
     assert.equal(
@@ -627,8 +642,8 @@ test("the routes carry the epoch, page through changes and refuse another protoc
     );
   }
   assert.equal(store.head().revision, 1);
-  // Named or, until the cutover, not named at all.
-  for (const version of ["2", undefined, "2"])
+  // A repeated request returns its original receipt.
+  for (const version of ["2", "2"])
     assert.deepEqual(await (await post("/changes", edit, version)).json(), {
       epoch: first.epoch,
       revision: 2,

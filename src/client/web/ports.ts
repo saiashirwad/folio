@@ -54,6 +54,20 @@ export const browserPorts: Ports = {
       block(id)?.scrollIntoView({ block: "nearest" })
     );
   },
+  anchor() {
+    const rows = [
+      ...document.querySelectorAll<HTMLElement>("main .row[data-block]"),
+    ];
+    const row =
+      rows.find(
+        (r) =>
+          r.classList.contains("active") &&
+          r.getBoundingClientRect().top >= 44 &&
+          r.getBoundingClientRect().top < innerHeight
+      ) ??
+      rows.find((r) => r.getBoundingClientRect().bottom > innerHeight * 0.35);
+    return row?.dataset.block;
+  },
   scrollTop: () => document.querySelector("main")?.scrollTop || 0,
   scrollTo(top) {
     requestAnimationFrame(() =>

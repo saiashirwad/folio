@@ -4,7 +4,7 @@ import core from "ultracite/oxlint/core";
 // Use the RAT Stack rules that cover module boundaries and async correctness.
 // Leave whitespace, import order and wrapping to Oxfmt.
 export default defineConfig({
-  plugins: [...core.plugins, "react"],
+  plugins: core.plugins,
   ignorePatterns: [
     ...core.ignorePatterns,
     "dist/**",
@@ -28,8 +28,6 @@ export default defineConfig({
     "no-async-promise-executor": "error",
     "no-debugger": "error",
     "no-promise-executor-return": "error",
-    "react/rules-of-hooks": "error",
-    "react/exhaustive-deps": "error",
   },
   overrides: [
     {

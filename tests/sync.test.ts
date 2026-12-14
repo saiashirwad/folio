@@ -252,8 +252,7 @@ test("remote updates name the touched blocks and keep other references", async (
   assert.equal(updates[0].tree.blocks.a.text, "Remote");
   assert.equal(updates[0].tree.blocks.b, other);
   assert.notEqual(connection.tree.blocks.a, a);
-  // A React store echoing what it was given sends nothing.
-  connection.save(updates[0].tree);
+  assert.equal(updates[0].tree.blocks, connection.tree.blocks);
   assert.deepEqual(b.queued(), []);
 });
 

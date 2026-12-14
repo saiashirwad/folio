@@ -1,5 +1,14 @@
 import type { Html } from "@effect/ui/html";
 import {
+  ArrowUp,
+  Combine,
+  CornerDownRight,
+  GitBranch,
+  ListPlus,
+  MessageCircle,
+  Pencil,
+  RotateCw,
+  Square,
   Archive,
   ArchiveRestore,
   BookOpen,
@@ -34,6 +43,16 @@ import {
 } from "lucide";
 
 const icons = {
+  "arrow-up": ArrowUp,
+  combine: Combine,
+  "corner-down-right": CornerDownRight,
+  "git-branch": GitBranch,
+  "list-plus": ListPlus,
+  "message-circle": MessageCircle,
+  pencil: Pencil,
+  "rotate-cw": RotateCw,
+  square: Square,
+
   archive: Archive,
   "archive-restore": ArchiveRestore,
   "book-open": BookOpen,
