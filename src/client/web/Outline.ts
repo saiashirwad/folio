@@ -501,6 +501,7 @@ function PickMenu(h: H, v: View, pick: Pick): Out {
         AskOptions(h, about, "pick", {
           block: b,
           quote: pick.quote,
+          multiple: pick.multiple,
           offset:
             b.text.slice(
               pick.offset,

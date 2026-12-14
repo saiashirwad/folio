@@ -40,6 +40,17 @@ export function bindKeys(store: Store) {
       )
     )
       return;
+    // A text selection owns navigation and editing keys until dismissed.
+    if (!busy && !control) {
+      const selection = document.getSelection();
+      if (selection && !selection.isCollapsed) {
+        if (e.key === "Escape") {
+          selection.removeAllRanges();
+          e.preventDefault();
+        }
+        return;
+      }
+    }
     if (e.key === "Escape") {
       if (busy) actions.cancel();
       else if (tree.selected.length) actions.clearSelection();

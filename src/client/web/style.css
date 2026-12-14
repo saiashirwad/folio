@@ -896,6 +896,17 @@ li.running > .kids > .guide::before {
   animation-delay: 0.3s;
 }
 
+/* Dragging across rows should select the article alone. */
+.page
+  :is(.tools, .headtools, .fold, .dot, .prompt-bubble, .count, .enter-branch) {
+  user-select: none;
+  -webkit-user-select: none;
+}
+.page[data-selecting] .row:is(:hover, :focus-within, .active) > .tools {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* Row tools: overlay the row's right edge, never reserve width */
 .tools {
   position: absolute;

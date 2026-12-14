@@ -22,6 +22,7 @@ class Field extends EventTarget {
 const page = {
   activeElement: null as Field | null,
   getElementById: () => null,
+  getSelection: () => null,
 };
 const browser = new EventTarget();
 const address = { pathname: "/b/root" };

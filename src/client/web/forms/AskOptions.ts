@@ -19,6 +19,7 @@ const choices = [
 
 export const AskOptionsProps = Schema.Struct({
   block: BlockSchema,
+  multiple: Schema.optional(Schema.Boolean),
   quote: Schema.optional(Schema.String),
   offset: Schema.optional(Schema.Int),
 });
@@ -83,7 +84,10 @@ export const AskOptions = Html.component({
     const editable = block.kind === "answer" || block.kind === "note";
     const branch = !quote && block.children.length > 0;
     const changeable =
-      !block.state && block.text && !(block.summary && block.collapsed);
+      !h.props.multiple &&
+      !block.state &&
+      block.text &&
+      !(block.summary && block.collapsed);
     const item = (
       name: Parameters<typeof icon>[1],
       title: string,
