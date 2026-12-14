@@ -178,6 +178,15 @@ export function applyChange(tree: Tree, change: Change): Tree {
       // Recompute its marker below against the current branch.
       if (key === "children" || key === "staleRun" || equal(a[key], b[key]))
         continue;
+      // Adding a child unfolds its parent. A summary completed in the
+      // meantime will be invalidated by that same child below.
+      if (
+        key === "collapsed" &&
+        b.collapsed === false &&
+        current.summary &&
+        !equal(a.children, b.children)
+      )
+        continue;
       // A summary is derived from the branch, so dropping one loses no content.
       if (
         !(key === "summary" && b[key] === undefined) &&

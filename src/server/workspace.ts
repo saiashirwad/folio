@@ -90,10 +90,12 @@ export function workspace(
     if (cache.revision !== revision()) {
       const row = db.prepare("SELECT revision, tree FROM workspace").get()!;
       try {
-        cache = validate({
+        const snapshot = validate({
           revision: row.revision,
           tree: JSON.parse(String(row.tree)),
         });
+        if (!db.isTransaction) cache = snapshot;
+        return snapshot;
       } catch (cause) {
         throw new InvalidStoredWorkspace(cause);
       }
@@ -283,19 +285,33 @@ export function workspace(
       .all())
       finish(String(row.id), { error: "Host restarted. Retry to run again." });
   }
-  // Oldest first. A negative limit claims the whole queue.
+  const decodeJob = Schema.decodeUnknownResult(Schema.fromJsonString(Start));
+  // Oldest first. An incompatible saved request must not block the queue.
   function claim(limit = -1) {
     own();
-    return transaction(() =>
-      db
-        .prepare(
-          "UPDATE jobs SET status='running', owner=? WHERE id IN (SELECT id FROM jobs WHERE status='queued' ORDER BY rowid LIMIT ?) RETURNING request"
-        )
-        .all(process.pid, limit)
-        .map((row) =>
-          Schema.decodeSync(Schema.fromJsonString(Start))(String(row.request))
-        )
-    );
+    return transaction((write) => {
+      const jobs: (typeof Start.Type)[] = [];
+      const next = db.prepare(
+        "SELECT id, request FROM jobs WHERE status='queued' ORDER BY rowid LIMIT 1"
+      );
+      const start = db.prepare(
+        "UPDATE jobs SET status='running', owner=? WHERE id=?"
+      );
+      while (limit < 0 || jobs.length < limit) {
+        const row = next.get();
+        if (!row) break;
+        const input = decodeJob(row.request);
+        if (Result.isFailure(input) || input.success.runId !== row.id) {
+          settle(write, String(row.id), "queued", {
+            error: "Cannot read this saved request. Retry to run again.",
+          });
+          continue;
+        }
+        start.run(process.pid, row.id);
+        jobs.push(input.success);
+      }
+      return jobs;
+    });
   }
   function close() {
     lock?.close();

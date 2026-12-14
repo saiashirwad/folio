@@ -241,6 +241,22 @@ function summarize(db: ReturnType<typeof workspace>, id: string) {
   return job.runId;
 }
 
+test("adding a note before seeing a completed summary unfolds the branch", (t) => {
+  const { db } = saved(t);
+  const run = summarize(db, "p");
+  const offline = change(db.read().tree!, (next) => {
+    insert(next, "note", "Remember this", "p", "new");
+    next.blocks.p.collapsed = false;
+  });
+  db.finish(run, { text: "Old summary" });
+  assert.equal(db.read().tree!.blocks.p.collapsed, true);
+  db.apply(offline);
+  const { blocks } = db.read().tree!;
+  assert.equal(blocks.p.collapsed, false);
+  assert.equal(blocks.p.summary, undefined);
+  assert.ok(blocks.p.children.includes("new"));
+});
+
 test("stopping a stale summary clears its run marker before retry", (t) => {
   const { db } = saved(t);
   const run = summarize(db, "p");

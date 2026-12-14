@@ -316,8 +316,29 @@ export async function connectWorkspace(
             { project, tree: initial }
           );
       }
-    if (damaged && !(await get(migrated).catch(() => false)))
-      notify(unreadable, "folio-damaged.json", damaged);
+    const dismissed = "folio:ignored-damage:" + project;
+    if (
+      damaged &&
+      !localStorage.getItem(dismissed) &&
+      !(await get(migrated).catch(() => false))
+    )
+      notices.push([
+        unreadable,
+        ["Download", () => download("folio-damaged.json", damaged)],
+        [
+          "Dismiss",
+          () => {
+            Effect.runSync(
+              Effect.ignore(
+                Effect.try(() => localStorage.setItem(dismissed, "1"))
+              )
+            );
+            dismiss();
+          },
+        ],
+      ]);
+    else if (!damaged && localStorage.getItem(dismissed))
+      await dropItem(dismissed);
     await offerUnsynced(stuck);
     snapshot = (await read(snapshot.revision)) ?? snapshot;
     if (!snapshot.tree) throw Error("Missing workspace");

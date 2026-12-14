@@ -349,6 +349,10 @@ await test("a missing IndexedDB copy does not block the server workspace", async
   await f.open();
   await row(f.page, "Intact").waitFor();
   await notice(f.page, /Couldn’t read/);
+  await press(f.page, "Dismiss");
+  await f.page.reload();
+  await row(f.page, "Intact").waitFor();
+  assert.equal(await banner(f.page).textContent(), "");
   await edit(f.page, "Intact", "Still editable");
   await until(() => f.text("s-a") === "Still editable", "edit saved");
   assert.equal(await stored(f.page, f.keys.v3), "indexeddb");
@@ -387,6 +391,32 @@ await test("a preference that cannot be saved raises no data warning", async (t)
   await edit(f.page, "Calm", "Still calm");
   await until(() => f.text("s-a") === "Still calm", "edit saved");
   assert.equal(await f.page.getByText(/Storage full/).count(), 0);
+});
+
+await test("Stop distinguishes an unavailable run from an interrupted run awaiting a save", async (t) => {
+  const f = await fixture(t, session("s", "Answer"));
+  await f.open();
+  await f.page.locator(".bar .new").click();
+  await f.page.locator(".composer textarea").fill("Waiting");
+  await f.page.locator(".composer textarea").press("Enter");
+  for (const [status, error] of [
+    [404, "Run unavailable."],
+    [503, "Run stopped but not saved yet."],
+  ] as const) {
+    await f.page.route(
+      "**/stop",
+      (r) => r.fulfill({ status, json: { error } }),
+      { times: 1 }
+    );
+    const dialog = f.page.waitForEvent("dialog");
+    const click = f.page
+      .getByRole("button", { name: "Stop", exact: true })
+      .click();
+    const alert = await dialog;
+    await alert.accept();
+    await click;
+    assert.equal(alert.message(), error);
+  }
 });
 
 await test("stopping while offline backs off and then reports failure", async (t) => {

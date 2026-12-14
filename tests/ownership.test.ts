@@ -96,6 +96,37 @@ for (const [name, pid] of [
     );
   });
 
+test("unreadable queued jobs leave the next slot free for a valid request", (t) => {
+  const dir = scratch(t);
+  const store = workspace("test", dir);
+  t.after(() => store.close());
+  store.save({ revision: 0, tree: topic() });
+  const db = new DatabaseSync(
+    join(dir, createHash("sha256").update("test").digest("hex") + ".sqlite")
+  );
+  t.after(() => db.close());
+  const broken = [];
+  for (const body of ["{", "{}"]) {
+    const bad = ask(store.read().tree!, "Broken");
+    store.apply(bad.change);
+    db.prepare("UPDATE jobs SET request=? WHERE block=?").run(body, bad.id);
+    broken.push(bad.id);
+  }
+  const good = ask(store.read().tree!, "Good");
+  store.apply(good.change);
+  assert.deepEqual(
+    store.claim(1).map((job) => job.runId),
+    [good.tree.blocks[good.id].runId]
+  );
+  for (const id of broken) {
+    const b = store.read().tree!.blocks[id];
+    assert.equal(b.state, "error");
+    assert.match(b.error!, /Retry/);
+    assert.equal(b.runId, undefined);
+  }
+  assert.deepEqual(store.claim(1), []);
+});
+
 async function freePort() {
   const probe = createServer().listen(0, "127.0.0.1");
   await once(probe, "listening");

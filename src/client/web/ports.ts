@@ -1,4 +1,4 @@
-import { Data, Effect } from "effect";
+import { Data, Effect, Result, Schema } from "effect";
 
 import type { Ports } from "../state/store.ts";
 
@@ -8,6 +8,9 @@ const block = (id: string) =>
 class StopError extends Data.TaggedError("StopError")<{
   message: string;
 }> {}
+const decodeError = Schema.decodeUnknownResult(
+  Schema.Struct({ error: Schema.String })
+);
 export const browserPorts: Ports = {
   stop(runId) {
     return Effect.tryPromise({
@@ -20,11 +23,21 @@ export const browserPorts: Ports = {
         }),
       catch: () => new StopError({ message: "Connection lost." }),
     }).pipe(
-      Effect.filterOrFail(
-        (res) => res.ok,
-        () => new StopError({ message: "Could not stop this run." })
-      ),
-      Effect.asVoid
+      Effect.flatMap((res) => {
+        if (res.ok) return Effect.void;
+        return Effect.promise(() => res.json().catch(() => null)).pipe(
+          Effect.flatMap((body) => {
+            const decoded = decodeError(body);
+            return Effect.fail(
+              new StopError({
+                message: Result.isSuccess(decoded)
+                  ? decoded.success.error
+                  : "Could not stop this run.",
+              })
+            );
+          })
+        );
+      })
     );
   },
   confirm: (message) => confirm(message),
