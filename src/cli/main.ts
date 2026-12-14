@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { Console, Effect, Schema } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
+import { ChildProcess } from "effect/process";
 
 import {
   DEFAULT_LABEL,
@@ -127,20 +128,32 @@ const serve = Command.make(
   Effect.fn(function* (flags) {
     yield* built;
     const bin = yield* node;
-    return yield* Effect.try({
-      // Replacing this process leaves Node as the only process to signal or supervise.
-      try: () =>
-        process.execve!(
-          bin,
-          [bin, server, ...(flags.phone ? ["--phone"] : [])],
-          {
-            ...process.env,
-            PORT: String(flags.port),
-            FOLIO_PROJECT: resolve(flags.project),
-          }
-        ),
-      catch: (cause) => fail("Could not start " + bin + ".", cause),
-    });
+    const args = [server, ...(flags.phone ? ["--phone"] : [])];
+    const env = {
+      ...process.env,
+      PORT: String(flags.port),
+      FOLIO_PROJECT: resolve(flags.project),
+    };
+    // Replacing this process leaves Node as the only process to signal or supervise.
+    // Where execve is missing or refused (Windows, older runtimes), run Node as a child.
+    yield* Effect.ignore(
+      Effect.try(() => process.execve?.(bin, [bin, ...args], env))
+    );
+    yield* Effect.gen(function* () {
+      // Staying in this process group keeps Ctrl+C and terminal input working.
+      // Leaving the scope on SIGINT or SIGTERM stops the server.
+      const child = yield* ChildProcess.make(bin, args, {
+        env,
+        detached: false,
+        stdin: "inherit",
+        stdout: "inherit",
+        stderr: "inherit",
+      });
+      process.exitCode = yield* child.exitCode;
+    }).pipe(
+      Effect.scoped,
+      Effect.mapError((cause) => fail("Folio's server did not run.", cause))
+    );
   })
 ).pipe(Command.withDescription("Run Folio in the foreground"));
 
@@ -243,24 +256,32 @@ const pair = Command.make(
   Effect.fn(function* (flags) {
     const origin = "http://127.0.0.1:" + flags.port;
     const response = yield* Effect.tryPromise({
-      try: (signal) =>
-        fetch(origin + "/pair-code", {
+      try: async (signal) => {
+        const result = await fetch(origin + "/pair-code", {
           method: "POST",
           headers: { Origin: origin, "Content-Type": "application/json" },
           body: "{}",
           signal,
-        }).then((reply) => reply.json()),
+        });
+        return { status: result.status, body: await result.text() };
+      },
       catch: (cause) =>
         fail(
           `No Folio answered on ${origin}. Start it with folio serve --phone.`,
           cause
         ),
     });
-    const reply = yield* Schema.decodeUnknownEffect(PairCode)(response).pipe(
-      Effect.mapError((cause) =>
-        fail(`${origin} did not return a pairing code.`, cause)
-      )
-    );
+    const unexpected = (cause?: unknown) =>
+      fail(
+        `${origin} did not return a pairing code (HTTP ${response.status}). Check that --port points at Folio.`,
+        cause
+      );
+    // Folio answers 200 with a code, or 503 while phone access is unavailable.
+    if (response.status !== 200 && response.status !== 503)
+      return yield* unexpected();
+    const reply = yield* Schema.decodeEffect(Schema.fromJsonString(PairCode))(
+      response.body
+    ).pipe(Effect.mapError(unexpected));
     if ("error" in reply) return yield* fail(reply.error);
     yield* Console.log(
       `Open ${reply.url} on your phone.\nSingle-use code (10 minutes): ${reply.code}`

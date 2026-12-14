@@ -2,7 +2,16 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { once } from "node:events";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type IncomingHttpHeaders } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,21 +19,29 @@ import { test } from "node:test";
 
 import { parseStatus, plist } from "../src/cli/launchd.ts";
 
-// Every process here uses an ephemeral port, a throwaway label and a temporary HOME,
-// so a running Folio on 4317 and ~/Library/LaunchAgents stay untouched.
-const cli = join(import.meta.dirname, "..", "cli.ts");
+// Every process here uses an ephemeral port and a temporary HOME, so a running
+// Folio and ~/Library/LaunchAgents stay untouched. The launchd test is opt-in.
+const root = join(import.meta.dirname, "..");
 // Resolve before changing HOME so mise does not read the user's config as a new user.
 const bun = spawnSync("bun", ["-e", "console.log(process.execPath)"], {
   encoding: "utf8",
 }).stdout?.trim();
-const needsBun = !bun && "bun is not installed";
+// Node is required and always runs the CLI. Bun runs it too where installed.
+const runtimes = [
+  ["node", process.execPath],
+  ...(bun ? [["bun", bun] as const] : []),
+] as const;
 const env = {
   ...process.env,
   // The real Node first, so a version-manager shim does not depend on HOME.
   PATH: dirname(process.execPath) + ":" + process.env.PATH,
 };
-function folio(args: string[], extra: Record<string, string> = {}) {
-  const result = spawnSync(bun, [cli, ...args], {
+function folio(
+  runtime: string,
+  args: string[],
+  { cwd = root, ...extra }: Record<string, string> = {}
+) {
+  const result = spawnSync(runtime, [join(cwd, "cli.ts"), ...args], {
     encoding: "utf8",
     env: { ...env, ...extra },
   });
@@ -71,6 +88,22 @@ function scratch(t: { after(fn: () => void): void }) {
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
+// A copy of the sources with no dist/, so serve is tested without a build.
+function checkout(t: { after(fn: () => void): void }) {
+  const dir = scratch(t);
+  for (const entry of ["cli.ts", "server.ts", "package.json", "src"])
+    cpSync(join(root, entry), join(dir, entry), { recursive: true });
+  symlinkSync(
+    join(root, "node_modules"),
+    join(dir, "node_modules"),
+    "junction"
+  );
+  return dir;
+}
+function build(dir: string) {
+  mkdirSync(join(dir, "dist"));
+  writeFileSync(join(dir, "dist", "index.html"), "<title>Folio</title>");
+}
 
 test("plist passes only PATH, PORT and FOLIO_PROJECT and escapes XML", () => {
   const text = plist({
@@ -112,127 +145,227 @@ test("status reads state, pid and settings from launchctl print", () => {
   });
 });
 
-test("flags reject bad ports, labels and projects", { skip: needsBun }, () => {
-  for (const args of [
-    ["serve", "--port", "70000"],
-    ["serve", "--project", "/nonexistent-folio"],
-    ["service", "status", "--label", "../escape"],
-    ["service", "status", "--label", "com.apple.example"],
-  ]) {
-    const result = folio(args);
-    assert.equal(result.code, 1, args.join(" "));
-    assert.match(result.text, /Invalid value for flag/);
+for (const [name, runtime] of runtimes) {
+  test(name + " rejects bad ports, labels and projects", () => {
+    for (const args of [
+      ["serve", "--port", "70000"],
+      ["serve", "--project", "/nonexistent-folio"],
+      ["service", "status", "--label", "../escape"],
+      ["service", "status", "--label", "com.apple.example"],
+    ]) {
+      const result = folio(runtime, args);
+      assert.equal(result.code, 1, args.join(" "));
+      assert.match(result.text, /Invalid value for flag/);
+    }
+  });
+
+  for (const [mode, preload, signal] of [
+    ["execve", "", "SIGTERM"],
+    ["no execve", "delete process.execve;", "SIGTERM"],
+    [
+      "refused execve",
+      'process.execve = () => { throw Error("unsupported") };',
+      "SIGINT",
+    ],
+  ] as const) {
+    test(
+      `${name} serve with ${mode} runs Node and stops on ${signal}`,
+      { timeout: 30_000 },
+      async (t) => {
+        const dir = checkout(t);
+        const home = scratch(t);
+        const port = await freePort();
+        const flags = ["serve", "--port", String(port), "--project", home];
+        const unbuilt = folio(runtime, flags, { cwd: dir, HOME: home });
+        assert.equal(unbuilt.code, 1);
+        assert.match(unbuilt.text, /web app is not built/);
+        build(dir);
+
+        const hook = join(dir, "preload.mjs");
+        writeFileSync(hook, preload);
+        const args = [
+          name === "bun" ? "--preload" : "--import",
+          hook,
+          join(dir, "cli.ts"),
+          ...flags,
+        ];
+        // Its own process group, so SIGINT can reach CLI and server like Ctrl+C.
+        const child = spawn(runtime, args, {
+          env: { ...env, HOME: home },
+          stdio: ["ignore", "pipe", "pipe"],
+          detached: true,
+        });
+        const stop = () => {
+          try {
+            process.kill(-child.pid!, "SIGKILL");
+          } catch {
+            // Already gone.
+          }
+        };
+        t.after(stop);
+        let log = "";
+        for (const stream of [child.stdout, child.stderr])
+          stream.on("data", (chunk) => (log += chunk));
+        assert.equal(await answers(port), 200);
+        assert.match(
+          log,
+          new RegExp(`Folio at http://127\\.0\\.0\\.1:${port}`)
+        );
+        const get = (route: string) =>
+          fetch("http://127.0.0.1:" + port + route);
+        assert.equal((await get("/b/demo")).status, 200);
+        assert.equal((await get("/b/a/b")).status, 404);
+        // execve replaces the CLI. The fallback keeps it as the server's parent.
+        const children = spawnSync("pgrep", ["-P", String(child.pid)], {
+          encoding: "utf8",
+        }).stdout.trim();
+        assert.equal(!!children, mode !== "execve", log);
+
+        const exit = once(child, "exit");
+        if (signal === "SIGINT") process.kill(-child.pid!, signal);
+        else child.kill(signal);
+        // An interrupted fallback reports 130. The exec'd server exits cleanly.
+        assert.equal((await exit)[0], mode === "execve" ? 0 : 130, log);
+        await assert.rejects(get("/"));
+      }
+    );
   }
-});
 
-test(
-  "serve becomes the Node server on the chosen port and project",
-  { skip: needsBun },
-  async (t) => {
-    const project = scratchProject(t);
-    const port = await freePort();
-    const child = spawn(
-      bun,
-      [cli, "serve", "--port", String(port), "--project", project],
-      { env, stdio: ["ignore", "pipe", "inherit"] }
-    );
-    t.after(() => child.kill());
-    const [line] = await once(child.stdout, "data");
-    assert.match(
-      String(line),
-      new RegExp(`Folio at http://127\\.0\\.0\\.1:${port} · .*folio-cli-`)
-    );
-    assert.equal(await answers(port), 200);
-    // execve keeps the pid, so the process the caller started is now Node itself.
-    const command = execFileSync(
-      "ps",
-      ["-p", String(child.pid), "-o", "comm="],
-      { encoding: "utf8" }
-    );
-    assert.match(command, /node/);
-    child.kill();
-    assert.deepEqual((await once(child, "exit"))[0], 0);
-  }
-);
+  test(
+    name + " serve fallback passes on the server's failure",
+    { timeout: 30_000 },
+    async (t) => {
+      const dir = checkout(t);
+      build(dir);
+      const hook = join(dir, "preload.mjs");
+      writeFileSync(hook, "delete process.execve;");
+      const taken = createServer().listen(0, "127.0.0.1");
+      t.after(() => taken.close());
+      await once(taken, "listening");
+      const address = taken.address();
+      if (!address || typeof address === "string") throw Error("No port");
+      const result = spawnSync(
+        runtime,
+        [
+          name === "bun" ? "--preload" : "--import",
+          hook,
+          join(dir, "cli.ts"),
+          "serve",
+          "--port",
+          String(address.port),
+          "--project",
+          dir,
+        ],
+        { encoding: "utf8", env: { ...env, HOME: dir } }
+      );
+      assert.equal(result.status, 1, result.stderr);
+      assert.match(result.stderr, /Could not start Folio/);
+    }
+  );
 
-test(
-  "pair posts a same-origin JSON request and prints the code or the error",
-  { skip: needsBun },
-  async (t) => {
-    let seen:
-      | {
-          url?: string;
-          method?: string;
-          headers: IncomingHttpHeaders;
-          body: string;
-        }
-      | undefined;
-    let reply: unknown = {
-      url: "https://mac.example.ts.net:8443",
-      code: "0123456789abcdef",
-    };
-    const host = createServer((req, res) => {
-      let body = "";
-      req.setEncoding("utf8");
-      req.on("data", (chunk) => {
-        body += chunk;
+  test(
+    name + " pair posts a same-origin request and explains each failure",
+    async (t) => {
+      let seen:
+        | {
+            url?: string;
+            method?: string;
+            headers: IncomingHttpHeaders;
+            body: string;
+          }
+        | undefined;
+      let status = 200;
+      let reply = JSON.stringify({
+        url: "https://mac.example.ts.net:8443",
+        code: "0123456789abcdef",
       });
-      req.on("end", () => {
-        seen = { url: req.url, method: req.method, headers: req.headers, body };
-        res.setHeader("Content-Type", "application/json");
-        res.end(JSON.stringify(reply));
-      });
-    }).listen(0, "127.0.0.1");
-    t.after(() => host.close());
-    await once(host, "listening");
-    const address = host.address();
-    if (!address || typeof address === "string") throw Error("No port");
-    const port = String(address.port);
-    // spawnSync would block the fake host's event loop.
-    const pair = () =>
-      new Promise<{ code: number | null; text: string }>((done) => {
-        const child = spawn(bun, [cli, "pair", "--port", port], { env });
-        let text = "";
-        child.stdout.on("data", (chunk) => (text += chunk));
-        child.stderr.on("data", (chunk) => (text += chunk));
-        child.on("exit", (code) => done({ code, text }));
-      });
+      const host = createServer((req, res) => {
+        let body = "";
+        req.setEncoding("utf8");
+        req.on("data", (chunk) => {
+          body += chunk;
+        });
+        req.on("end", () => {
+          seen = {
+            url: req.url,
+            method: req.method,
+            headers: req.headers,
+            body,
+          };
+          res.writeHead(status);
+          res.end(reply);
+        });
+      }).listen(0, "127.0.0.1");
+      t.after(() => host.close());
+      await once(host, "listening");
+      const address = host.address();
+      if (!address || typeof address === "string") throw Error("No port");
+      const port = String(address.port);
+      // spawnSync would block the fake host's event loop.
+      const pair = () =>
+        new Promise<{ code: number | null; text: string }>((done) => {
+          const child = spawn(
+            runtime,
+            [join(root, "cli.ts"), "pair", "--port", port],
+            { env }
+          );
+          let text = "";
+          child.stdout.on("data", (chunk) => (text += chunk));
+          child.stderr.on("data", (chunk) => (text += chunk));
+          child.on("close", (code) => done({ code, text }));
+        });
 
-    const ok = await pair();
-    assert.equal(ok.code, 0, ok.text);
-    assert.match(
-      ok.text,
-      /Open https:\/\/mac\.example\.ts\.net:8443 on your phone\./
-    );
-    assert.match(ok.text, /0123456789abcdef/);
-    assert.equal(seen?.method + " " + seen?.url, "POST /pair-code");
-    assert.equal(seen?.headers.origin, "http://127.0.0.1:" + port);
-    assert.equal(seen?.headers["content-type"], "application/json");
-    assert.equal(seen?.body, "{}");
+      const ok = await pair();
+      assert.equal(ok.code, 0, ok.text);
+      assert.match(
+        ok.text,
+        /Open https:\/\/mac\.example\.ts\.net:8443 on your phone\./
+      );
+      assert.match(ok.text, /0123456789abcdef/);
+      assert.equal(seen?.method + " " + seen?.url, "POST /pair-code");
+      assert.equal(seen?.headers.origin, "http://127.0.0.1:" + port);
+      assert.equal(seen?.headers["content-type"], "application/json");
+      assert.equal(seen?.body, "{}");
 
-    reply = { error: "Phone access is off" };
-    const refused = await pair();
-    assert.equal(refused.code, 1);
-    assert.match(refused.text, /Phone access is off/);
+      status = 503;
+      reply = JSON.stringify({ error: "Phone access is off" });
+      const refused = await pair();
+      assert.equal(refused.code, 1);
+      assert.match(refused.text, /Phone access is off/);
 
-    reply = { unexpected: true };
-    const odd = await pair();
-    assert.equal(odd.code, 1);
-    assert.match(odd.text, /did not return a pairing code/);
+      for (const [code, body] of [
+        [200, "<html>Another app</html>"],
+        [200, '{"unexpected":true}'],
+        [404, '{"error":"Not found"}'],
+      ] as const) {
+        status = code;
+        reply = body;
+        const odd = await pair();
+        assert.equal(odd.code, 1);
+        assert.match(
+          odd.text,
+          new RegExp(`did not return a pairing code \\(HTTP ${code}\\)`)
+        );
+        assert.doesNotMatch(odd.text, /No Folio answered/);
+      }
 
-    host.close();
-    await once(host, "close");
-    const down = await pair();
-    assert.equal(down.code, 1);
-    assert.match(down.text, /No Folio answered/);
-  }
-);
+      host.closeAllConnections();
+      host.close();
+      await once(host, "close");
+      const down = await pair();
+      assert.equal(down.code, 1);
+      assert.match(down.text, /No Folio answered/);
+    }
+  );
+}
 
 test(
   "service installs, reports, restarts and uninstalls under a throwaway label",
   {
     skip:
-      needsBun || (process.platform !== "darwin" && "launchd is macOS only"),
+      (process.env.FOLIO_TEST_LAUNCHD !== "1" &&
+        "set FOLIO_TEST_LAUNCHD=1 to load a disposable LaunchAgent") ||
+      (process.platform !== "darwin" && "launchd is macOS only"),
   },
   async (t) => {
     const home = scratch(t);
@@ -241,7 +374,7 @@ test(
     const label = "dev.folio.test." + process.pid;
     const secret = "folio-test-secret-" + process.pid;
     const run = (...args: string[]) =>
-      folio(["service", ...args, "--label", label], {
+      folio(process.execPath, ["service", ...args, "--label", label], {
         HOME: home,
         FOLIO_TEST_TOKEN: secret,
       });
