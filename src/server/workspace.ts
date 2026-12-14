@@ -19,6 +19,15 @@ import { promptFor } from "../domain/prompt.ts";
 import { intact, runSettings, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 export class InvalidTree extends Error {}
+export class ProjectInUse extends Error {
+  constructor(project: string) {
+    super(
+      "Folio is already running for " +
+        project +
+        ". Use that server or stop it first."
+    );
+  }
+}
 export class InvalidStoredWorkspace extends Error {
   constructor(cause: unknown) {
     super("Invalid stored workspace", { cause });
@@ -197,21 +206,35 @@ export function workspace(
       ).run("error" in result ? "error" : "done", id);
     });
   }
-  function recover() {
-    for (const row of db
-      .prepare("SELECT id,owner FROM jobs WHERE status='running'")
-      .all()) {
-      try {
-        process.kill(Number(row.owner), 0);
-      } catch (e) {
-        if (e instanceof Error && "code" in e && e.code === "ESRCH")
-          finish(String(row.id), {
-            error: "Host restarted. Retry to run again.",
-          });
-      }
+  // An open transaction in a second database is the server's claim on this
+  // project. The OS drops it when the process exits, however it exits.
+  let lock: DatabaseSync | undefined;
+  function own() {
+    if (lock) return;
+    const next = new DatabaseSync(prefix + ".lock.sqlite");
+    try {
+      // The timeout lets one of two simultaneous starts win instead of neither.
+      next.exec("PRAGMA busy_timeout=1000; BEGIN EXCLUSIVE");
+    } catch (e) {
+      next.close();
+      // 5 is SQLITE_BUSY: another process holds the transaction.
+      if (e instanceof Error && "errcode" in e && e.errcode === 5)
+        throw new ProjectInUse(project);
+      throw e;
     }
+    lock = next;
+  }
+  // Only the owner runs jobs, so any still marked running have been abandoned.
+  function recover() {
+    own();
+    for (const row of db
+      .prepare("SELECT id FROM jobs WHERE status='running'")
+      .all())
+      finish(String(row.id), { error: "Host restarted. Retry to run again." });
   }
   function claim() {
+    own();
+    // Servers from before the project lock still read owner as a live PID.
     return transaction(() =>
       db
         .prepare(
@@ -223,5 +246,9 @@ export function workspace(
         )
     );
   }
-  return { read, save, apply, claim, finish, recover, close: () => db.close() };
+  function close() {
+    lock?.close();
+    db.close();
+  }
+  return { read, save, apply, claim, finish, own, recover, close };
 }

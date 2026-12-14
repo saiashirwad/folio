@@ -51,7 +51,7 @@ bun cli.ts serve
 
 Open **[http://127.0.0.1:4317](http://127.0.0.1:4317)**. Press Ctrl+C in the terminal to stop the server.
 
-By default, agents work in the Folio checkout. To use another project, run `bun cli.ts serve --project "/absolute/path/to/project"`. Add `--port 4318` if the default port is busy.
+By default, agents work in the Folio checkout. To use another project, run `bun cli.ts serve --project "/absolute/path/to/project"`. Add `--port 4318` if the default port is busy. Only one server can run each project at a time.
 
 > **Where your work lives**
 >

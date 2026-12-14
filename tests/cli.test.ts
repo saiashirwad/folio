@@ -80,6 +80,7 @@ function scratchProject(t: { after(fn: () => void): void }) {
   t.after(() => {
     for (const suffix of ["", "-wal", "-shm"])
       rmSync(file + suffix, { force: true });
+    rmSync(file.replace(/sqlite$/, "lock.sqlite"), { force: true });
   });
   return project;
 }
