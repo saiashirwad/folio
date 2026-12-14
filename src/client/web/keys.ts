@@ -21,7 +21,7 @@ export function bindKeys({ registry, actions }: Store) {
     const busy = registry.get(composerAtom) || registry.get(editingAtom);
     if (
       (e.target as HTMLElement)?.closest(
-        ".side,dialog,select,summary,.status,.play-actions,.prompt-bubble,.snapshot,.ask-options,.ask-menu,.respond"
+        ".reading-map,.side,dialog,select,summary,.status,.play-actions,.prompt-bubble,.snapshot,.ask-options,.ask-menu,.respond"
       )
     )
       return;

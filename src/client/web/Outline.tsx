@@ -16,6 +16,7 @@ import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";
 import { control, line } from "./helpers.ts";
 import { Prose } from "./Prose.tsx";
+import { ReadingMap } from "./ReadingMap.tsx";
 import { Kids } from "./Row.tsx";
 import { Sidebar } from "./Sidebar.tsx";
 import { Status } from "./Status.tsx";
@@ -145,6 +146,7 @@ export default function Outline() {
                 </li>
               ))}
           </ol>
+          {f && <ReadingMap key={focus} v={v} main={main} />}
           {f && (
             <button
               aria-label={copied ? "Link copied" : "Copy link"}

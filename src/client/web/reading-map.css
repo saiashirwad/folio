@@ -1,0 +1,107 @@
+.reading-map > button {
+  display: none;
+}
+.ticks {
+  position: absolute;
+  top: 64px;
+  right: 4px;
+  max-height: calc(100dvh - 88px);
+  overflow: auto;
+  scrollbar-width: none;
+}
+.ticks button {
+  display: flex;
+  justify-content: flex-end;
+  width: 34px;
+  height: 1em;
+  padding-right: 6px;
+  outline-offset: -2px;
+}
+.ticks button::after {
+  content: "";
+  width: 14px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--faint);
+}
+.ticks .minor::after {
+  width: 9px;
+}
+.ticks button[aria-current]::after {
+  background: var(--accent);
+  width: 20px;
+}
+.ticks button:is(:hover, :focus-visible)::after {
+  width: 25px;
+  background: var(--ink);
+}
+.map-preview,
+#page-outline {
+  background: var(--side);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  box-shadow: 0 8px 25px #0002;
+  font-size: 14px;
+  color: var(--ink);
+}
+.map-preview {
+  position: absolute;
+  right: 42px;
+  width: 320px;
+  padding: 10px 14px;
+  translate: 0 -35%;
+  max-height: 132px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.map-preview strong {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 550;
+}
+.map-preview span {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  color: var(--dim);
+  margin-top: 3px;
+}
+#page-outline {
+  inset: 48px 8px auto auto;
+  margin: 0;
+  width: min(360px, calc(100vw - 16px));
+  max-height: 70dvh;
+  padding: 6px;
+  overflow: auto;
+}
+#page-outline button {
+  display: block;
+  text-align: left;
+  padding: 10px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+#page-outline button[aria-current] {
+  color: var(--accent);
+  background: var(--wash);
+}
+@media (max-width: 1099px), (pointer: coarse) {
+  .ticks,
+  .map-preview {
+    display: none;
+  }
+  .reading-map > button {
+    display: flex;
+    width: 28px;
+    height: 30px;
+    color: var(--dim);
+  }
+}
+@media (min-width: 1100px) {
+  main:has(.ticks) .page {
+    max-width: min(var(--reading-width), calc(100% - 44px));
+  }
+}

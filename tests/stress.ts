@@ -119,9 +119,30 @@ try {
   await search.fill("Session 499 ");
   await rows.first().locator("button").first().click();
   await p.locator(".row").nth(349).waitFor({ state: "attached" });
+  const ticks = p.locator(".ticks button");
+  assert.ok((await ticks.count()) > 20);
   await search.fill("Session 500 ");
   await rows.first().locator("button").first().click();
   await p.getByText(/^Deepest answer/).waitFor();
+  assert.equal(await ticks.count(), 33);
+  await ticks.nth(9).hover();
+  const preview = p.locator(".map-preview");
+  assert.match(await preview.innerText(), /Follow-up 9 .*Consider the next/s);
+  await ticks.nth(9).focus();
+  await p.keyboard.press("ArrowDown");
+  await p.keyboard.press("Enter");
+  await p
+    .locator('.ticks [aria-current][aria-label^="Follow-up 10 "]')
+    .waitFor();
+  await ticks.first().click();
+  await p.waitForFunction(
+    () => document.querySelector("main")!.scrollTop === 0
+  );
+  await p.setViewportSize({ width: 320, height: 820 });
+  await p.getByLabel("Page outline").click();
+  await p.locator("#page-outline button").nth(12).click();
+  await p.waitForFunction(() => document.querySelector("main")!.scrollTop > 0);
+  assert.equal(await p.locator("#page-outline").isVisible(), false);
   for (const width of [1280, 390, 320]) {
     await p.setViewportSize({ width, height: 820 });
     for (const layout of ["Steps", "Flat"]) {
