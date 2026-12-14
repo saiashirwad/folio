@@ -111,6 +111,43 @@ test("legacy JSON imports once and conflicting edits cannot silently overwrite t
   reopened.close();
 });
 
+test("saved requests carry a normalized model and refuse ones the provider cannot run", (t) => {
+  const { tree, dir } = setup(t);
+  const db = workspace("models", dir);
+  t.after(() => db.close());
+  db.save({ tree, revision: 0 });
+  let current = tree;
+  function submit(provider: "codex" | "go", model: string, write = false) {
+    const next = structuredClone(current);
+    const b = insert(next, "question", "Why?", "r");
+    b.runId = crypto.randomUUID();
+    b.settings = { provider, model, write };
+    b.state = "running";
+    db.apply(diff(current, next));
+    current = db.read().tree!;
+    return { block: current.blocks[b.id], jobs: db.claim() };
+  }
+  for (const [provider, model, expected] of [
+    ["codex", " ", "gpt-6.3-astra"],
+    ["codex", " gpt-x ", "gpt-x"],
+    ["go", "", "muse-ember-1.1-free"],
+    ["go", "opencode-go/", "muse-ember-1.1-free"],
+    ["go", "opencode-go/kimi-k3#max", "kimi-k3#max"],
+  ] as const)
+    assert.equal(submit(provider, model).jobs[0].model, expected);
+  for (const [provider, model, write, error] of [
+    ["go", "openai/gpt-x", false, /is not an OpenCode Go model/],
+    ["go", "", true, /only allowed with the codex/],
+    ["codex", "-x", false, /is not a Codex model/],
+  ] as const) {
+    const { block, jobs } = submit(provider, model, write);
+    assert.deepEqual(jobs, []);
+    assert.equal(block.state, "error");
+    assert.equal(block.runId, undefined);
+    assert.match(block.error!, error);
+  }
+});
+
 test("a rewrite cannot overwrite newer text or inherit write access", (t) => {
   const { tree, dir } = setup(t);
   const db = workspace("rewrite", dir);

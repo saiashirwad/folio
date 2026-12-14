@@ -20,6 +20,7 @@ import {
   layoutAtom,
   type Layout,
   activeAtom,
+  composedQuestion,
   composerAtom,
   draftAtom,
   editingAtom,
@@ -478,20 +479,22 @@ export function createStore(
           launch(id);
           return;
         }
-        const parent = composer.mode === "ask" ? composer.target : undefined;
         const k = crypto.randomUUID();
+        const { parent, question } = composedQuestion({
+          composer,
+          id: k,
+          text: draft,
+          settings,
+          selected,
+          activity,
+        });
         change((t) => {
-          const q = insert(t, parent ? "question" : "root", draft, parent, k);
+          Object.assign(insert(t, question.kind, draft, parent, k), question);
           if (parent) {
             const list = t.blocks[parent].children;
             list.pop();
             list.unshift(k);
           }
-          q.settings = settings;
-          if (activity) q.activity = activity;
-          q.quote = composer.quote;
-          if (composer.playground) q.playground = composer.playground;
-          if (composer.mode === "combine") q.sources = selected;
         });
         if (!parent) {
           zoom(k);

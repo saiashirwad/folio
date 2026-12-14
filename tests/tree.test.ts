@@ -108,7 +108,11 @@ test("parallel questions omit unfinished siblings and keep independent answer bl
 test("the preview matches the prompt once its question is inserted", async () => {
   const { formatPrompt } = await import("../src/domain/prompt.ts");
   const t = fixture();
-  const preview = formatPrompt(t, "Can you elaborate?", "Second", ["b"]);
+  const preview = formatPrompt(t, {
+    request: "Can you elaborate?",
+    quote: "Second",
+    sources: ["b"],
+  });
   const q = insert(t, "question", "Can you elaborate?", "b");
   q.quote = "Second";
   assert.equal(promptFor(t, q.id), preview);

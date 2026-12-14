@@ -1,7 +1,11 @@
 import { Atom } from "effect/reactivity";
 
-import { formatPrompt, rewritePrompt } from "../../domain/prompt.ts";
-import { playgroundLinks, type Tree } from "../../domain/tree.ts";
+import {
+  questionPrompt,
+  rewritePrompt,
+  type Activity,
+} from "../../domain/prompt.ts";
+import { playgroundLinks, type Block, type Tree } from "../../domain/tree.ts";
 import type { Playground, Rewrite } from "../../domain/workspace.ts";
 import { defaultModels, type Provider, type Session } from "./session.ts";
 
@@ -43,29 +47,59 @@ export const sessionAtom = Atom.make((get): Session => ({
   models: get(modelsAtom),
 }));
 
+// The question a composer creates. Submit inserts it and the preview formats it.
+export function composedQuestion({
+  composer,
+  id,
+  text,
+  settings,
+  selected,
+  activity,
+}: {
+  composer: Composer;
+  id: string;
+  text: string;
+  settings: NonNullable<Block["settings"]>;
+  selected: string[];
+  activity?: Activity;
+}) {
+  const parent = composer.mode === "ask" ? composer.target : undefined;
+  const question: Block = {
+    id,
+    kind: parent ? "question" : "root",
+    text,
+    children: [],
+    settings,
+    activity,
+    quote: composer.quote,
+    playground: composer.playground,
+    sources: composer.mode === "combine" ? selected : undefined,
+  };
+  return { parent, question };
+}
+
 // Only computed while the preview is open.
 export const promptPreviewAtom = Atom.make((get) => {
   const composer = get(composerAtom);
-  if (composer?.rewrite)
+  if (!composer) return "";
+  if (composer.rewrite)
     return rewritePrompt(get(treeAtom), composer.target, {
       ...composer.rewrite,
       provider: get(providerAtom),
       instruction: get(draftAtom).trim(),
     });
-  return formatPrompt(
-    get(treeAtom),
-    get(draftAtom).trim(),
-    composer?.quote,
-    composer?.mode === "ask"
-      ? [composer.target]
-      : composer?.mode === "combine"
-        ? get(selectedAtom)
-        : [],
-    undefined,
-    { provider: get(providerAtom), write: get(writeAtom) },
-    composer?.playground,
-    composer?.mode === "new" || composer?.mode === "combine"
-  );
+  const { parent, question } = composedQuestion({
+    composer,
+    id: "",
+    text: get(draftAtom).trim(),
+    settings: {
+      provider: get(providerAtom),
+      model: get(modelAtom),
+      write: get(writeAtom),
+    },
+    selected: get(selectedAtom),
+  });
+  return questionPrompt(get(treeAtom), question, parent);
 });
 
 // Composer-only atoms stay out of this snapshot so typing never invalidates every row.

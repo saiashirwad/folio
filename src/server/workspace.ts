@@ -4,10 +4,10 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 
 import { Change, applyChange, Conflict } from "../domain/changes.ts";
-import { Start, type Answer } from "../domain/contract.ts";
+import { resolveModel, Start, type Answer } from "../domain/contract.ts";
 import { finishAnswer } from "../domain/markdown.ts";
 import { promptFor } from "../domain/prompt.ts";
 import { runSettings, type Tree } from "../domain/tree.ts";
@@ -138,26 +138,24 @@ export function workspace(
           (!next.rewrite && !["root", "question"].includes(next.kind))
         )
           throw new Conflict();
+        const model = resolveModel(settings);
         const input = Schema.decodeSync(Start)({
           ...settings,
           runId: next.runId,
           prompt: promptFor(tree, b.id),
         });
-        if (
-          input.prompt.length > 500000 ||
-          !/^[\w./:-]*$/.test(input.model) ||
-          input.model.startsWith("-") ||
-          (input.write && input.provider !== "codex")
-        ) {
+        if (Result.isFailure(model) || input.prompt.length > 500000) {
           next.state = "error";
-          next.error = "Check the model, prompt size and mode.";
+          next.error = Result.isFailure(model)
+            ? model.failure
+            : "Request too large. Select fewer sources.";
           delete next.runId;
           continue;
         }
         db.prepare("INSERT INTO jobs VALUES(?,?,?,NULL,'queued')").run(
           next.runId,
           b.id,
-          JSON.stringify(input)
+          JSON.stringify({ ...input, model: model.success })
         );
       }
       const version = write(tree, state.revision + 1);

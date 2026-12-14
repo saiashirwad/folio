@@ -105,10 +105,10 @@ test("MCP discovers read-only visuals and places validated results within just t
 });
 test("the prompt describes only the current provider's command permissions", () => {
   const prompt = (provider: "go" | "codex", write: boolean) =>
-    formatPrompt({ blocks: {}, roots: [] }, "hi", undefined, [], undefined, {
-      provider,
-      write,
-    });
+    formatPrompt(
+      { blocks: {}, roots: [] },
+      { request: "hi", settings: { provider, write } }
+    );
   for (const provider of ["go", "codex"] as const) {
     assert.match(
       prompt(provider, false),
@@ -152,15 +152,10 @@ test("playground generation and revision receive theme guidance directly, explan
     ).includes(visualInstruction)
   );
   for (const mode of ["revise", "explain"] as const) {
-    const prompt = formatPrompt(
-      tree,
-      "Try this",
-      undefined,
-      [],
-      undefined,
-      undefined,
-      { mode, values: [] }
-    );
+    const prompt = formatPrompt(tree, {
+      request: "Try this",
+      playground: { mode, values: [] },
+    });
     assert.equal(prompt.includes(visualInstruction), mode === "revise");
   }
 });

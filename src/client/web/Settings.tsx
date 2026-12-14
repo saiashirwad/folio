@@ -12,6 +12,7 @@ import {
 import React, { useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { Ask, providers } from "../../domain/contract.ts";
 import {
   defaults,
   themeNames,
@@ -19,7 +20,6 @@ import {
 } from "../../domain/preferences.ts";
 import { useAtomValue, useStore } from "../react.ts";
 import { modelAtom, providerAtom } from "../state/atoms.ts";
-import { defaultModels } from "../state/session.ts";
 import { preferencesAtom, schemeAtom, themes } from "../state/themes.ts";
 
 import "./settings.css";
@@ -237,8 +237,11 @@ export function Settings() {
                         actions.setProvider(e.target.value as typeof provider)
                       }
                     >
-                      <option value="codex">Codex</option>
-                      <option value="go">OpenCode Go</option>
+                      {Ask.input.fields.provider.literals.map((id) => (
+                        <option key={id} value={id}>
+                          {providers[id].label}
+                        </option>
+                      ))}
                     </select>
                   </label>
                   <label>
@@ -250,14 +253,14 @@ export function Settings() {
                       onChange={(e) => actions.setModel(e.target.value)}
                       onBlur={() =>
                         actions.setModel(
-                          model.trim() || defaultModels[provider]
+                          model.trim() || providers[provider].model
                         )
                       }
                     />
                   </label>
                   <button
                     className="reset"
-                    onClick={() => actions.setModel(defaultModels[provider])}
+                    onClick={() => actions.setModel(providers[provider].model)}
                   >
                     Reset model
                   </button>

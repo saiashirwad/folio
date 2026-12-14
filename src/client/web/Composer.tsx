@@ -1,6 +1,7 @@
 import { SlidersHorizontal } from "lucide-react";
 import React, { useEffect, useState } from "react";
 
+import { Ask, providers } from "../../domain/contract.ts";
 import { useAtomValue, type ViewProps } from "../react.ts";
 import {
   draftAtom,
@@ -146,7 +147,7 @@ export function Composer({ v }: { v: ViewProps }) {
         <div className="request-options">
           <div className="opts">
             <div className="seg" role="radiogroup" aria-label="Agent">
-              {(["codex", "go"] as const).map((p) => (
+              {Ask.input.fields.provider.literals.map((p) => (
                 <button
                   key={p}
                   type="button"
@@ -154,7 +155,7 @@ export function Composer({ v }: { v: ViewProps }) {
                   aria-checked={provider === p}
                   onClick={() => actions.setProvider(p)}
                 >
-                  {p === "codex" ? "Codex" : "OpenCode Go"}
+                  {providers[p].label}
                 </button>
               ))}
             </div>
@@ -162,7 +163,7 @@ export function Composer({ v }: { v: ViewProps }) {
               className="model"
               value={model}
               aria-label="Model"
-              placeholder="model"
+              placeholder={providers[provider].model}
               spellCheck={false}
 
               onChange={(e) => actions.setModel(e.target.value)}
@@ -171,14 +172,14 @@ export function Composer({ v }: { v: ViewProps }) {
               <label
                 className="write"
                 title={
-                  provider === "go"
-                    ? "OpenCode Go is read-only"
-                    : "Writes happen in an isolated worktree from HEAD"
+                  providers[provider].write
+                    ? "Writes happen in an isolated worktree from HEAD"
+                    : providers[provider].label + " is read-only"
                 }
               >
                 <input
                   type="checkbox"
-                  disabled={provider === "go"}
+                  disabled={!providers[provider].write}
                   checked={write}
                   onChange={(e) => actions.setWrite(e.target.checked)}
                 />
