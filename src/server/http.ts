@@ -6,10 +6,10 @@ import {
 } from "node:http";
 import { extname } from "node:path";
 
-import { Effect, Schema, Cause, Exit, Fiber } from "effect";
+import { Effect, Schema, Fiber } from "effect";
 
 import { Conflict } from "../domain/changes.ts";
-import { Start, RunRef } from "../domain/contract.ts";
+import { RunRef } from "../domain/contract.ts";
 import { routeBlock } from "../domain/routes.ts";
 import { readImage } from "./image.ts";
 import type { pairing } from "./pair.ts";
@@ -58,7 +58,7 @@ async function file(res: ServerResponse, name: string) {
 type Options = {
   project: string;
   origin: string;
-  store?: ReturnType<typeof workspace>;
+  store: ReturnType<typeof workspace>;
   runs?: ReturnType<typeof createRuns>;
   pairCode?: () => { url: string; code: string } | undefined;
   auth?: ReturnType<typeof pairing>;
@@ -153,11 +153,8 @@ export function http({
         }
         if (route === "/project") return json({ project });
         if (route === "/workspace") {
-          const snapshot = store?.read();
-          if (
-            !snapshot ||
-            url.searchParams.get("since") === String(snapshot.revision)
-          ) {
+          const snapshot = store.read();
+          if (url.searchParams.get("since") === String(snapshot.revision)) {
             res.writeHead(204);
             res.end();
             return;
@@ -186,60 +183,32 @@ export function http({
               503
             );
       }
-      if (route === "/changes" && store) {
+      if (route === "/changes") {
         const data = JSON.parse(await body(req, 10_000_000));
         const revision = store.apply(data);
         runs.drain(store);
         return json({ revision });
       }
-      if (route === "/workspace" && store) {
+      if (route === "/workspace") {
         if (auth && !store.read().tree)
           return json({ error: "Initialize on desktop first" }, 409);
         const revision = store.save(JSON.parse(await body(req, 10_000_000)));
         if (!revision) return json({ error: "Stale revision" }, 409);
         return json({ revision });
       }
-      if (!["/ask", "/result", "/stop"].includes(route))
-        return json({ error: "Unknown operation" }, 404);
-      const data = JSON.parse(await body(req, 500000));
-      const { runId } = Schema.decodeUnknownSync(RunRef)(data);
-      let job = runs.get(runId);
-      if (route === "/ask") {
-        const input = Schema.decodeUnknownSync(Start)(data);
-        if (
-          !input.prompt.trim() ||
-          (input.model && !/^[\w./:-]+$/.test(input.model)) ||
-          input.model.startsWith("-") ||
-          (input.write && input.provider !== "codex")
-        )
-          return json({ error: "Check the model, prompt and mode." }, 400);
-
-        job = runs.start(input);
-      }
+      if (route !== "/stop") return json({ error: "Unknown operation" }, 404);
+      const { runId } = Schema.decodeUnknownSync(RunRef)(
+        JSON.parse(await body(req, 500000))
+      );
+      const job = runs.get(runId);
       if (!job)
         return json(
           { error: "Run unavailable. Check any worktree before retrying." },
           404
         );
-      if (route === "/stop") await Effect.runPromise(Fiber.interrupt(job));
-      if (res.destroyed) return;
-      const detach = job.addObserver((exit) => {
-        if (res.destroyed) return;
-        if (Exit.isSuccess(exit)) return json(exit.value);
-        if (Cause.hasInterrupts(exit.cause))
-          return json({ error: "Stopped." }, 409);
-        const error = Cause.squash(exit.cause);
-        json(
-          {
-            error: (error instanceof Error
-              ? error.message
-              : String(error)
-            ).slice(-1800),
-          },
-          502
-        );
-      });
-      res.once("close", detach);
+      // Resolves once the stopped run is saved.
+      await Effect.runPromise(Fiber.interrupt(job));
+      json({});
     } catch (e) {
       if (res.destroyed || res.headersSent) return;
       if (e instanceof Conflict)

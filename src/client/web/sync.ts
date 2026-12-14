@@ -34,14 +34,6 @@ export async function connectWorkspace(
   initial: Tree,
   hasSavedSession: boolean
 ) {
-  const local = {
-    managed: false as const,
-    tree: initial,
-    save(_tree: Tree) {},
-    listen(_fn: Listener) {
-      return () => {};
-    },
-  };
   const prefix = "folio:outbox:" + encodeURIComponent(project) + ":";
   let seq = 0;
   // Persist before dispatch. A reload can replay an unacknowledged change safely,
@@ -142,13 +134,11 @@ export async function connectWorkspace(
   }
   const read = async () => {
     const res = await fetch("/workspace");
-    if (res.status === 204) return;
     if (!res.ok) throw Error("Cannot read folio");
     return Schema.decodeUnknownSync(Workspace.read)(await res.json());
   };
   try {
     let snapshot = await read();
-    if (!snapshot) return local;
     if (!snapshot.tree) {
       if (location.protocol === "https:") {
         status(
@@ -165,7 +155,7 @@ export async function connectWorkspace(
       if (!seed.ok && seed.status !== 409) throw Error("Migration failed");
       snapshot = await read();
     }
-    if (!snapshot?.tree) throw Error("Missing workspace");
+    if (!snapshot.tree) throw Error("Missing workspace");
     // A different browser may have initialized SQLite first. Preserve the
     // pre-migration copy, and bring over sessions unique to this profile once.
     const migration = "folio:sqlite:" + project;
@@ -223,7 +213,7 @@ export async function connectWorkspace(
       if (paused) return null;
       snapshot = await read();
     }
-    if (!snapshot?.tree) throw Error("Missing workspace");
+    if (!snapshot.tree) throw Error("Missing workspace");
     latest = snapshot.tree;
     revision = snapshot.revision;
   } catch {
@@ -272,7 +262,6 @@ export async function connectWorkspace(
       });
   }
   return {
-    managed: true as const,
     tree: latest,
     flush: () =>
       Effect.tryPromise(async () => {

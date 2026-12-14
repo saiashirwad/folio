@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test, { type TestContext } from "node:test";
 
 import { Effect } from "effect";
 
@@ -11,17 +14,20 @@ import {
   viewAtom,
 } from "../src/client/state/atoms.ts";
 import { defaultModels, settle } from "../src/client/state/session.ts";
-import { createStore, type Ports } from "../src/client/state/store.ts";
+import {
+  createStore,
+  type Ports,
+  type Store,
+} from "../src/client/state/store.ts";
+import { diff } from "../src/domain/changes.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { workspace } from "../src/server/workspace.ts";
 
-function setup(
-  ask: Ports["ask"] = () => Effect.succeed({ text: "Because.\n\nMore." })
-) {
+function setup() {
   const tree: Tree = { blocks: {}, roots: [] };
   insert(tree, "root", "Topic", undefined, "root");
   insert(tree, "answer", "First", "root", "a");
   const ports: Ports = {
-    ask,
     stop: () => Effect.void,
     confirm: () => true,
     alert() {},
@@ -42,6 +48,27 @@ function setup(
   );
 }
 
+// The host's half of a run, on a disposable SQLite workspace: sync the store's
+// edits, claim the job, finish it and hand the saved tree back.
+function host(t: TestContext, { registry, actions }: Store) {
+  const dir = mkdtempSync(join(tmpdir(), "folio-store-"));
+  const db = workspace("test", dir);
+  t.after(() => {
+    db.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  db.save({ tree: registry.get(treeAtom), revision: 0 });
+  let synced = db.read().tree!;
+  return (text: string) => {
+    db.apply(diff(synced, registry.get(treeAtom)));
+    const [job] = db.claim();
+    db.finish(job.runId, { text });
+    synced = db.read().tree!;
+    actions.replaceTree(synced);
+    return job;
+  };
+}
+
 test("derived atoms give React a stable snapshot until state changes", () => {
   const { registry, actions } = setup();
   const before = registry.get(viewAtom);
@@ -57,14 +84,10 @@ test("derived atoms give React a stable snapshot until state changes", () => {
   stop();
 });
 
-test("asking adds a question, previews its prompt and imports the answer", async () => {
-  let sent = "";
-  const { registry, actions } = setup((_, request) =>
-    Effect.promise(async () => {
-      sent = request!.prompt;
-      return { text: "Because.\n\nMore." };
-    })
-  );
+test("asking adds a question, previews its prompt and imports the answer", (t) => {
+  const store = setup();
+  const { registry, actions } = store;
+  const answer = host(t, store);
   actions.ask("a", "Fir");
   actions.setDraft(" Why? ");
   const preview = registry.get(promptPreviewAtom);
@@ -75,9 +98,7 @@ test("asking adds a question, previews its prompt and imports the answer", async
   const [q] = registry.get(treeAtom).blocks.a.children;
   assert.equal(registry.get(treeAtom).blocks[q].state, "running");
   assert.equal(registry.get(viewAtom).active, q);
-  await new Promise((done) => {
-    setTimeout(done);
-  });
+  const sent = answer("Because.\n\nMore.").prompt;
   const done = registry.get(treeAtom).blocks[q];
   assert.equal(done.state, undefined);
   assert.equal(done.children.length, 2);
@@ -125,9 +146,7 @@ test("combining needs a selection at submit and records it as sources", () => {
 });
 
 test("quick asks are scoped to the passage, read-only and never sticky", () => {
-  const { registry, actions } = setup(() =>
-    Effect.succeed({ text: "What would change?" })
-  );
+  const { registry, actions } = setup();
   actions.setProvider("go");
   actions.explore("a", "quiz", "Fir");
   const tree = registry.get(treeAtom);
@@ -144,23 +163,19 @@ test("quick asks are scoped to the passage, read-only and never sticky", () => {
   assert.equal(next.blocks[next.blocks.root.children[0]].activity, undefined);
 });
 
-test("session titles stay separate from the prompt, including after rename", async () => {
-  const { registry, actions } = setup(() =>
-    Effect.succeed({
-      text: "Folio title: Learning through gradients\n\nA useful answer.",
-    })
-  );
+test("session titles stay separate from the prompt, including after rename", (t) => {
+  const store = setup();
+  const { registry, actions } = store;
+  const answer = host(t, store);
   actions.newRoot();
   actions.setDraft("Teach me about derivatives");
   assert.match(registry.get(promptPreviewAtom), /Folio title:/);
   actions.submit();
-  await new Promise((resolve) => {
-    setTimeout(resolve);
-  });
-  const t = registry.get(treeAtom),
-    root = t.blocks[t.roots[0]];
+  answer("Folio title: Learning through gradients\n\nA useful answer.");
+  const tree = registry.get(treeAtom),
+    root = tree.blocks[tree.roots[0]];
   assert.equal(root.title, "Learning through gradients");
-  assert.equal(t.blocks[root.children[0]].text, "A useful answer.");
+  assert.equal(tree.blocks[root.children[0]].text, "A useful answer.");
   actions.edit(root.id, "Gradients");
   assert.equal(
     registry.get(treeAtom).blocks[root.id].text,
@@ -169,17 +184,17 @@ test("session titles stay separate from the prompt, including after rename", asy
   assert.equal(registry.get(treeAtom).blocks[root.id].title, "Gradients");
 });
 
-test("rewrite is scoped to the selected occurrence and undo restores the whole block", async () => {
-  const { registry, actions } = setup(() => Effect.succeed({ text: "two" }));
+test("rewrite is scoped to the selected occurrence and undo restores the whole block", (t) => {
+  const store = setup();
+  const { registry, actions } = store;
+  const answer = host(t, store);
   actions.edit("a", "one one one");
   actions.rewrite("a", "rewrite", "one");
   assert.equal(registry.get(composerAtom), null);
   actions.rewrite("a", "rewrite", "one", 4);
   actions.setDraft("Use two");
   actions.submit();
-  await new Promise((resolve) => {
-    setTimeout(resolve);
-  });
+  answer("two");
   assert.equal(registry.get(treeAtom).blocks.a.text, "one two one");
   actions.restore("a");
   assert.equal(registry.get(treeAtom).blocks.a.text, "one one one");

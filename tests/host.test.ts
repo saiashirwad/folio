@@ -82,9 +82,8 @@ test("only a paired device can read or change a private workspace", async (t) =>
   for (const path of [
     "/project",
     "/workspace",
-    "/ask",
+    "/changes",
     "/stop",
-    "/result",
     "/image?path=photo.png",
     "/visual.html",
   ])
@@ -92,7 +91,7 @@ test("only a paired device can read or change a private workspace", async (t) =>
       (
         await send(
           path,
-          ["/ask", "/stop", "/result"].includes(path) ? "{}" : undefined
+          ["/changes", "/stop"].includes(path) ? "{}" : undefined
         )
       ).status,
       401
@@ -108,6 +107,13 @@ test("only a paired device can read or change a private workspace", async (t) =>
   assert.equal((await send("/pair", "code=" + code)).status, 403);
   const cookie = paired.cookie!.split(";")[0];
   assert.equal((await send("/project", undefined, cookie)).status, 200);
+  // Stopping names a run this host is executing. Nothing else starts or reads one.
+  const run = JSON.stringify({ runId: crypto.randomUUID() });
+  const gone = await send("/stop", run, cookie);
+  assert.equal(gone.status, 404);
+  assert.match(gone.data, /Run unavailable/);
+  for (const path of ["/ask", "/result"])
+    assert.match((await send(path, run, cookie)).data, /Unknown operation/);
   const payload = JSON.stringify({ revision: 0, tree: sample });
   assert.equal((await send("/workspace", payload, cookie)).status, 409);
   assert.equal(store.save(JSON.parse(payload)), 1);

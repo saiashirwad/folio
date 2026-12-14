@@ -10,7 +10,6 @@ export const Ask = {
     text: Schema.String,
     worktree: Schema.optional(Schema.String),
   }),
-  failure: Schema.Struct({ error: Schema.String }),
 };
 export type RequestData = typeof Ask.input.Type;
 
