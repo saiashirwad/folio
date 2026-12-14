@@ -48,6 +48,43 @@ try {
     response?.headers()["content-security-policy"] ?? "",
     /connect-src 'none'/
   );
+  const open = () => page.getByRole("button", { name: "Open Folio" }).click();
+  for (const width of [1360, 768, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => document.fonts.ready);
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+      width
+    );
+  }
+  assert.ok(
+    await page
+      .locator("figure img")
+      .evaluate((image: HTMLImageElement) => image.naturalWidth > 0)
+  );
+  await page.getByRole("button", { name: "Get started" }).first().click();
+  await page.getByRole("dialog", { name: "Get started with Folio" }).waitFor();
+  await page.evaluate(() => {
+    navigator.clipboard.writeText = (text) => {
+      document.body.dataset.copied = text;
+      return Promise.resolve();
+    };
+  });
+  await page.getByRole("button", { name: "Copy setup prompt" }).click();
+  assert.match(
+    await page.evaluate(() => document.body.dataset.copied ?? ""),
+    /github\.com\/saiashirwad\/folio/
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "Try the demo" }).click();
+  await page.getByRole("button", { name: "The color of the sky" }).click();
+  await page.locator("#follow summary").click();
+  await page.getByText(/Less violet light/).waitFor();
+  await page.getByRole("button", { name: "Reset" }).click();
+  assert.equal(await page.locator("#follow").getAttribute("open"), null);
+  await page.getByText("How do magnolias attract pollinators?").waitFor();
+  await page.goto(site);
+  await open();
   const address = page.getByLabel("Tailscale address");
   await address.fill("mac.ts.net.evil.test");
   await address.press("Enter");
@@ -105,6 +142,7 @@ try {
   // The private launch page is accepted as an address. Only its host is saved.
   const saved = () =>
     page.evaluate(() => localStorage.getItem("folio:servers"));
+  await open();
   await address.fill(destination);
   await page.getByRole("checkbox").check();
   await address.press("Enter");
@@ -116,6 +154,7 @@ try {
   await page.evaluate(() => localStorage.setItem("folio:servers", "{damaged"));
   await page.reload();
   assert.equal(await page.locator("#recent").isVisible(), false);
+  await open();
   await address.fill(host + ":10000");
   await page.getByRole("checkbox").check();
   await address.press("Enter");
@@ -144,6 +183,7 @@ try {
     };
   });
   await page.goto(site);
+  await open();
   assert.equal(await page.getByRole("checkbox").isDisabled(), true);
   await address.fill(host + ":8443");
   await address.press("Enter");

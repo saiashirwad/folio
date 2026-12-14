@@ -17,6 +17,9 @@ importers:
       '@fontsource-variable/dm-sans':
         specifier: 5.3.1
         version: 5.3.1
+      '@fontsource-variable/newsreader':
+        specifier: 5.3.1
+        version: 5.3.1
       effect:
         specifier: 4.2.1
         version: 4.2.1
@@ -372,6 +375,9 @@ packages:
 
   '@fontsource-variable/dm-sans@5.3.1':
     resolution: {integrity: sha512-0BcrkzE8zG/6tShi1iXIZ2HXRflTtgtKICxRGOOls/+oxrOhDRbDGdmHvRIe4DY6XcDVP6fukIQJGBSmNEygeg==}
+
+  '@fontsource-variable/newsreader@5.3.1':
+    resolution: {integrity: sha512-4Q0C5ZKVhL2s6H89ZGsbqdSkA7mc4mcbjw1281TLggSU5ukNrCmF4Ut+4FQmirV/uXzqJ8bw68oe6xRs+tDf3A==}
 
   '@img/colour@1.1.0':
     resolution: {integrity: sha512-Td76q7j57o/tLVdgS746cYARfSyxk8iEfRxewL9h4OMzYhbW4TAcppl0mT4eyqXddh6L/jwoM75mo7ixa/pCeQ==}
@@ -2523,6 +2529,8 @@ snapshots:
     optional: true
 
   '@fontsource-variable/dm-sans@5.3.1': {}
+
+  '@fontsource-variable/newsreader@5.3.1': {}
 
   '@img/colour@1.1.0': {}
 

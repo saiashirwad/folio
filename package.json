@@ -41,6 +41,7 @@
     "@effect/platform-node": "4.2.1",
     "@effect/ui": "https://pkg.pr.new/Effect-TS/ui/@effect/ui@9a74c82",
     "@fontsource-variable/dm-sans": "5.3.1",
+    "@fontsource-variable/newsreader": "5.3.1",
     "effect": "4.2.1",
     "hast-util-to-html": "9.0.5",
     "highlight.js": "11.12.0",

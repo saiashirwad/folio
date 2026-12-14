@@ -4,32 +4,170 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="referrer" content="no-referrer" />
-    <title>Open Folio</title>
+    <title>Folio — Read deeply. Branch freely.</title>
+    <meta
+      name="description"
+      content="Read AI answers as interactive outlines. Ask follow-ups beside the passage that sparked them. Folio runs on your computer with Codex or OpenCode Go."
+    />
     <link rel="stylesheet" href="./style.css" />
     <script type="module" src="./main.ts"></script>
   </head>
   <body>
-    <main>
-      <header>
-        <svg
-          viewBox="0 0 28 28"
-          width="28"
-          height="28"
-          fill="none"
-          stroke="currentColor"
-          stroke-linecap="round"
-          stroke-width="3"
-          aria-hidden="true"
+    <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="mark" viewBox="0 0 36 36">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M2 4h32L27 11H2zM2 14h24l-7 7H2zM2 24h16l-7 7H2z"
+        />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24">
+        <path d="M4 12h16m-7-7 7 7-7 7" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24">
+        <path d="m6 6 12 12M6 18 18 6" />
+      </symbol>
+      <symbol id="book" viewBox="0 0 24 24">
+        <path d="M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5q-5-2-10 1v14" />
+      </symbol>
+      <symbol id="branch" viewBox="0 0 24 24">
+        <path d="M5 4v10q0 2 2 2h12m-5-5 5 5-5 5" />
+      </symbol>
+    </svg>
+    <header class="wrap">
+      <a class="brand" href="./"
+        ><svg aria-hidden="true"><use href="#mark" /></svg>Folio</a
+      >
+      <nav aria-label="Main">
+        <a
+          class="guide"
+          href="https://github.com/saiashirwad/folio/blob/main/docs/guide.md"
+          >Guide</a
         >
-          <path d="M3 5h22M10 14h15M10 23h9" />
-        </svg>
-        Folio
-      </header>
+        <a href="https://github.com/saiashirwad/folio"
+          ><svg class="github" aria-hidden="true" viewBox="0 0 24 24">
+            <path
+              fill="currentColor"
+              stroke="none"
+              d="M12 1a11.15 11.15 0 0 0-3.52 21.72c.56.1.76-.24.76-.54v-2.1c-3.1.68-3.76-1.33-3.76-1.33-.51-1.29-1.24-1.63-1.24-1.63-1.01-.69.08-.68.08-.68 1.12.08 1.71 1.15 1.71 1.15 1 1.7 2.62 1.21 3.26.92.1-.72.39-1.21.71-1.49-2.48-.28-5.08-1.24-5.08-5.52 0-1.22.44-2.22 1.15-3-.11-.28-.5-1.42.11-2.96 0 0 .94-.3 3.07 1.15a10.6 10.6 0 0 1 5.6 0c2.13-1.45 3.07-1.15 3.07-1.15.61 1.54.22 2.68.11 2.96.72.78 1.15 1.78 1.15 3 0 4.29-2.61 5.23-5.1 5.51.4.35.76 1.03.76 2.08v3.09c0 .3.2.65.77.54A11.15 11.15 0 0 0 12 1Z"
+            /></svg
+          >GitHub</a
+        >
+        <button class="outline" data-open="workspace">
+          Open Folio <svg aria-hidden="true"><use href="#arrow" /></svg>
+        </button>
+      </nav>
+    </header>
+    <main class="wrap">
+      <section class="hero">
+        <div>
+          <h1>Read deeply.<br /><em>Branch freely.</em></h1>
+          <p>
+            Folio turns AI answers into interactive outlines. Ask a follow-up
+            anywhere and keep reading right where you left off.
+          </p>
+          <div class="actions">
+            <button class="primary" data-open="setup">
+              Get started <svg aria-hidden="true"><use href="#arrow" /></svg>
+            </button>
+            <a href="#demo"
+              >Try the demo <svg aria-hidden="true"><use href="#arrow" /></svg
+            ></a>
+          </div>
+        </div>
+        <figure>
+          <img
+            src="./magnolia.webp"
+            alt="A green botanical engraving of a flowering magnolia branch"
+            fetchpriority="high"
+          />
+          <figcaption>Fig. 1 &nbsp; — &nbsp; Magnolia grandiflora</figcaption>
+        </figure>
+      </section>
+      <section id="demo" aria-label="Interactive Folio demo">
+        <div class="window">
+          <aside>
+            <div class="brand">
+              <svg aria-hidden="true"><use href="#mark" /></svg>Folio
+            </div>
+            <h2>Sessions</h2>
+            <div id="sessions"></div>
+          </aside>
+          <article>
+            <div class="bar">
+              <svg aria-hidden="true"><use href="#book" /></svg
+              ><span id="crumb"></span>
+              <button id="reset">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M3 4v6h6M3 10a9 9 0 1 1 .4 5" /></svg
+                >Reset
+              </button>
+            </div>
+            <div class="reading" aria-live="polite">
+              <h2 id="topic"></h2>
+              <p id="answer"></p>
+              <details id="follow">
+                <summary>
+                  <svg aria-hidden="true"><use href="#branch" /></svg
+                  ><span></span
+                  ><svg class="chevron" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </summary>
+                <p></p>
+              </details>
+              <p id="after"></p>
+            </div>
+          </article>
+        </div>
+      </section>
+      <section class="local">
+        <svg aria-hidden="true"><use href="#mark" /></svg>
+        <h2>Your notes live on <em>your computer.</em></h2>
+        <p>
+          Use your existing Codex or OpenCode Go login. Keep your outlines
+          locally and connect your phone over Tailscale.
+        </p>
+        <button class="primary" data-open="setup">
+          Get started <svg aria-hidden="true"><use href="#arrow" /></svg>
+        </button>
+      </section>
+    </main>
+    <footer class="wrap">
+      <span>Folio</span
+      ><a href="https://github.com/saiashirwad/folio/blob/main/docs/guide.md"
+        >User guide</a
+      ><a href="https://github.com/saiashirwad/folio">GitHub ↗</a>
+    </footer>
+    <dialog id="setup" aria-labelledby="start-title">
+      <button class="close" aria-label="Close">
+        <svg aria-hidden="true"><use href="#close" /></svg>
+      </button>
+      <h2 id="start-title">Get started with Folio</h2>
+      <p>
+        On your computer, paste this into your coding agent to set up a local
+        workspace.
+      </p>
+      <blockquote id="instruction">
+        Install Folio from https://github.com/saiashirwad/folio following the
+        README. Start it locally and give me the URL. Keep existing projects and
+        services intact.
+      </blockquote>
+      <button class="primary" id="copy">Copy setup prompt</button>
+      <a class="manual" href="https://github.com/saiashirwad/folio#run-locally"
+        >Manual installation ↗</a
+      >
+    </dialog>
+    <dialog id="workspace" aria-labelledby="open-title">
+      <button class="close" aria-label="Close">
+        <svg aria-hidden="true"><use href="#close" /></svg>
+      </button>
+      <h2 id="open-title">Open a workspace</h2>
       <section id="recent" hidden>
         <h2>Saved on this device</h2>
         <ul></ul>
       </section>
-      <h1>Open a workspace</h1>
+
       <p>
         Connect both devices to the same Tailscale network. Enter the address
         from <code>folio pair</code> here, then enter your code on your
@@ -79,10 +217,10 @@
           printed by <code>folio pair</code>.
         </p>
       </details>
-      <footer>
+      <p class="privacy">
         No Folio account required. Addresses stay in this browser. Pairing
         happens directly with your computer.
-      </footer>
-    </main>
+      </p>
+    </dialog>
   </body>
 </html>
