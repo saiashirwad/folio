@@ -448,20 +448,22 @@ main {
   position: relative;
   padding: 0 104px 10px var(--rail);
 }
+.head[data-kind="root"] {
+  padding-right: 40px;
+}
 .head [role="heading"] {
   margin: 0;
   font-size: 28px;
   line-height: 1.18;
   font-weight: 650;
   letter-spacing: -0.022em;
-  text-wrap: balance;
+  overflow-wrap: anywhere;
 }
 .head [role="heading"].long {
   font-size: 17px;
   line-height: 1.45;
   font-weight: 550;
   letter-spacing: -0.005em;
-  text-wrap: pretty;
 }
 .head[data-kind="question"] [role="heading"] {
   font-size: 20px;

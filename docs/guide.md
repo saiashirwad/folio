@@ -20,7 +20,7 @@ Use the reply layout selector to compare **Steps** (up to three indents), **Flat
 
 Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request or double-click the title to rename it. Search matches both. Select text inside a paragraph and choose **Ask** or **Start outline**. A note makes no model call. Use system dictation in text fields. Select several blocks with Cmd-click, then **Combine** for a new topic with source links.
 
-Open the arrow beside **Ask** on a title, block, or highlighted passage. These actions run read-only and survive a reload.
+Open the arrow beside **Ask** on a block or highlighted passage. These actions run read-only and survive a reload.
 
 - **Rewrite…** opens a custom prompt for a selected passage within one block, or for an entire answer or note. Try “Turn this into a Mermaid sequence diagram.” Use **Undo rewrite** to restore the previous version. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
 - **Summarize** shortens a passage or leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open.

@@ -208,7 +208,15 @@ echo '{"type":"turn.completed"}'
     .waitFor({ timeout: 6000 });
   assert.equal(readFileSync(join(tmp, "unattended"), "utf8").trim(), "started");
   fresh.setDefaultTimeout(6500);
-  const options = fresh.locator(".headtools .ask-options");
+  assert.equal(
+    await fresh
+      .locator(".headtools .ask-options, .headtools [data-action=ask]")
+      .count(),
+    0
+  );
+  const firstAnswer = fresh.locator(".row[data-kind=answer]").first();
+  const options = firstAnswer.locator(".ask-options");
+  await firstAnswer.hover();
   await options.click();
   await fresh.keyboard.press("Escape");
   await fresh.locator(".ask-menu").waitFor({ state: "hidden" });
@@ -279,6 +287,7 @@ echo '{"type":"turn.completed"}'
     "Captured state, privacy exclusions, source-only revision and version links passed"
   );
   await fresh.setViewportSize({ width: 360, height: 740 });
+  await firstAnswer.hover();
   await options.click();
   const bounds = await fresh.locator(".ask-menu").boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 360);
@@ -292,6 +301,7 @@ echo '{"type":"turn.completed"}'
     .locator(".kids .kids .kids")
     .getByText("Only the final answer.", { exact: true })
     .waitFor();
+  await firstAnswer.hover();
   await options.click();
   await fresh.getByRole("button", { name: /Brainstorm/ }).click();
   await fresh.getByText("Which constraint matters most?").waitFor();

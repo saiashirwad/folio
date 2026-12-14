@@ -230,15 +230,19 @@ export default function Outline() {
                 )}
                 <Status b={f} v={v} />
                 <div className="headtools">
-                  <button
-                    data-action="ask"
-                    className="word"
-                    title="Ask about this outline (A)"
-                    onClick={() => actions.ask(focus)}
-                  >
-                    Ask
-                  </button>
-                  {v.editing !== focus && <AskOptions block={f} />}
+                  {f.kind !== "root" && (
+                    <>
+                      <button
+                        data-action="ask"
+                        className="word"
+                        title="Ask about this block (A)"
+                        onClick={() => actions.ask(focus)}
+                      >
+                        Ask
+                      </button>
+                      {v.editing !== focus && <AskOptions block={f} />}
+                    </>
+                  )}
                   <button
                     aria-label="Add block"
                     title="Add block"

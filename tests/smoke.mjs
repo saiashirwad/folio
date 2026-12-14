@@ -80,6 +80,10 @@ try {
     row(label).evaluate((el) => getComputedStyle(el).backgroundColor);
   for (const colorScheme of ["light", "dark"]) {
     await p.emulateMedia({ colorScheme });
+    await p.waitForFunction(
+      (scheme) => document.documentElement.style.colorScheme === scheme,
+      colorScheme
+    );
     assert.equal(await paper("Keep a history"), await paper("Deleting a word"));
     assert.notEqual(
       await paper("Keep a history"),
