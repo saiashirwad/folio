@@ -37,8 +37,8 @@ try {
     "",
     "~~~html-live",
     '<label>Price <input type="range" min="1" max="20" value="12"></label>',
-    "<style>output { display:block; background:#fff; color:#222; }</style>",
-    "<output></output>",
+    "<style>output { background:var(--bg); color:var(--ink); }</style>",
+    '<output class="metric"></output>',
     "<script>",
     'const price=document.querySelector("input"), result=document.querySelector("output");',
     'price.oninput=()=>{result.textContent="Margin "+(price.value-8)}; price.oninput();',
@@ -159,6 +159,12 @@ try {
   await settings.getByLabel("Model", { exact: true }).fill("example-model");
   await page.keyboard.press("Escape");
   await settings.waitFor({ state: "hidden" });
+  assert.equal(
+    await frame
+      .locator("output")
+      .evaluate((el) => getComputedStyle(el).display),
+    "grid"
+  );
   const boundary = await frame.locator("output").evaluate(async () => {
     const canRead = (fn) => {
       try {

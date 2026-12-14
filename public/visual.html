@@ -34,10 +34,7 @@
     accent-color: var(--accent);
     color: inherit;
   }
-  button,
-  select,
-  textarea,
-  input:not([type]) {
+  :where(button, select, textarea, input:not([type])) {
     background-color: var(--surface);
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -45,6 +42,71 @@
   }
   a {
     color: var(--agent);
+  }
+
+  :where(*, *::before, *::after) {
+    box-sizing: border-box;
+  }
+  :where(button, select) {
+    cursor: pointer;
+  }
+  :where(input[type="range"]) {
+    width: 100%;
+    margin: 6px 0;
+  }
+  :where(input[type="number"], input[type="text"]) {
+    max-width: 100%;
+    padding: 5px 8px;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+  }
+  :where(button:hover) {
+    border-color: var(--accent);
+  }
+  :where(button[aria-pressed="true"], button.primary) {
+    color: var(--onAccent);
+    background: var(--accent);
+    border-color: var(--accent);
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  :where(.controls, .legend) {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 16px;
+    align-items: center;
+  }
+  :where(.controls > label) {
+    flex: 1 1 150px;
+    min-width: 0;
+    font-weight: 500;
+  }
+  :where(output, .metric) {
+    font-variant-numeric: tabular-nums;
+  }
+  :where(.metric) {
+    display: grid;
+    gap: 2px;
+    font-size: 1.4em;
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  :where(.metric small, .legend) {
+    font-size: 13px;
+    font-weight: 400;
+    color: var(--dim);
+  }
+  :where(.callout) {
+    border-inline-start: 3px solid var(--accent);
+    background: color-mix(in oklab, var(--accent) 8%, var(--bg));
+    padding: 10px 14px;
+    border-radius: 4px;
+  }
+  :where(.controls, .legend, .callout) {
+    margin-block: 12px;
   }
 </style>
 <body>
@@ -64,57 +126,6 @@
         parent.postMessage({ folioError: true }, "*")
       );
 
-      // Adapt older light-only cards at the CSS declaration level. Keep data
-      // series, diagrams, images and scripts intact, including the user's inputs.
-      const adapt = (style) => {
-        for (const prop of [
-          "color",
-          "background-color",
-          "border-top-color",
-          "border-bottom-color",
-          "border-left-color",
-          "border-right-color",
-          "accent-color",
-        ]) {
-          const raw = style.getPropertyValue(prop);
-          const color =
-            raw === "white"
-              ? "rgb(255, 255, 255)"
-              : raw === "black"
-                ? "rgb(0, 0, 0)"
-                : raw;
-          const rgb = /^rgb\((\d+), (\d+), (\d+)\)$/.exec(color);
-          if (!rgb) continue;
-          const channels = rgb.slice(1).map(Number);
-          const high = Math.max(...channels),
-            low = Math.min(...channels);
-          let role;
-          if (prop === "accent-color") role = "accent";
-          else if (high - low > 45) continue;
-          else if (prop.startsWith("border")) role = "line";
-          else if (prop === "color")
-            role = low > 215 ? "onAccent" : high < 105 ? "ink" : "dim";
-          else if (low > 212) role = low > 250 ? "bg" : "surface";
-          else if (high < 65) role = "accent";
-          if (role)
-            style.setProperty(
-              prop,
-              "var(--" + role + ")",
-              style.getPropertyPriority(prop)
-            );
-        }
-      };
-      function adaptRules(rules) {
-        for (const rule of rules) {
-          if (rule.style) adapt(rule.style);
-          if (rule.cssRules) adaptRules(rule.cssRules);
-        }
-      }
-      addEventListener("DOMContentLoaded", () => {
-        for (const sheet of document.styleSheets)
-          if (!sheet.href) adaptRules(sheet.cssRules);
-        for (const el of document.querySelectorAll("[style]")) adapt(el.style);
-      });
       addEventListener("message", ({ source, data }) => {
         if (source !== parent || !data?.folioTheme) return;
         const root = document.documentElement;

@@ -24,92 +24,24 @@ Divide the initial backlog by spare capacity to get the drain time in seconds. T
 ```html-live
 <div class="queue-study">
   <style>
-    .queue-study {
-      font: 15px/1.5 system-ui, sans-serif;
-      color: var(--ink);
-      background: var(--bg);
-      border: 1px solid var(--line);
-      border-radius: 16px;
-      padding: clamp(16px, 4vw, 28px);
-      max-width: 680px;
-      margin: auto;
-      font-variant-numeric: tabular-nums;
-    }
-    .queue-study * { box-sizing: border-box; }
-    .queue-study .context {
-      color: var(--dim);
-      font-size: 13px;
-      margin-bottom: 22px;
-    }
-    .queue-study label {
-      display: flex;
-      justify-content: space-between;
-      gap: 12px;
-      align-items: baseline;
-    }
-    .queue-study output { color: var(--accent); font-weight: 600; }
-    .queue-study input {
-      width: 100%;
-      margin: 12px 0 22px;
-      accent-color: var(--accent);
-      cursor: pointer;
-    }
-    .queue-study .metrics {
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
-      gap: 16px;
-      padding: 18px 0;
-      border-top: 1px solid var(--line);
-    }
-    .queue-study small {
-      display: block;
-      color: var(--dim);
-      font-size: 13px;
-    }
-    .queue-study strong { font-size: 21px; font-weight: 550; }
-    .queue-study .result {
-      background: var(--surface);
-      border-radius: 12px;
-      padding: 18px;
-    }
-    .queue-study .time {
-      color: var(--accent);
-      font-size: clamp(24px, 5vw, 34px);
-      font-weight: 600;
-      letter-spacing: -.04em;
-    }
-    .queue-study .detail { font-size: 14px; margin-top: 4px; }
-    .queue-study .track {
-      height: 9px;
-      border-radius: 9px;
-      background: var(--line);
-      margin: 18px 0 8px;
-      overflow: hidden;
-    }
-    .queue-study .fill {
-      height: 100%;
-      background: var(--accent);
-      border-radius: inherit;
-    }
-    .queue-study .legend {
-      display: flex;
-      justify-content: space-between;
-      flex-wrap: wrap;
-      gap: 4px;
-      font-size: 12px;
-      color: var(--dim);
-    }
+    .queue-study {max-width:680px;margin:auto}
+    .queue-study output {float:right;color:var(--agent)}
+    .queue-study .metric {flex:1}
+    .queue-study .time {font-size:1.6em;font-weight:650}
+    .queue-study .track {margin-block:12px;height:8px;background:var(--line);border-radius:5px;overflow:hidden}
+    .queue-study .fill {height:100%;background:var(--accent)}
+    .queue-study .legend {justify-content:space-between}
   </style>
   <div class="context">7,200 photos waiting · 2 photos/s per worker</div>
   <label for="arrival">Arrival rate <output id="arrivalValue"></output></label>
   <input id="arrival" type="range" min="0" max="16" step="0.5" value="6">
   <label for="workers">Workers <output id="workerValue"></output></label>
   <input id="workers" type="range" min="1" max="10" step="1" value="5">
-  <div class="metrics">
-    <div><small>Total capacity</small><strong id="capacity"></strong></div>
-    <div><small>Spare capacity</small><strong id="spare"></strong></div>
+  <div class="controls">
+    <div class="metric"><small>Total capacity</small><strong id="capacity"></strong></div>
+    <div class="metric"><small>Spare capacity</small><strong id="spare"></strong></div>
   </div>
-  <div class="result" aria-live="polite">
+  <div class="callout" aria-live="polite">
     <small>Time to empty</small>
     <div class="time" id="time"></div>
     <div class="detail" id="detail"></div>

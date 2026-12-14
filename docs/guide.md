@@ -57,7 +57,7 @@ Try asking “Show me how many packets I need to sell to break even. Give me a p
 
 ## Agent execution
 
-Folio asks agents to prefer Mermaid for diagrams and reserve ASCII for explicit requests. For custom visuals, use CSS variables `--bg`, `--surface`, `--ink`, `--dim`, `--line`, `--accent` and `--onAccent`. Canvas scripts can listen for `foliothemechange` on the window and read the new colors with `getComputedStyle(document.documentElement)`. Older HTML with fixed colors gets a best-effort adjustment to text and surfaces in the sandbox. Saved source stays unchanged.
+Folio asks agents to prefer Mermaid for diagrams and reserve ASCII for explicit requests. For custom visuals, use CSS variables `--bg`, `--surface`, `--ink`, `--dim`, `--line`, `--accent` and `--onAccent`. Canvas scripts can listen for `foliothemechange` on the window and read the new colors with `getComputedStyle(document.documentElement)`. Folio styles native controls and offers optional classes for a responsive row of controls (`.controls`), a numeric result (`.metric`), chart labels (`.legend`) and a highlighted explanation (`.callout`). No imports are needed. Hardcoded colors stay as authored.
 
 Folio gives each request a private, temporary MCP endpoint on loopback. The Effect AI toolkit advertises `render_html`, `render_mermaid` and `show_image` with their input schemas. Each tool returns a marker that the model places in its answer. Folio replaces it with a normal Markdown block and appends any unplaced visuals. The endpoint closes when the run ends. Pele validates Mermaid at tool time and draws it in the browser.
 

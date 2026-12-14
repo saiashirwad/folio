@@ -5,7 +5,7 @@ export const outlineInstruction =
 export const diagramInstruction =
   "Prefer Mermaid for diagrams, flows, trees and sequences. Use render_mermaid (Pele) or one mermaid fence. Use ASCII only when explicitly requested.";
 export const visualInstruction =
-  "Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange.";
+  "Use plain DOM with optional .controls, .metric, .legend and .callout styles. Use Folio CSS variables --bg, --surface, --ink, --dim, --line, --accent and --onAccent instead of fixed colors. Redraw canvas on foliothemechange.";
 export type Activity = NonNullable<Block["activity"]>;
 export const activities = {
   playground: {
