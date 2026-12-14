@@ -2,14 +2,20 @@
 // Every scenario gets its own server, database and browser profile.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { test, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { Page } from "playwright";
+import type { Page, Route } from "playwright";
 
 import { diff } from "../src/domain/changes.ts";
 import type { Tree } from "../src/domain/tree.ts";
 import { http } from "../src/server/http.ts";
+import {
+  backupDatabase,
+  databaseFile,
+  restoreDatabase,
+} from "../src/server/migration.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
 import { launchBrowser } from "./browser.ts";
@@ -44,7 +50,7 @@ async function fixture(t: TestContext, tree?: Tree) {
     server.closeAllConnections();
     await server[Symbol.asyncDispose]();
   });
-  const store = workspace(dir, dir);
+  let store = workspace(dir, dir);
   if (tree) store.save({ revision: 0, tree });
   // Jobs stay queued: no scenario starts a model CLI.
   const runs = { ...createRuns(dir), drain() {} };
@@ -65,7 +71,25 @@ async function fixture(t: TestContext, tree?: Tree) {
   const name = encodeURIComponent(dir);
   return {
     page,
-    store,
+    get store() {
+      return store;
+    },
+    backup() {
+      const file = databaseFile(dir, dir);
+      const backup = join(dir, "backup.sqlite");
+      function reopen() {
+        store = workspace(dir, dir);
+        front.serve(http({ origin, project: dir, store, runs }));
+      }
+      store.close();
+      backupDatabase(file, backup);
+      reopen();
+      return () => {
+        store.close();
+        restoreDatabase(backup, file);
+        reopen();
+      };
+    },
     keys: {
       v3: "folio:v3:" + dir,
       view: "folio:view:" + dir,
@@ -276,6 +300,149 @@ await test("a conflict can be exported and set aside without losing later edits"
     "set-aside copy deleted"
   );
   assert.equal(f.text("s-a"), "Theirs");
+});
+
+await test(
+  "choosing the restored server copy cannot replay a receipt from the old history",
+  { timeout: 30000 },
+  async (t) => {
+    const original = session("s", "Original");
+    const f = await fixture(t, original);
+    const first = session("s", "First");
+    const changes = [
+      diff(original, first),
+      diff(first, session("s", "Second")),
+    ];
+    await f.prepare({
+      [f.keys.outbox + "1"]: JSON.stringify(changes[0]),
+      [f.keys.outbox + "2"]: JSON.stringify(changes[1]),
+    });
+    // Restore the actual database after commit, before delivery of the receipt.
+    const restore = f.backup();
+    const firstPost = Promise.withResolvers<Route>();
+    await f.page.route("**/changes", (route) => firstPost.resolve(route), {
+      times: 1,
+    });
+    await f.open();
+    const route = await firstPost.promise;
+    const response = await route.fetch();
+    assert.equal(response.status(), 200);
+    assert.equal(f.text("s-a"), "First");
+    restore();
+    assert.equal(f.text("s-a"), "Original");
+    await route.fulfill({ response });
+    await notice(f.page, /Two edits conflict/);
+    const saved = JSON.parse(await download(f.page, "Download changes"));
+    assert.deepEqual(saved.changes, JSON.parse(JSON.stringify(changes)));
+    accept(f.page);
+    await press(f.page, "Use server copy");
+    await notice(f.page, /set aside/);
+    await row(f.page, "Original").waitFor();
+    assert.equal((await storedKeys(f.page, f.keys.outbox)).length, 0);
+    assert.equal((await storedKeys(f.page, f.keys.aside)).length, 2);
+    assert.equal(f.text("s-a"), "Original");
+  }
+);
+
+await test("a remote fold waits for the open editor to finish", async (t) => {
+  const start = session("s", "Branch");
+  start.blocks["s-a"].children.push("leaf");
+  start.blocks.leaf = {
+    id: "leaf",
+    kind: "answer",
+    text: "Leaf",
+    children: [],
+  };
+  const f = await fixture(t, start);
+  await f.open();
+  const block = f.page.locator('[data-block="leaf"]');
+  await block.hover();
+  await block.getByRole("button", { name: "Edit paragraph" }).click();
+  const field = f.page.getByLabel("Edit block");
+  await field.fill("Local draft");
+  const next = structuredClone(start);
+  next.blocks["s-a"].collapsed = true;
+  next.blocks["s-a"].text = "Folded elsewhere";
+  f.store.apply(diff(start, next));
+  await row(f.page, "Folded elsewhere").waitFor();
+  assert.equal(await field.count(), 1);
+  assert.equal(await field.inputValue(), "Local draft");
+  await field.blur();
+  await until(() => f.text("leaf") === "Local draft", "draft committed");
+  await block.waitFor({ state: "detached" });
+  assert.equal(f.store.read().tree!.blocks["s-a"].collapsed, true);
+});
+
+await test("declining discard after the second backup fails leaves the whole outbox", async (t) => {
+  const f = await fixture(t, session("s", "Server"));
+  const first = session("s", "First");
+  const changes = [
+    diff(session("s", "Original"), first),
+    diff(first, session("s", "Second")),
+  ];
+  const queued = changes.map((c) => JSON.stringify(c));
+  await f.prepare({
+    [f.keys.outbox + "1"]: queued[0],
+    [f.keys.outbox + "2"]: queued[1],
+  });
+  await f.open();
+  await notice(f.page, /Two edits conflict/);
+  await download(f.page, "Download changes");
+  await f.page.evaluate((key) => {
+    const save = localStorage.setItem.bind(localStorage);
+    Storage.prototype.setItem = function setItem(k, value) {
+      if (k === key) throw Error("Full");
+      save(k, value);
+    };
+    IDBObjectStore.prototype.put = () => {
+      throw Error("Full");
+    };
+  }, f.keys.aside + "2");
+  const dialogs: string[] = [];
+  f.page.on("dialog", async (dialog) => {
+    dialogs.push(dialog.message());
+    if (dialogs.length === 1) await dialog.accept();
+    else await dialog.dismiss();
+  });
+  await press(f.page, "Use server copy");
+  await notice(f.page, /Two edits conflict/);
+  assert.match(dialogs[1], /Discard/);
+  for (const [i, body] of queued.entries())
+    assert.equal(await stored(f.page, f.keys.outbox + (i + 1)), body);
+});
+
+await test("a blocked outbox deletion keeps the conflict recoverable until retry", async (t) => {
+  const f = await fixture(t, session("s", "Server"));
+  const change = diff(session("s", "Before"), session("s", "Mine"));
+  const key = f.keys.outbox + "blocked";
+  await f.prepare({ [key]: JSON.stringify(change) });
+  await f.open();
+  await notice(f.page, /Two edits conflict/);
+  await download(f.page, "Download changes");
+  await f.page.evaluate((blocked) => {
+    const remove = localStorage.removeItem.bind(localStorage);
+    Storage.prototype.removeItem = function removeItem(name) {
+      if (name === blocked) {
+        Storage.prototype.removeItem = remove;
+        throw Error("Blocked");
+      }
+      remove(name);
+    };
+  }, key);
+  accept(f.page);
+  await press(f.page, "Use server copy");
+  await notice(f.page, /Could not clear queued edits/);
+  assert.equal(await stored(f.page, key), JSON.stringify(change));
+  assert.equal(
+    await stored(f.page, f.keys.aside + "blocked"),
+    JSON.stringify(change)
+  );
+  accept(f.page);
+  await press(f.page, "Retry");
+  await notice(f.page, /set aside/);
+  await row(f.page, "Server").waitFor();
+  assert.equal(await stored(f.page, key), null);
+  assert.equal(f.text("s-a"), "Server");
 });
 
 await test("a corrupt queued change is set aside and the rest still send", async (t) => {

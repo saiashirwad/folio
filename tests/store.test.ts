@@ -371,6 +371,31 @@ function liveView(tree: Tree) {
   return { blocks, next };
 }
 
+test("moving the active block out of the zoom restores the cursor to the focus", () => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "a1");
+  insert(tree, "note", "Other", "root", "b");
+  const store = setup(tree);
+  store.actions.zoom("a");
+  store.actions.cursor("a1");
+  const { blocks, next } = liveView(tree);
+  blocks.a = { ...blocks.a, children: [] };
+  blocks.b = { ...blocks.b, children: ["a1"] };
+  store.actions.replaceTree(next, new Set(["a", "b"]));
+  assert.equal(store.view().active, "a");
+  assert.equal(store.view().focus, "a");
+});
+
+test("a removal cannot delete an ancestor of the zoom", () => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "a1");
+  const store = setup(tree);
+  store.actions.zoom("a1");
+  const before = store.view();
+  store.actions.remove("a");
+  assert.equal(store.view(), before);
+});
+
 test("a remote update reads the touched blocks and keeps the index current", () => {
   const tree = sample();
   insert(tree, "note", "Nested", "a", "a1");

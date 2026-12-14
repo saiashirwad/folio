@@ -5,7 +5,13 @@ import { Change, diff, equal, mergeOrder } from "../../domain/changes.ts";
 import { adopt, type Block, type Tree } from "../../domain/tree.ts";
 import { Workspace } from "../../domain/workspace.ts";
 import { jsonHeaders } from "./ports.ts";
-import { dropItem, keepItem, readItems, type Saved } from "./storage.ts";
+import {
+  clearQueued,
+  dropItem,
+  keepItem,
+  readItems,
+  type Saved,
+} from "./storage.ts";
 
 // `touched` names every block added, replaced or removed since the last call.
 type Listener = (tree: Tree, touched: ReadonlySet<string>) => void;
@@ -145,7 +151,7 @@ export async function connectWorkspace(
     key: string;
     body: string;
     change: Change;
-    stored: Promise<void>;
+    stored: Promise<"local" | "indexed" | void>;
     // The host has it. It stays queued until the cursor reaches this revision.
     receipt?: typeof Workspace.saved.Type;
   }[] = [];
@@ -204,16 +210,14 @@ export async function connectWorkspace(
       if (item.receipt?.epoch !== epoch) delete item.receipt;
     return dirty;
   }
-  async function setAside(key: string, body: string) {
-    await keepItem(aside + key.slice(prefix.length), body);
-    await dropItem(key);
-  }
+  const copyAside = (key: string, body: string) =>
+    keepItem(aside + key.slice(prefix.length), body);
   function expired() {
     paused = true;
     status("Pairing expired.", reconnect);
   }
-  function exportUnsent() {
-    const changes = unsent().map((item) => item.change);
+  function exportChanges(entries: typeof queue) {
+    const changes = entries.map((item) => item.change);
     download("folio-unsynced.json", { project, tree: view, changes });
     return changes.length;
   }
@@ -221,32 +225,60 @@ export async function connectWorkspace(
   function outdated() {
     paused = true;
     const actions: Action[] = [["Reload", reload]];
-    if (unsent().length) actions.push(["Download changes", exportUnsent]);
+    if (unsent().length)
+      actions.push(["Download changes", () => exportChanges(unsent())]);
     status("Folio was updated. Reload to continue.", ...actions);
   }
   async function useServer(exported: number, message: string) {
-    const entries = unsent();
-    if (entries.length !== exported) {
+    const changed = () => {
+      if (queue.length === exported) return false;
       conflict("You made more edits since that download. " + message);
-      return;
-    }
+      return true;
+    };
+    if (changed()) return;
     if (!confirm("Set these unsynced changes aside and open the server copy?"))
       return;
-    try {
-      for (const { key, body } of entries) await setAside(key, body);
-    } catch {
-      if (!confirm("No room to keep a device copy. Discard the changes?"))
-        return;
-      await Promise.all(entries.map(({ key }) => dropItem(key)));
+    const entries = queue.slice();
+    status("Setting changes aside…");
+    // Copy the whole batch before removing anything. If a copy fails and
+    // the reader declines to discard, the original queue must stay intact.
+    const local: string[] = [],
+      indexed: string[] = [];
+    for (const { key, stored } of entries) {
+      const where = await stored;
+      if (where === "local") local.push(key);
+      if (where === "indexed") indexed.push(key);
     }
-    location.reload();
+    try {
+      for (const { key, body } of entries) await copyAside(key, body);
+    } catch {
+      if (changed()) return;
+      if (!confirm("No room to keep a device copy. Discard the changes?")) {
+        conflict(message);
+        return;
+      }
+    }
+    if (changed()) return;
+    try {
+      await clearQueued(local, indexed);
+    } catch {
+      status(
+        "Could not clear queued edits. Keep this tab open.",
+        ["Retry", () => void useServer(exported, message)],
+        ["Back", () => conflict(message)]
+      );
+      return;
+    }
+    if (!changed()) location.reload();
   }
   function conflict(message: string) {
     paused = true;
     status(message, [
       "Download changes",
       () => {
-        const exported = exportUnsent();
+        // A restore can invalidate earlier receipts before the next pull.
+        // Include every unretired edit so reload cannot resend a set-aside edit.
+        const exported = exportChanges(queue);
         status(
           "Keep this copy to recover your edits.",
           ["Use server copy", () => void useServer(exported, message)],
@@ -373,10 +405,18 @@ export async function connectWorkspace(
       seq = Math.max(seq, (Number(order) || 0) + 1);
       try {
         const change = decodeChange(body);
-        queue.push({ key, body, change, stored: Promise.resolve() });
+        queue.push({
+          key,
+          body,
+          change,
+          stored: Promise.resolve(
+            Object.hasOwn(localStorage, key) ? "local" : "indexed"
+          ),
+        });
       } catch {
         try {
-          await setAside(key, body);
+          await copyAside(key, body);
+          await dropItem(key);
         } catch {
           stuck.push([key, body]);
         }

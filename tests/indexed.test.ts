@@ -9,6 +9,7 @@ import {
   outline,
   pathIn,
   stage,
+  visibleCursor,
   type Index,
 } from "../src/domain/indexed.ts";
 import { promptFor, promptIn } from "../src/domain/prompt.ts";
@@ -269,6 +270,14 @@ test("indexed cursor steps follow the visible rows in both directions", () => {
   for (const focus of Object.keys(tree.blocks))
     for (const single of [true, false]) {
       const rows = visible(tree, focus, false, single);
+      const shown = new Set(rows);
+      for (const id of Object.keys(tree.blocks)) {
+        const expected =
+          pathIn(outline(index), id)
+            .reverse()
+            .find((k) => shown.has(k)) ?? focus;
+        assert.equal(visibleCursor(index, focus, id, single), expected);
+      }
       for (const [i, id] of rows.entries()) {
         assert.equal(
           neighbor(index, focus, id, true, single),

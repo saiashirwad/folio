@@ -309,25 +309,46 @@ export function stage(index: Index) {
 }
 export type Stage = ReturnType<typeof stage>;
 
+function expanded(block: Block, focus: string, single: boolean) {
+  if (block.id === focus) return !block.collapsed || !block.summary;
+  return !block.collapsed && !(single && block.kind === "question");
+}
+
+// A remote fold can hide several ancestors. Keep the outermost closed one,
+// or return to the focus if the branch moved outside this zoom.
+export function visibleCursor(
+  { tree: { blocks }, parent }: Index,
+  focus: string,
+  active: string,
+  single: boolean
+) {
+  let cursor = active;
+  for (let id = active; id !== focus;) {
+    const above = parent.get(id);
+    if (!above) return focus;
+    if (!expanded(blocks[above], focus, single)) cursor = above;
+    id = above;
+  }
+  return cursor;
+}
+
 // Move one row in outline order. Only the edges between this row and its
-// neighbor matter, even in a wide article. A hidden cursor restarts at focus.
+// neighbor matter, even in a wide article. Recover a hidden cursor first.
 export function neighbor(
-  { tree: { blocks }, parent, position }: Index,
+  index: Index,
   focus: string,
   active: string,
   up: boolean,
   single: boolean
 ): string {
-  const open = (id: string) => {
-    const b = blocks[id];
-    if (id === focus) return !b.collapsed || !b.summary;
-    return !b.collapsed && !(single && b.kind === "question");
-  };
-  for (let id = active; id !== focus;) {
-    const above = parent.get(id);
-    if (!above || !open(above)) return up ? active : focus;
-    id = above;
-  }
+  const {
+    tree: { blocks },
+    parent,
+    position,
+  } = index;
+  const open = (id: string) => expanded(blocks[id], focus, single);
+  const cursor = visibleCursor(index, focus, active, single);
+  if (cursor !== active) return cursor;
   if (!up && open(active)) {
     const first = blocks[active].children.find((id) => blocks[id]);
     if (first) return first;

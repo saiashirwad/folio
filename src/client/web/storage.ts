@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { del, get, keys, set } from "idb-keyval";
+import { del, delMany, get, keys, set } from "idb-keyval";
 
 import { Navigation } from "../../domain/preferences.ts";
 import { intact, type Tree } from "../../domain/tree.ts";
@@ -75,9 +75,18 @@ export const saveNavigation = (project: string, navigation: Navigation) =>
 export async function keepItem(name: string, data: string) {
   try {
     localStorage.setItem(name, data);
+    return "local" as const;
   } catch {
     await set(name, data);
+    return "indexed" as const;
   }
+}
+
+// Unlike routine receipt cleanup, an explicit switch to the server copy
+// must fail if the outbox could replay an edit on reload.
+export async function clearQueued(local: string[], indexed: string[]) {
+  if (indexed.length) await delMany(indexed);
+  for (const name of local) localStorage.removeItem(name);
 }
 
 // Never fails: a leftover entry is replayed, and the server ignores repeats.

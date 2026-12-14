@@ -140,11 +140,15 @@ type Reading = {
   state: State;
   theme: Theme;
   selected: ReadonlySet<string>;
+  editingAncestors: ReadonlySet<string>;
 };
 function rowProps(r: Reading, b: Block, depth: number): RowProps {
   const { v } = r;
   return {
-    block: b,
+    block:
+      b.collapsed && r.editingAncestors.has(b.id)
+        ? { ...b, collapsed: false }
+        : b,
     depth,
     layout: v.layout,
     selected: r.selected.has(b.id),
@@ -339,7 +343,18 @@ function Kids(
 }
 
 function Page(h: H, v: View, state: State, theme: Theme): Out {
-  const r: Reading = { v, state, theme, selected: new Set(v.selected) };
+  // Keep a live editor mounted through remote folds. Only the projection
+  // opens these branches, so the shared fold takes effect when editing ends.
+  const editingAncestors = new Set(
+    v.editing ? trail(v.parent, v.editing).slice(0, -1) : []
+  );
+  const r: Reading = {
+    v,
+    state,
+    theme,
+    selected: new Set(v.selected),
+    editingAncestors,
+  };
   const { blocks, focus, composer } = v;
   const f = blocks[focus] as Block | undefined;
   const session = f?.kind === "root" && (f.settings || f.title);
@@ -427,7 +442,7 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
                     .children(icon(h, "list-plus"))
                 )
               ),
-            f.summary && f.collapsed && !asking
+            f.summary && f.collapsed && !asking && !editingAncestors.has(focus)
               ? h.div
                   .key("summary")
                   .class("branch-summary")

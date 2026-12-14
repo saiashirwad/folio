@@ -1,0 +1,114 @@
+// One host that keeps two revisions of history, and one follower reading it.
+// At most five edits or replacements, one of them a replacement.
+struct State {
+    head: 1..=6,
+    epoch: 0..=1,
+    // The oldest cursor the host can still bring to head.
+    floor: 1..=6,
+    cursor: 1..=6,
+    seen: 0..=1,
+    // The follower's tree is the host's.
+    synced: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { head: 1, epoch: 0, floor: 1, cursor: 1, seen: 0, synced: true }
+    }
+
+    fn served(self) -> Bool {
+        self.seen == self.epoch && self.cursor >= self.floor
+    }
+
+    action edit(self) -> State {
+        require self.head < 6;
+        let head = self.head + 1;
+        Self {
+            ..self,
+            head,
+            floor: if head - 2 > self.floor { head - 2 } else { self.floor },
+            synced: false,
+        }
+    }
+
+    // A saved snapshot starts a history with nothing to replay.
+    action replace(self) -> State {
+        require self.head < 6 && self.epoch < 1;
+        let head = self.head + 1;
+        Self {
+            ..self,
+            head,
+            epoch: self.epoch + 1,
+            floor: head,
+            synced: false,
+        }
+    }
+
+    action catch_up(self) -> State {
+        require self.served() && self.cursor < self.head;
+        Self {
+            ..self,
+            cursor: self.head,
+            synced: true,
+        }
+    }
+
+    action current(self) -> State {
+        require self.cursor == self.head;
+        self
+    }
+
+    // Pruned or replaced history changes nothing the follower holds.
+    action stale(self) -> State {
+        require !self.served();
+        self
+    }
+
+    action refresh(self) -> State {
+        Self {
+            ..self,
+            cursor: self.head,
+            seen: self.epoch,
+            synced: true,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.edit(),
+            self.replace(),
+            self.catch_up(),
+            self.current(),
+            self.stale(),
+            self.refresh(),
+        }
+    }
+
+    fn consistent(self) -> Bool {
+        self.floor <= self.head
+        && self.head - self.floor <= 2
+        && self.cursor <= self.head
+        && self.seen <= self.epoch
+        && (self.seen < self.epoch ==> self.cursor < self.head)
+        && self.synced == (self.seen == self.epoch && self.cursor == self.head)
+    }
+
+    // Nothing goes back, and a follower moves only to the host's head.
+    fn forward(self, after: State) -> Bool {
+        self.head <= after.head
+        && self.epoch <= after.epoch
+        && self.floor <= after.floor
+        && self.seen <= after.seen
+        && (
+            after.cursor == self.cursor && after.seen == self.seen
+            || after.cursor == after.head && after.seen == after.epoch
+        )
+    }
+}
+
+model follower {
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent];
+    step_properties = [State::forward];
+}

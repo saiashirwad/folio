@@ -24,8 +24,10 @@ jobs:
       - run: pnpm check
       # Before the build: the tests must not depend on dist/.
       - run: pnpm test
+      - run: pnpm spock
       - run: pnpm build
       - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm spock:browser
       - run: pnpm smoke
       - run: pnpm smoke:visuals
       - run: pnpm smoke:jobs

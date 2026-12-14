@@ -15,6 +15,8 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 ## Checks
 
+Run `pnpm spock` for model checking and execution traces before building. Run `pnpm spock:browser` after building and installing Chromium. See [Verifying Folio with Spock](spock.md) for the models, their bounds and how to investigate failures.
+
 GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and the end-to-end browser workflows on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
 
 `pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. Effect UI and AI use experimental and unstable APIs, so those two diagnostics are disabled.

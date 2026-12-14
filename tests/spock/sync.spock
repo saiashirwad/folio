@@ -1,0 +1,291 @@
+// Folio sync: one browser's outbox against the host's revision history.
+//
+// The host numbers every commit and keeps a receipt for each change. An epoch
+// names one unbroken history: a restore starts another and may reuse revision
+// numbers. The browser shows its confirmed copy plus its queued changes, and
+// drops a queued change only once its own copy of that history includes it.
+
+type Change;
+
+// The changes this browser makes. The rest come from other writers.
+const MINE: Set<Change>;
+// How many revisions the host can replay before a reader needs a snapshot.
+const KEEP: Nat;
+const EPOCHS: Nat;
+const REVS: Nat;
+
+type Epoch = 0..EPOCHS;
+
+type Rev = 0..=REVS;
+
+type Receipt = Option<(Epoch, Rev)>;
+
+struct State {
+    // Host.
+    epoch: Epoch,
+    head: Rev,
+    // The journal replays every revision after this one.
+    floor: Rev,
+    log: Map<Change, Option<Rev>>,
+    // Browser storage: the outbox, oldest first. It outlives a tab.
+    queue: Seq<Change>,
+    // Tab memory.
+    open: Bool,
+    seen: Epoch,
+    cursor: Rev,
+    confirmed: Set<Change>,
+    receipt: Map<Change, Receipt>,
+    view: Set<Change>,
+}
+
+fn queued(q: Seq<Change>) -> Set<Change> {
+    {q[i] for i in 0..q.len()}
+}
+
+// The first queued change the host has not acknowledged to this tab.
+fn unsent(q: Seq<Change>, r: Map<Change, Receipt>) -> Option<Change> {
+    if q.len() == 0 {
+        None
+    } else if r[q.head()] == None {
+        Some(q.head())
+    } else {
+        unsent(q.tail(), r)
+    }
+}
+
+// Drops the acknowledged prefix. Only a read of the host's history retires, so
+// the tab's cursor has reached every receipt it still holds.
+fn retire(q: Seq<Change>, r: Map<Change, Receipt>) -> Seq<Change> {
+    if q.len() == 0 || r[q.head()] == None { q } else { retire(q.tail(), r) }
+}
+
+impl State {
+    fn held(self) -> Set<Change> {
+        {c for c: Change if self.log[c] != None}
+    }
+
+    fn replayable(self) -> Bool {
+        self.seen == self.epoch && self.cursor >= self.floor
+    }
+
+    // The revision that first included a change, or the one that would.
+    fn revision(self, c: Change) -> Rev {
+        match self.log[c] {
+            Some(at) => at,
+            None => self.head + 1,
+        }
+    }
+
+    // The host commits a change once. A repeat changes nothing.
+    fn commit(self, c: Change) -> State {
+        let at = self.revision(c);
+        Self {
+            ..self,
+            head: if at > self.head { at } else { self.head },
+            floor: if at - KEEP > self.floor { at - KEEP } else { self.floor },
+            log: self.log.update(c, Some(at)),
+        }
+    }
+
+    // The tab takes the host's snapshot. Receipts from another history go.
+    fn snapshot(self) -> State {
+        Self {
+            ..self,
+            open: true,
+            seen: self.epoch,
+            cursor: self.head,
+            confirmed: self.held(),
+            receipt:
+                {
+                    c -> match self.receipt[c] {
+                        Some(got) => if got.0 == self.epoch { Some(got) } else { None },
+                        None => None,
+                    } for c: Change
+                },
+        }
+    }
+
+    // Retires what the confirmed copy includes, then shows the rest over it.
+    fn settle(self) -> State {
+        let queue = retire(self.queue, self.receipt);
+        Self {
+            ..self,
+            queue: queue,
+            receipt: {c -> if c in queued(queue) { self.receipt[c] } else { None } for c: Change},
+            view: self.confirmed | queued(queue),
+        }
+    }
+
+    action init() -> State {
+        State {
+            epoch: 0,
+            head: 1,
+            floor: 1,
+            log: {c -> None for c: Change},
+            queue: [],
+            open: false,
+            seen: 0,
+            cursor: 0,
+            confirmed: {},
+            receipt: {c -> None for c: Change},
+            view: {},
+        }
+    }
+
+    // A tab opens on the host's snapshot and the stored outbox.
+    action load(self) -> State {
+        require !self.open;
+        self.snapshot().settle()
+    }
+
+    action close(self) -> State {
+        require self.open;
+        Self {
+            ..self,
+            open: false,
+            seen: 0,
+            cursor: 0,
+            confirmed: {},
+            receipt: {c -> None for c: Change},
+            view: {},
+        }
+    }
+
+    action submit(self, c: Change) -> State {
+        require self.open && c in MINE;
+        require !(c in self.view);
+        Self {
+            ..self,
+            queue: self.queue.push(c),
+            view: self.view | {c},
+        }
+    }
+
+    // The host answers with the revision that first included the change.
+    action post(self, c: Change) -> State {
+        require self.open && unsent(self.queue, self.receipt) == Some(c);
+        let host = self.commit(c);
+        Self {
+            ..host,
+            receipt: host.receipt.update(c, Some((host.epoch, host.revision(c)))),
+        }
+    }
+
+    // The host commits, and its answer never arrives.
+    action lose(self, c: Change) -> State {
+        require self.open && unsent(self.queue, self.receipt) == Some(c);
+        self.commit(c)
+    }
+
+    // The tab reads every revision after its cursor.
+    action pull(self) -> State {
+        require self.open && self.replayable();
+        let read = Self {
+            ..self,
+            cursor: self.head,
+            confirmed: self.held(),
+        };
+        read.settle()
+    }
+
+    // The tab's history is gone or pruned, so it takes a snapshot.
+    action resync(self) -> State {
+        require self.open && !self.replayable();
+        self.snapshot().settle()
+    }
+
+    action write(self, c: Change) -> State {
+        require !(c in MINE) && self.log[c] == None;
+        self.commit(c)
+    }
+
+    // A backup from before any change replaces the host's database.
+    action restore(self) -> State {
+        require self.epoch + 1 < EPOCHS;
+        Self {
+            ..self,
+            epoch: self.epoch + 1,
+            head: 1,
+            floor: 1,
+            log: {c -> None for c: Change},
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.load(),
+            self.close(),
+            self.pull(),
+            self.resync(),
+            self.restore(),
+            any c: Change { self.submit(c), self.post(c), self.lose(c), self.write(c) },
+        }
+    }
+
+    fn shows_confirmed_and_queued(self) -> Bool {
+        self.view == self.confirmed | queued(self.queue)
+        || !self.open && self.view == {} && self.confirmed == {}
+    }
+
+    // A cursor in the host's history is never ahead of it, and at its head the
+    // confirmed copy is the host's.
+    fn cursor_names_confirmed(self) -> Bool {
+        self.open
+        && self.seen == self.epoch
+        ==> self.cursor <= self.head && (self.cursor == self.head ==> self.confirmed == self.held())
+    }
+
+    // A receipt belongs to a queued change, and in the host's history it names
+    // the revision the host recorded.
+    fn receipts_are_true(self) -> Bool {
+        all c: Change {
+            match self.receipt[c] {
+                Some(got) => c in queued(self.queue)
+                && (got.0 == self.epoch ==> self.log[c] == Some(got.1)),
+                None => true,
+            }
+        }
+    }
+
+    // A change leaves the outbox only once the host holds it and the tab's
+    // confirmed copy includes it.
+    fn retired_only_when_confirmed(self, next: State) -> Bool {
+        all c in queued(self.queue) {
+            c in queued(next.queue) || next.log[c] != None && c in next.confirmed
+        }
+    }
+
+    // Retiring removes a prefix: what stays queued keeps its order.
+    fn outbox_keeps_order(self, next: State) -> Bool {
+        if next.queue.len() > self.queue.len() {
+            next.queue.len() == self.queue.len() + 1
+            && all i in 0..self.queue.len() {
+                next.queue[i] == self.queue[i]
+            }
+        } else {
+            let removed = self.queue.len() - next.queue.len();
+            all i in 0..next.queue.len() {
+                next.queue[i] == self.queue[i + removed]
+            }
+        }
+    }
+}
+
+model sync {
+    type Change = {a, b, w};
+    const MINE = {a, b};
+    const KEEP = 2;
+    const EPOCHS = 2;
+    const REVS = 4;
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::shows_confirmed_and_queued,
+        State::cursor_names_confirmed,
+        State::receipts_are_true,
+    ];
+    step_properties = [
+        State::retired_only_when_confirmed,
+        State::outbox_keeps_order,
+    ];
+}

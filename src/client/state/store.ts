@@ -2,7 +2,12 @@ import { Effect } from "effect";
 
 import type { Change } from "../../domain/changes.ts";
 import { addExample, type Example } from "../../domain/example.ts";
-import { applyDelta, indexTree, neighbor } from "../../domain/indexed.ts";
+import {
+  applyDelta,
+  indexTree,
+  neighbor,
+  visibleCursor,
+} from "../../domain/indexed.ts";
 import { setText } from "../../domain/markdown.ts";
 import { defaults, type Preferences } from "../../domain/preferences.ts";
 import { activities, type Activity } from "../../domain/prompt.ts";
@@ -130,7 +135,12 @@ export function createStore(
   const fields: Fields = {
     layout: preferences.layout,
     focus: session.focus,
-    active: session.active,
+    active: visibleCursor(
+      index,
+      session.focus,
+      session.active,
+      preferences.layout === "Focus"
+    ),
     keyboard: false,
     selected: [],
     editing: null,
@@ -312,6 +322,14 @@ export function createStore(
     toggle(id) {
       const b = tree.blocks[id];
       if (!b || (id === fields.focus && !b.summary)) return;
+      // The mounted editor owns its draft. Do not unmount it behind a fold.
+      if (
+        !b.collapsed &&
+        fields.editing &&
+        fields.editing !== id &&
+        path(fields.editing).includes(id)
+      )
+        return;
       if (path(fields.active).includes(id)) activate(id);
       change((t) => {
         t.edit(id).collapsed = !b.collapsed;
@@ -372,7 +390,7 @@ export function createStore(
     },
     remove(id) {
       const p = index.parent.get(id);
-      if (!p || id === fields.focus) return;
+      if (!p || path(fields.focus).includes(id)) return;
       const removed = visible(tree, id, true);
       if (removed.some((k) => tree.blocks[k]?.state === "running")) {
         ports.alert("Stop running requests in this branch before deleting it.");
@@ -633,7 +651,15 @@ export function createStore(
       applyDelta(index, { put, del, roots: next.roots });
       revision++;
       touched(true);
-      set(settled);
+      set({
+        focus: settled.focus,
+        active: visibleCursor(
+          index,
+          settled.focus,
+          settled.active,
+          fields.layout === "Focus"
+        ),
+      });
     },
   };
   const actions = Object.fromEntries(
