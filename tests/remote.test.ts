@@ -86,6 +86,7 @@ exec sleep 20
       )
         await sleep(50);
       assert.match(log, port ? /Phone gateway:/ : /gateway unavailable/);
+      if (port) assert.ok(log.includes("pair --port " + address.port));
       const code = (from = origin) =>
         fetch(origin + "/pair-code", {
           method: "POST",
@@ -115,8 +116,12 @@ async function until(done: () => boolean) {
 test("a paired phone stays paired when Serve drops and reconnects", async (t) => {
   const tmp = mkdtempSync(join(tmpdir(), "folio-reconnect-"));
   const path = process.env.PATH;
-  t.after(() => {
+  const store = workspace(tmp, tmp);
+  const runs = createRuns(tmp);
+  t.after(async () => {
     process.env.PATH = path;
+    await Effect.runPromise(runs.shutdown());
+    store.close();
     rmSync(tmp, { recursive: true, force: true });
   });
   // The first Serve exits once "drop" exists. The retry stays up.
@@ -143,8 +148,8 @@ fi
   process.env.PATH = tmp + ":" + path;
   const gateway = remote({
     project: tmp,
-    store: workspace(tmp, tmp),
-    runs: createRuns(tmp),
+    store,
+    runs,
   });
   const targets = () =>
     existsSync(join(tmp, "targets"))
@@ -174,19 +179,22 @@ fi
   await Effect.runPromise(
     Effect.gen(function* () {
       yield* Effect.forkScoped(gateway.serve);
-      const cookie = yield* Effect.promise(async () => {
+      const { cookie, unused } = yield* Effect.promise(async () => {
         await until(() => !!gateway.pairCode() && targets().length === 1);
         const paired = await send("/pair", "", gateway.pairCode()!.code);
         assert.equal(paired.status, 303);
         assert.equal((await send("/project", paired.cookie)).status, 200);
+        const pendingCode = gateway.pairCode()!.code;
         writeFileSync(join(tmp, "drop"), "");
-        await until(() => !gateway.pairCode());
-        await sleep(100);
-        return paired.cookie!;
+        return { cookie: paired.cookie!, unused: pendingCode };
       });
-      yield* TestClock.adjust("30 seconds");
+      for (let i = 0; i < 100 && targets().length < 2; i++) {
+        yield* TestClock.adjust("30 seconds");
+        yield* Effect.promise(() => sleep(25));
+      }
       yield* Effect.promise(async () => {
-        await until(() => !!gateway.pairCode() && targets().length === 2);
+        assert.equal(targets().length, 2);
+        assert.equal((await send("/pair", "", unused)).status, 403);
         assert.equal((await send("/project", cookie)).status, 200);
         assert.equal((await send("/project")).status, 401);
       });

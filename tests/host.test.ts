@@ -149,6 +149,8 @@ test("only a paired device can read or change a private workspace", async (t) =>
     assert.equal((await send("/changes", invalid, cookie)).status, 400);
   }
   const logs = t.mock.method(console, "error", () => {});
+  assert.equal((await send("//")).status, 400);
+  assert.equal(logs.mock.calls.length, 0);
   const fail = () => {
     throw Error("Simulated storage failure");
   };

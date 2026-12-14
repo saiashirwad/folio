@@ -145,6 +145,7 @@ const serve = Command.make(
       const child = yield* ChildProcess.make(bin, args, {
         env,
         detached: false,
+        forceKillAfter: "10 seconds",
         stdin: "inherit",
         stdout: "inherit",
         stderr: "inherit",
@@ -261,7 +262,7 @@ const pair = Command.make(
           method: "POST",
           headers: { Origin: origin, "Content-Type": "application/json" },
           body: "{}",
-          signal,
+          signal: AbortSignal.any([signal, AbortSignal.timeout(10000)]),
         });
         return { status: result.status, body: await result.text() };
       },

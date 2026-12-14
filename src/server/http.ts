@@ -14,7 +14,11 @@ import { routeBlock } from "../domain/routes.ts";
 import { readImage } from "./image.ts";
 import type { pairing } from "./pair.ts";
 import { createRuns } from "./runs.ts";
-import { InvalidTree, type workspace } from "./workspace.ts";
+import {
+  InvalidStoredWorkspace,
+  InvalidTree,
+  type workspace,
+} from "./workspace.ts";
 
 const types: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
@@ -93,7 +97,9 @@ export function http({
     try {
       if (req.headers.host !== host)
         return json({ error: "Invalid host" }, 403);
-      const url = new URL(req.url || "/", origin);
+      const url = URL.parse(req.url || "/", origin);
+      if (!url || url.origin !== origin || req.url?.startsWith("//"))
+        return json({ error: "Invalid request target" }, 400);
       const route = url.pathname;
       if (req.method === "GET" && publicFiles.includes(route))
         return await file(res, route.slice(1));
@@ -266,7 +272,11 @@ export function http({
       console.error(
         "Folio request failed",
         req.method,
-        e instanceof Error ? e.name : "Unknown error",
+        e instanceof InvalidStoredWorkspace
+          ? e.message
+          : e instanceof Error
+            ? e.name
+            : "Unknown error",
         (e as NodeJS.ErrnoException)?.code,
         e instanceof Error
           ? e.stack?.split("\n").find((line) => line.startsWith("    at "))

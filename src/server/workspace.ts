@@ -13,6 +13,11 @@ import { promptFor } from "../domain/prompt.ts";
 import { runSettings, type Tree } from "../domain/tree.ts";
 import { Workspace } from "../domain/workspace.ts";
 export class InvalidTree extends Error {}
+export class InvalidStoredWorkspace extends Error {
+  constructor(cause: unknown) {
+    super("Invalid stored workspace", { cause });
+  }
+}
 // Reject broken references, duplicate parents and cycles before replacing the saved tree.
 function validate(value: unknown): { tree: Tree; revision: number } {
   const { tree, revision } = Schema.decodeUnknownSync(Workspace.save)(value);
@@ -77,7 +82,7 @@ export function workspace(
           tree: JSON.parse(String(row.tree)),
         });
       } catch (cause) {
-        throw new Error("Invalid stored workspace", { cause });
+        throw new InvalidStoredWorkspace(cause);
       }
     }
     return cache;

@@ -1,4 +1,5 @@
 import { once } from "node:events";
+import { fileURLToPath } from "node:url";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { Effect, Schema, Schedule, Stream } from "effect";
@@ -25,7 +26,8 @@ const serveStatus = Schema.fromJsonString(
 );
 
 export function remote(
-  options: Pick<Parameters<typeof http>[0], "project" | "runs" | "store">
+  options: Pick<Parameters<typeof http>[0], "project" | "runs" | "store">,
+  localPort = 4317
 ) {
   // Outlives gateway retries, so paired phones keep their cookie until Folio restarts.
   const auth = pairing();
@@ -61,6 +63,7 @@ export function remote(
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
         url = undefined;
+        auth.revokeCode();
         gateway.close();
         gateway.closeAllConnections();
       })
@@ -78,10 +81,9 @@ export function remote(
       { stdout: "inherit", stderr: "inherit", forceKillAfter: "2 seconds" }
     );
     url = origin;
+    const cli = fileURLToPath(new URL("../../cli.ts", import.meta.url));
     console.log(
-      "Phone gateway: " +
-        origin +
-        ". Open Folio on the Mac first. Run node cli.ts pair to get a code."
+      `Phone gateway: ${origin}. Open Folio on the computer first. Run node "${cli}" pair --port ${localPort} to get a code.`
     );
     if (process.stdin.isTTY && process.stdout.isTTY) {
       const show = () =>

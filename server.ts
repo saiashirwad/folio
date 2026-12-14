@@ -14,7 +14,7 @@ const project = resolve(process.env.FOLIO_PROJECT || process.cwd());
 const runs = createRuns(project);
 const phone = process.argv.includes("--phone");
 const store = workspace(project);
-const gateway = phone ? remote({ project, store, runs }) : undefined;
+const gateway = phone ? remote({ project, store, runs }, port) : undefined;
 const local = http({
   project,
   origin,

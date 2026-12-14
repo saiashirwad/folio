@@ -10,6 +10,9 @@ export function pairing() {
   }
   return {
     rotate,
+    revokeCode() {
+      code = "";
+    },
     accept(value: string) {
       if (
         !code ||
