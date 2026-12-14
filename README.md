@@ -15,8 +15,9 @@ Set up https://github.com/saiashirwad/folio on this computer.
 
 1. Reuse the existing Folio checkout if present. Otherwise clone it into
    an unused directory. Preserve local edits and tell me the checkout path.
-2. Check for Git, Node.js 24.22+ or 26, pnpm 11 and Bun 1.4+. Use my
-   existing version manager where possible. Read the checkout's README.
+2. Check for Git, Node.js 24.22+ or 26 and pnpm 11. Use my existing
+   version manager where possible. Read the checkout's README. Bun 1.4+
+   is optional: without it, replace bun with node in the commands below.
 3. From the checkout, run pnpm install --frozen-lockfile, pnpm build,
    then pnpm check. Resolve setup errors without changing the app.
 4. Use the Folio checkout as the project unless I named another folder.
@@ -38,7 +39,7 @@ Set up https://github.com/saiashirwad/folio on this computer.
 
 ## Run locally
 
-You’ll need Git, Node.js 24.22+ or 26, pnpm 11 and Bun 1.4+. Bun runs the CLI. Node runs the server.
+You’ll need Git, Node.js 24.22+ or 26 and pnpm 11. Node runs the server. The CLI runs on Bun 1.4+ or Node: without Bun, type `node cli.ts` wherever these docs say `bun cli.ts`.
 
 ```sh
 git clone https://github.com/saiashirwad/folio.git

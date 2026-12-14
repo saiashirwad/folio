@@ -101,6 +101,53 @@ try {
   await page.getByRole("button", { name: /Forget/ }).click();
   await page.reload();
   assert.equal(await page.locator("#recent").isVisible(), false);
+
+  // The private launch page is accepted as an address. Only its host is saved.
+  const saved = () =>
+    page.evaluate(() => localStorage.getItem("folio:servers"));
+  await address.fill(destination);
+  await page.getByRole("checkbox").check();
+  await address.press("Enter");
+  await page.waitForURL(destination);
+  await page.goto(site);
+  assert.equal(await saved(), JSON.stringify([host + ":8443"]));
+
+  // A damaged list starts empty, and remembering an address replaces it.
+  await page.evaluate(() => localStorage.setItem("folio:servers", "{damaged"));
+  await page.reload();
+  assert.equal(await page.locator("#recent").isVisible(), false);
+  await address.fill(host + ":10000");
+  await page.getByRole("checkbox").check();
+  await address.press("Enter");
+  await page.waitForURL(alternate);
+  await page.goto(site);
+  assert.equal(await saved(), JSON.stringify([host + ":10000"]));
+
+  // A failed save stays on the page. Without Remember the address still opens.
+  await page.evaluate(() => {
+    Storage.prototype.setItem = () => {
+      throw Error("full");
+    };
+  });
+  await address.fill(host + ":8443");
+  await page.getByRole("checkbox").check();
+  await address.press("Enter");
+  await page.getByRole("alert").getByText("storage is unavailable").waitFor();
+  assert.equal(page.url(), site);
+  await page.getByRole("checkbox").uncheck();
+  await address.press("Enter");
+  await page.waitForURL(destination);
+
+  await page.addInitScript(() => {
+    Storage.prototype.getItem = () => {
+      throw Error("blocked");
+    };
+  });
+  await page.goto(site);
+  assert.equal(await page.getByRole("checkbox").isDisabled(), true);
+  await address.fill(host + ":8443");
+  await address.press("Enter");
+  await page.waitForURL(destination);
   assert.deepEqual(
     requests.filter((r) => !r.startsWith("GET " + site) || r.includes(host)),
     [
@@ -111,10 +158,14 @@ try {
       destination,
       alternate,
       alternate,
+      destination,
+      alternate,
+      destination,
+      destination,
     ].map((url) => "GET " + url)
   );
   console.log(
-    "Private navigation, validation, opt-in address storage and removal passed"
+    "Private navigation, validation, opt-in address storage, recovery and removal passed"
   );
 } finally {
   await browser.close();

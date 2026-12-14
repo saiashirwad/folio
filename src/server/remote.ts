@@ -27,9 +27,10 @@ const serveStatus = Schema.fromJsonString(
 export function remote(
   options: Pick<Parameters<typeof http>[0], "project" | "runs" | "store">
 ) {
-  let current: { url: string; auth: ReturnType<typeof pairing> } | undefined;
-  const pairCode = () =>
-    current && { url: current.url, code: current.auth.rotate() };
+  // Outlives gateway retries, so paired phones keep their cookie until Folio restarts.
+  const auth = pairing();
+  let url: string | undefined;
+  const pairCode = () => (url ? { url, code: auth.rotate() } : undefined);
   const connect = Effect.gen(function* () {
     const check = yield* ChildProcess.make("tailscale", ["status", "--json"], {
       stderr: "ignore",
@@ -55,12 +56,11 @@ export function remote(
     );
     if (!port)
       return yield* Effect.fail(Error("No available Folio HTTPS port"));
-    const url = "https://" + name + ":" + port;
-    const auth = pairing();
-    const gateway = http({ ...options, origin: url, auth });
+    const origin = "https://" + name + ":" + port;
+    const gateway = http({ ...options, origin, auth });
     yield* Effect.addFinalizer(() =>
       Effect.sync(() => {
-        current = undefined;
+        url = undefined;
         gateway.close();
         gateway.closeAllConnections();
       })
@@ -77,11 +77,11 @@ export function remote(
       ["serve", "--https=" + port, "http://127.0.0.1:" + address.port],
       { stdout: "inherit", stderr: "inherit", forceKillAfter: "2 seconds" }
     );
-    current = { url, auth };
+    url = origin;
     console.log(
       "Phone gateway: " +
-        url +
-        ". Open Folio on the Mac first. Run bun cli.ts pair to get a code."
+        origin +
+        ". Open Folio on the Mac first. Run node cli.ts pair to get a code."
     );
     if (process.stdin.isTTY && process.stdout.isTTY) {
       const show = () =>

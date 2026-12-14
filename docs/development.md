@@ -9,7 +9,7 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 - `src/domain` contains contracts, tree operations, Markdown import, migration and prompt assembly.
 - `src/client/state` holds device-independent session state and actions.
 - `src/client/web` binds React to that state and implements the browser view, local persistence and sync.
-- `src/cli` contains the Bun commands and macOS LaunchAgent configuration.
+- `src/cli` contains the CLI commands, which run on Bun or Node, and the macOS LaunchAgent configuration.
 - `src/server` contains the CLI runner, HTTP handlers, pairing and the SQLite workspace with its job queue. The root server entry selects local or phone mode.
 - `public` holds the manifest, icons, pairing form and network-only service worker. Private responses never enter a service worker cache.
 
@@ -19,7 +19,9 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 Run `pnpm smoke:stress` after building to exercise 500 sessions, 32 levels of replies, storage recovery and the examples in a disposable workspace.
 
-Run `pnpm check`, `pnpm test` and `pnpm build`. For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and run `pnpm smoke:phone` and `pnpm smoke:jobs` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.
+Run `pnpm check`, `pnpm test` and `pnpm build`. `pnpm test` needs no build or Bun. CLI tests also run under Bun when it is installed. The test that loads a real LaunchAgent is off by default. On macOS, after building, run `FOLIO_TEST_LAUNCHD=1 node --test tests/cli.test.ts` to install, restart and remove a disposable `dev.folio.test.*` service.
+
+For browser tests, install Chromium with `pnpm exec playwright install chromium` or set CHROME to an existing executable. Run `pnpm smoke` and `pnpm smoke:visuals` against a local server using this repo as its project and run `pnpm smoke:phone` and `pnpm smoke:jobs` after building. The phone test needs OpenSSL and uses disposable local HTTPS with two browser contexts. It does not change Tailscale settings. Model requests in the reading workflow are intercepted. Runner tests use fake CLIs with real temporary Git repositories.
 
 ## Folio Connect
 

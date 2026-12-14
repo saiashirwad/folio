@@ -12,15 +12,21 @@ address.oninput = () => {
   error.hidden = true;
 };
 let hosts = new Set<string>();
+let stored: string | null = null;
 try {
-  const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "[]");
+  stored = localStorage.getItem(key);
+} catch {
+  remember.disabled = true;
+}
+try {
+  const saved: unknown = JSON.parse(stored ?? "[]");
   if (Array.isArray(saved))
     for (const item of saved) {
       const host = typeof item === "string" && tailnetHost(item);
       if (host) hosts.add(host);
     }
 } catch {
-  remember.disabled = true;
+  // A damaged list starts over. The next save replaces it.
 }
 
 function save(next: Set<string>) {
