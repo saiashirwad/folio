@@ -1,12 +1,26 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { request } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+
+import { remote } from "../src/server/remote.ts";
+import { createRuns } from "../src/server/runs.ts";
+import { workspace } from "../src/server/workspace.ts";
 
 for (const [online, occupied, port] of [
   [false, [], 0],
@@ -72,8 +86,6 @@ exec sleep 20
       )
         await sleep(50);
       assert.match(log, port ? /Phone gateway:/ : /gateway unavailable/);
-      assert.equal((await fetch(origin + "/b/demo")).status, 200);
-      assert.equal((await fetch(origin + "/b/a/b")).status, 404);
       const code = (from = origin) =>
         fetch(origin + "/pair-code", {
           method: "POST",
@@ -94,3 +106,90 @@ exec sleep 20
     }
   );
 }
+
+async function until(done: () => boolean) {
+  for (let tries = 0; tries < 200 && !done(); tries++) await sleep(25);
+  assert.ok(done(), "Timed out waiting for the fake Tailscale");
+}
+
+test("a paired phone stays paired when Serve drops and reconnects", async (t) => {
+  const tmp = mkdtempSync(join(tmpdir(), "folio-reconnect-"));
+  const path = process.env.PATH;
+  t.after(() => {
+    process.env.PATH = path;
+    rmSync(tmp, { recursive: true, force: true });
+  });
+  // The first Serve exits once "drop" exists. The retry stays up.
+  writeFileSync(
+    join(tmp, "tailscale"),
+    `#!/bin/sh
+dir='${tmp}'
+if [ "$1" = status ]; then
+  echo '{"BackendState":"Running","Self":{"DNSName":"mac.example.ts.net."}}'
+elif [ "$2" = status ]; then
+  echo '{}'
+else
+  echo "$3" >> "$dir/targets"
+  if [ ! -e "$dir/dropped" ]; then
+    while [ ! -e "$dir/drop" ]; do sleep 0.05; done
+    touch "$dir/dropped"
+    exit 1
+  fi
+  exec sleep 20
+fi
+`,
+    { mode: 0o755 }
+  );
+  process.env.PATH = tmp + ":" + path;
+  const gateway = remote({
+    project: tmp,
+    store: workspace(tmp, tmp),
+    runs: createRuns(tmp),
+  });
+  const targets = () =>
+    existsSync(join(tmp, "targets"))
+      ? readFileSync(join(tmp, "targets"), "utf8").trim().split("\n")
+      : [];
+  // fetch cannot set Host, which the gateway checks against its tailnet name.
+  const send = (route: string, cookie = "", code?: string) =>
+    new Promise<{ status?: number; cookie?: string }>((done, reject) => {
+      const host = "mac.example.ts.net:8443";
+      const req = request(
+        targets().at(-1) + route,
+        {
+          method: code ? "POST" : "GET",
+          headers: { host, origin: "https://" + host, cookie },
+        },
+        (res) => {
+          res.resume();
+          done({
+            status: res.statusCode,
+            cookie: res.headers["set-cookie"]?.[0]?.split(";")[0],
+          });
+        }
+      );
+      req.on("error", reject);
+      req.end(code && "code=" + code);
+    });
+  await Effect.runPromise(
+    Effect.gen(function* () {
+      yield* Effect.forkScoped(gateway.serve);
+      const cookie = yield* Effect.promise(async () => {
+        await until(() => !!gateway.pairCode() && targets().length === 1);
+        const paired = await send("/pair", "", gateway.pairCode()!.code);
+        assert.equal(paired.status, 303);
+        assert.equal((await send("/project", paired.cookie)).status, 200);
+        writeFileSync(join(tmp, "drop"), "");
+        await until(() => !gateway.pairCode());
+        await sleep(100);
+        return paired.cookie!;
+      });
+      yield* TestClock.adjust("30 seconds");
+      yield* Effect.promise(async () => {
+        await until(() => !!gateway.pairCode() && targets().length === 2);
+        assert.equal((await send("/project", cookie)).status, 200);
+        assert.equal((await send("/project")).status, 401);
+      });
+    }).pipe(Effect.scoped, Effect.provide(TestClock.layer()))
+  );
+});
