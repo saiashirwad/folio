@@ -50,6 +50,11 @@ export function Composer({ v }: { v: ViewProps }) {
         actions.cancel();
       }}
     >
+      {c.recovered && (
+        <small role="status">
+          The original block was removed. Your draft is here as a new topic.
+        </small>
+      )}
       {c.playground &&
         (c.playground.values.length ? (
           <details className="snapshot">

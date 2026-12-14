@@ -912,7 +912,8 @@ li.running > .kids > .guide::before {
   pointer-events: none;
 }
 .row:hover > .tools,
-.row:focus-within > .tools {
+.row:focus-within > .tools,
+.tools:has([aria-expanded="true"]) {
   opacity: 1;
   pointer-events: auto;
 }
@@ -939,7 +940,9 @@ li.running > .kids > .guide::before {
 .row.selected > .tools {
   opacity: 1;
 }
-.row.selected:not(:hover):not(:focus-within) > .tools > :not(.check) {
+.row.selected:not(:hover):not(:focus-within)
+  > .tools:not(:has([aria-expanded="true"]))
+  > :not(.check) {
   display: none;
 }
 
@@ -1363,7 +1366,8 @@ main:has(.row.active) .row[data-kind="answer"].active > .dot {
   box-shadow: 0 1px 4px #0001;
 }
 @media (hover: hover) {
-  .row[data-kind="answer"]:not(:hover, :focus-within, .selected) .tools {
+  .row[data-kind="answer"]:not(:hover, :focus-within, .selected)
+    .tools:not(:has([aria-expanded="true"])) {
     visibility: hidden;
   }
 }

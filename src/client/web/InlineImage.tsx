@@ -1,6 +1,8 @@
 import { ImageDown, ImageOff } from "lucide-react";
 import { useState } from "react";
 
+import { imagePath } from "../../domain/markdown.ts";
+
 import "./image.css";
 
 // A project path loads through the host. An HTTPS address waits for the reader. Nothing else loads.
@@ -12,11 +14,7 @@ function source(src: string) {
       : undefined;
   }
   if (!src || src.startsWith("/")) return;
-  try {
-    return {
-      src: "/image?path=" + encodeURIComponent(decodeURIComponent(src)),
-    };
-  } catch {}
+  return { src: "/image?path=" + encodeURIComponent(imagePath(src)) };
 }
 
 export default function InlineImage({

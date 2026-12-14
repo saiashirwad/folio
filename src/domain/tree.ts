@@ -68,6 +68,7 @@ export function siblingIds(
     );
   return tree.blocks[parent].children.filter((id) => {
     const peer = tree.blocks[id];
+    if (!peer) return false;
     if (block.heading) return !!peer.heading;
     if (block.kind === "question") return peer.kind === "question";
     return true;
@@ -86,8 +87,9 @@ export function visible(
 ) {
   const list: string[] = [];
   function visit(id: string) {
-    list.push(id);
     const b = tree.blocks[id];
+    if (!b) return;
+    list.push(id);
     if (single && id !== focus && b.kind === "question") return;
     if (includeFolded || !b.collapsed || (id === focus && !b.summary))
       b.children.forEach(visit);
@@ -143,7 +145,7 @@ export function playgroundLinks(tree: Tree) {
     if (!source.children.length || !isPlayground(source)) continue;
     for (const id of source.children) {
       const q = tree.blocks[id];
-      if (q.playground?.mode !== "revise") continue;
+      if (q?.playground?.mode !== "revise") continue;
       // Follow headings and list items, stopping at nested questions.
       for (const child of visible(tree, q.id, true, true)) {
         const b = tree.blocks[child];

@@ -44,7 +44,8 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
     !composing &&
     v.editing !== id &&
     v.blocks[b.children[0]]?.kind === "answer";
-  const compact = canHide && !revealed && !selected;
+  const compact =
+    canHide && !revealed && !selected && !(v.keyboard && v.active === id);
   const cls = [
     compact && "compact-prompt",
     "row",
@@ -112,7 +113,7 @@ function Row({ id, v, depth }: { id: string; v: ViewProps; depth: number }) {
                 return;
               }
               actions.activate(id);
-              reveal(!revealed);
+              reveal(compact);
             }}
           >
             <MessageCircle />
@@ -258,6 +259,7 @@ export function Kids({
         )}
         {b.children.map((c) => {
           const child = v.blocks[c];
+          if (!child) return null;
           const deeper =
             child.kind === "question" ||
             child.kind === "note" ||

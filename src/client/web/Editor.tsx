@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 
+import { isStructured } from "../../domain/markdown.ts";
 import type { ViewProps } from "../react.ts";
 import { useGrow } from "./helpers.ts";
 
@@ -40,11 +41,15 @@ export function Editor({
       aria-label={title ? "Edit title" : "Edit block"}
       placeholder={title ? "Untitled" : ""}
       onChange={(e) => setValue(e.target.value)}
-      onBlur={() => handled.current || actions.edit(id, value)}
+      onBlur={(e) => {
+        // A blank field keeps focus when only the window blurs, as for the browser's
+        // Back button. Leaving it open lets navigation drop the unused block.
+        if (document.activeElement === e.currentTarget && !value.trim()) return;
+        if (!handled.current) actions.edit(id, value);
+      }}
       onKeyDown={(e) => {
         if (e.nativeEvent.isComposing) return;
-        const structured =
-          /^\s*(```|~~~|\$\$|\\\[|\|)|\n\s*\|? *:?-+:? *\|/.test(value);
+        const structured = isStructured(value);
         if (structured && e.key === "Enter") {
           if (e.ctrlKey || e.metaKey) {
             e.preventDefault();

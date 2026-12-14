@@ -8,8 +8,10 @@ export function bindRouter({ registry, actions }: Store) {
     const id = routeBlock(location.pathname);
     if (id && Object.hasOwn(registry.get(treeAtom).blocks, id)) {
       if (id !== registry.get(focusAtom)) {
-        if (document.activeElement instanceof HTMLTextAreaElement)
-          document.activeElement.blur();
+        // Commit typed text. A blank editor is left for zoom to drop.
+        const field = document.activeElement;
+        if (field instanceof HTMLTextAreaElement && field.value.trim())
+          field.blur();
         actions.zoom(id);
       }
       return;
@@ -29,6 +31,11 @@ export function bindRouter({ registry, actions }: Store) {
   window.addEventListener("popstate", read);
   registry.subscribe(focusAtom, (id) => {
     const path = blockPath(id);
-    if (location.pathname !== path) history.pushState(null, "", path);
+    if (location.pathname === path) return;
+    // The view moved because its block is gone: that address is not worth keeping.
+    const from = routeBlock(location.pathname);
+    if (from && !Object.hasOwn(registry.get(treeAtom).blocks, from))
+      history.replaceState(null, "", path);
+    else history.pushState(null, "", path);
   });
 }

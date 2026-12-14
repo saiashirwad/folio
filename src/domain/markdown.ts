@@ -1,11 +1,11 @@
-import type { Nodes, RootContent } from "mdast";
+import type { Heading, Nodes, RootContent } from "mdast";
 import gfm from "remark-gfm";
 import math from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
 import { mathMarkdown } from "./math.ts";
-import { insert, type Tree } from "./tree.ts";
+import { insert, type Block, type Tree } from "./tree.ts";
 
 export const markdownPlugins = [gfm, math];
 const markdownParser = unified().use(remarkParse).use(markdownPlugins);
@@ -24,6 +24,68 @@ export function fencedCode(info: string, source: string) {
     length = Math.max(length, run[0].length + 1);
   const fence = "`".repeat(length);
   return fence + info + "\n" + source + "\n" + fence;
+}
+
+// Markdown where Enter and Tab belong to the text: a fence, display math or a
+// table on any line, including inside a quote or list item.
+export const isStructured = (markdown: string) =>
+  /^(?:[ \t]*(?:>|[-+*]|\d+[.)]))*[ \t]*(?:```|~~~|\$\$|\\\[|\|)|\n\s*\|? *:?-+:? *\|/m.test(
+    markdown
+  );
+
+// Markdown leaves "%" alone before any two letters or digits, so decode only
+// real escapes and keep a literal one, as in "50%off.png".
+export const imagePath = (src: string) =>
+  src.replace(/(?:%[0-9a-f]{2})+/gi, (escapes) => {
+    try {
+      return decodeURIComponent(escapes);
+    } catch {
+      return escapes;
+    }
+  });
+
+// The inline content of a heading, without ATX or setext markers.
+function headingText(markdown: string, { children }: Heading) {
+  if (!children.length) return "";
+  return markdown
+    .slice(
+      children[0].position!.start.offset,
+      children.at(-1)!.position!.end.offset
+    )
+    .replace(/\s*\n\s*/g, " ");
+}
+const isDefinition = (node: RootContent) =>
+  node.type === "definition" || node.type === "footnoteDefinition";
+
+// A block is a section heading only when that heading is all it shows.
+function singleHeading(markdown: string) {
+  markdown = prepareMarkdown(markdown);
+  const nodes = markdownParser.parse(markdown).children;
+  const [head, second] = nodes.filter((node) => !isDefinition(node));
+  if (head?.type !== "heading" || second || !head.children.length) return;
+  const definitions = nodes
+    .filter(isDefinition)
+    .map((node) =>
+      markdown.slice(node.position!.start.offset, node.position!.end.offset)
+    );
+  return {
+    heading: head.depth,
+    text: [headingText(markdown, head), ...definitions].join("\n\n"),
+  };
+}
+
+// Store new Markdown in a block. Text without heading markers keeps `level`,
+// the block's current one, only while the whole block still reads as that heading.
+export function setText(block: Block, markdown: string, level?: number) {
+  const own = singleHeading(markdown);
+  const heading =
+    own?.heading ??
+    (level && singleHeading("#".repeat(level) + " " + markdown)
+      ? level
+      : undefined);
+  block.text = own?.text ?? markdown;
+  if (heading) block.heading = heading;
+  else delete block.heading;
 }
 
 // The opening prompt stays intact for follow-ups, search and retries.
@@ -61,12 +123,12 @@ export function finishAnswer(
       return;
     }
     block.previous = { text: source, heading: block.heading };
-    block.text = source.slice(0, start) + replacement + source.slice(end);
-    if (
-      !passage &&
-      (mode === "summarize" || /^(?:```|~~~|#|\|)/.test(replacement))
-    )
-      delete block.heading;
+    // A summary of a whole block is prose, not the old title.
+    setText(
+      block,
+      source.slice(0, start) + replacement + source.slice(end),
+      passage || mode === "rewrite" ? block.heading : undefined
+    );
     delete block.summary;
     return;
   }
@@ -140,13 +202,11 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     );
   }
   function append(node: RootContent, owner: string) {
-    if (node.type === "definition" || node.type === "footnoteDefinition")
-      return;
+    if (isDefinition(node)) return;
     if (node.type === "list") {
       node.children.forEach((item, i) => {
         const [first, ...rest] = item.children.filter(
-          (child) =>
-            child.type !== "definition" && child.type !== "footnoteDefinition"
+          (child) => !isDefinition(child)
         );
         const b = first ? add(first, owner) : insert(tree, "answer", "", owner);
         b.marker = node.ordered ? String((node.start ?? 1) + i) + "." : "•";
@@ -162,14 +222,11 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     if (node.type === "heading") {
       while (headings.length && headings.at(-1)!.level >= node.depth)
         headings.pop();
-      // The inline content, without ATX or setext markers.
-      const text = node.children.length
-        ? markdown.slice(
-            node.children[0].position!.start.offset,
-            node.children.at(-1)!.position!.end.offset
-          )
-        : "";
-      const b = add(node, headings.at(-1)?.id || parent, text);
+      const b = add(
+        node,
+        headings.at(-1)?.id || parent,
+        headingText(markdown, node)
+      );
       b.heading = node.depth;
       headings.push({ level: node.depth, id: b.id });
     } else append(node, headings.at(-1)?.id || parent);

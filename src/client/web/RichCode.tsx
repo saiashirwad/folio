@@ -2,6 +2,7 @@ import { Effect } from "effect";
 import { Code2, ChartNoAxesCombined } from "lucide-react";
 import React, { useState, useEffect, useLayoutEffect, useRef } from "react";
 
+import { themeSvg } from "../../domain/svg.ts";
 import { useAtomValue } from "../react.ts";
 import { paletteAtom } from "../state/themes.ts";
 import { Interactive } from "./Interactive.tsx";
@@ -40,33 +41,10 @@ function Diagram({
   useEffect(() => {
     // Keep both hand-authored and Pele-generated SVG outside the app DOM.
     const drawing = svg
-      ? Effect.succeed(
-          Object.entries({ ...palette, bg: paper, surface: paper }).reduce(
-            (markup, [role, value]) =>
-              markup.replaceAll("var(--" + role + ")", value),
-            source
-          )
-        )
+      ? Effect.succeed(source)
       : Effect.tryPromise(async () => {
           const { render } = await import("pele");
-          // An SVG loaded as an image cannot inherit the surrounding CSS.
-          const { ink, dim, side, agent, surface } = palette;
-          const colors = {
-            bg: paper,
-            fg: ink,
-            muted: dim,
-            line: ink,
-            surface: side,
-            "surface-alt": surface,
-            border: dim,
-            accent: agent,
-            "series-1": agent,
-            "series-2": palette.you,
-          };
-          const vars = Object.entries(colors)
-            .map(([k, value]) => "--pele-" + k + ":" + value + ";")
-            .join("");
-          return render(source).svg.replace('style="', 'style="' + vars);
+          return render(source).svg;
         });
     const controller = new AbortController();
     Effect.runFork(
@@ -75,7 +53,9 @@ function Diagram({
         onSuccess: (markup) =>
           setPicture(
             "data:image/svg+xml;charset=utf-8," +
-              encodeURIComponent(markup.toWellFormed())
+              encodeURIComponent(
+                themeSvg(markup, palette, paper).toWellFormed()
+              )
           ),
       }),
       { signal: controller.signal }
