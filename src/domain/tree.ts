@@ -37,14 +37,25 @@ export function path(tree: Tree, id: string) {
   return ids;
 }
 // A heading opens a whole section. Skip loose body blocks between sections.
-export function adjacentBlocks(tree: Tree, parent: string, focus: string) {
+export function siblingIds(
+  tree: Tree,
+  parent: string | undefined,
+  focus: string
+) {
   const block = tree.blocks[focus];
-  const peers = tree.blocks[parent].children.filter((id) => {
+  if (!parent)
+    return tree.roots.filter(
+      (id) => !!tree.blocks[id].archived === !!block.archived
+    );
+  return tree.blocks[parent].children.filter((id) => {
     const peer = tree.blocks[id];
     if (block.heading) return !!peer.heading;
     if (block.kind === "question") return peer.kind === "question";
     return true;
   });
+}
+export function adjacentBlocks(tree: Tree, parent: string, focus: string) {
+  const peers = siblingIds(tree, parent, focus);
   const index = peers.indexOf(focus);
   return { previous: peers[index - 1], next: peers[index + 1] };
 }

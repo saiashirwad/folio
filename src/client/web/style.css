@@ -441,20 +441,69 @@ main {
   padding: 0 7px;
   color: var(--faint);
 }
-.crumbs button,
-.crumbs span {
+.crumbs li > button {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 2px 4px;
   margin: 0 -4px;
 }
-.crumbs button:hover {
+.crumbs li > button:is(:enabled:hover, [aria-expanded="true"]) {
   color: var(--ink);
   background: var(--wash);
 }
-.crumbs span {
+.crumbs li > button[aria-current] {
   color: var(--ink2);
+}
+.crumbs li > button:disabled {
+  opacity: 1;
+}
+.crumbs li > button:focus-visible {
+  outline-offset: -2px;
+}
+.crumb-menu {
+  position: fixed;
+  inset: 42px auto auto clamp(8px, var(--anchor), 100vw - 344px);
+  margin: 0;
+  width: min(328px, 100vw - 16px);
+  max-height: min(420px, 100dvh - 56px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink2);
+  padding: 4px;
+  box-shadow: 0 6px 22px #0002;
+}
+.crumb-menu button {
+  width: 100%;
+  padding: 7px 10px;
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  text-align: left;
+  line-height: 1.4;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.crumb-menu span {
+  grid-column: 2;
+}
+.crumb-menu [aria-current] {
+  color: var(--accent);
+  font-weight: 550;
+}
+.crumb-menu button:is(:hover, :focus-visible) {
+  background: var(--wash);
+  color: var(--ink);
+}
+.crumb-menu button:focus-visible {
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .crumb-menu button {
+    min-height: 44px;
+  }
 }
 .bar .new {
   width: auto;

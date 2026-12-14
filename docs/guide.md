@@ -31,7 +31,7 @@ Open the arrow beside **Ask** on a block or highlighted passage. These actions r
 
 These choices apply once. **Ask** still opens a blank prompt.
 
-When zoomed in, use the arrows beside the breadcrumbs to open the previous sibling, parent or next sibling. Headings step between sections and questions step between follow-ups under the same parent. Hover an arrow to see its destination.
+When zoomed in, use the arrows beside the breadcrumbs to open the previous sibling, parent or next sibling. Headings step between sections and questions step between follow-ups under the same parent. Hover an arrow to see its destination. Click a breadcrumb to choose a sibling at that level, or choose the checked item to open that ancestor. The first breadcrumb lists sessions. Use ↑ and ↓ to move, Enter to open and Escape to close.
 
 In Steps and Flat, completed follow-ups show the answer inline. Click the speech bubble beside the first answer to show or hide the original prompt and selected passage. The depth button on the revealed prompt focuses that branch. Notes, running requests, failures and worktree paths stay visible. Focus keeps its branch links.
 

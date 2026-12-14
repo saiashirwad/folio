@@ -15,6 +15,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { path, adjacentBlocks, type Block } from "../../domain/tree.ts";
 import { useView } from "../react.ts";
 import { AskOptions } from "./AskOptions.tsx";
+import { Breadcrumb } from "./Breadcrumb.tsx";
 import { Composer } from "./Composer.tsx";
 import { Editor } from "./Editor.tsx";
 import { control, line } from "./helpers.ts";
@@ -158,19 +159,11 @@ export default function Outline() {
             </nav>
           )}
           <ol className="crumbs" aria-label="Path">
-            {trail
-              .filter((_, i) => i === 0 || i >= trail.length - 2)
-              .map((id) => (
-                <li key={id}>
-                  {id !== focus ? (
-                    <button onClick={() => actions.zoom(id)}>
-                      {line(blocks[id], 40)}
-                    </button>
-                  ) : (
-                    <span aria-current="location">{line(blocks[id], 40)}</span>
-                  )}
-                </li>
-              ))}
+            {trail.map((id, i) =>
+              i === 0 || i >= trail.length - 2 ? (
+                <Breadcrumb key={id} id={id} parent={trail[i - 1]} v={v} />
+              ) : null
+            )}
           </ol>
           {f && <ReadingMap key={focus} v={v} main={main} />}
           {f && (

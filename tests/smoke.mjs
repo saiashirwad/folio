@@ -49,6 +49,23 @@ try {
     .waitFor();
   await previous.press("Enter");
   await p.locator(".head").filter({ hasText: "Keep a history" }).waitFor();
+  const crumb = p.locator(".crumbs li > button[aria-current]");
+  const peers = p.getByRole("navigation", { name: "Sibling blocks" });
+  await crumb.click();
+  assert.equal(await peers.locator("button").count(), 4);
+  await peers.locator("button[aria-current]:focus").waitFor();
+  await press("ArrowDown");
+  await press("Enter");
+  await p
+    .locator(".head")
+    .filter({ hasText: "Group adjacent edits" })
+    .waitFor();
+  await crumb.click();
+  await peers.getByText("Keep a history of edits").click();
+  await p.locator(".head").filter({ hasText: "Keep a history" }).waitFor();
+  await crumb.click();
+  await press("Escape");
+  await peers.waitFor({ state: "hidden" });
   await nav.getByLabel("Parent").click();
   await nav.waitFor({ state: "hidden" });
   await row("Decide what happens").waitFor();
