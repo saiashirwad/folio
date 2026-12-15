@@ -4,9 +4,6 @@
   font-weight: 100 1000;
 }
 
-/* Folio outliner. Shape and hue say who wrote a block:
-   grey dot = note, hollow ochre ring = your prompt, blue diamond = agent.
-   The indent guide under a prompt turns blue: the agent's branch hangs from it. */
 :root {
   --ink2: color-mix(in oklab, var(--ink) 68%, var(--bg));
   --faint: color-mix(in oklab, var(--dim) 55%, var(--bg));
@@ -16,10 +13,10 @@
   --sel: color-mix(in oklab, var(--accent) 14%, var(--bg));
   accent-color: var(--accent);
   --fold: 20px;
-  --dot: 20px;
+  --zoom: 20px;
   /* Taper deep outlines as the reading column narrows. */
   --step: clamp(0px, (100% - clamp(252px, 52vw, 660px)) / 4, 18px);
-  --rail: calc(var(--fold) + var(--dot));
+  --rail: calc(var(--fold) + var(--zoom));
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font:
     15px/1.55 DM,
@@ -584,6 +581,10 @@ main {
   width: 8px;
   border-radius: 0;
   cursor: pointer;
+  visibility: hidden;
+}
+.row:is(.selected, .keyboard, [data-range], [data-passage]) + .kids > .guide {
+  visibility: visible;
 }
 .guide::before {
   content: "";
@@ -617,7 +618,8 @@ li.running > .kids > .guide::before {
   --row: var(--bg);
   background: var(--row);
 }
-.row.active {
+.row.keyboard,
+.row:focus-within {
   --row: var(--wash);
 }
 .row[data-range] ::selection {
@@ -634,9 +636,6 @@ li.running > .kids > .guide::before {
 }
 .row[data-range] {
   background: transparent;
-}
-.row[data-range][data-kind="note"] > .dot i {
-  background: color-mix(in oklab, var(--accent) 75%, var(--ink));
 }
 .row.active[data-quiet]:not(.selected) {
   --row: var(--bg);
@@ -662,61 +661,28 @@ li.running > .kids > .guide::before {
 .fold[aria-expanded="true"] svg {
   transform: rotate(90deg);
 }
-.row:hover > .fold,
-.row.active > .fold,
-.row.folded > .fold,
-.fold:focus-visible {
+/* Keep the text edge fixed. Only a highlighted parent has a disclosure
+   control. The gutter also remains reachable by pointer and keyboard. */
+.row:is(.selected, .keyboard, [data-range], [data-passage]) > button.fold,
+button.fold:is(:hover, :focus-visible),
+.zoom-block:is(:hover, :focus-visible) {
   opacity: 1;
+  color: var(--dim);
 }
-.fold:hover {
+button.fold:hover,
+.zoom-block:hover {
+  background: var(--wash);
   color: var(--ink);
 }
-
-/* Bullets */
-.dot {
+.zoom-block {
   flex: none;
-  width: var(--dot);
+  width: var(--zoom);
   height: 29px;
-  border-radius: 50%;
+  opacity: 0;
 }
-.dot i {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--faint);
-}
-.row:hover > .dot i,
-.row.active > .dot i {
-  background: var(--dim);
-}
-.dot:hover i {
-  background: var(--ink) !important;
-  box-shadow: 0 0 0 4px var(--line);
-}
-.dot[data-kind="question"] i,
-.dot[data-kind="question"]:hover i {
-  width: 9px;
-  height: 9px;
-  background: none !important;
-  border: 2px solid var(--you);
-}
-.row[data-author="agent"] > .dot i {
-  border-radius: 1px;
-  rotate: 45deg;
-  background: color-mix(in srgb, var(--agent) 72%, var(--bg));
-}
-.row[data-author="agent"]:is(:hover, .active) > .dot i,
-.row[data-author="agent"] > .dot:hover i {
-  background: var(--agent) !important;
-}
-.row.folded > .dot i {
-  box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 11%, transparent);
-}
-.row.folded > .dot[data-kind="question"] i {
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--you) 22%, transparent);
-}
-.row.running > .dot i {
-  animation: pulse 1.2s ease-in-out infinite;
+.zoom-block::before {
+  content: "↗";
+  font-size: 14px;
 }
 
 /* Block text */
@@ -917,7 +883,15 @@ li.running > .kids > .guide::before {
 
 /* Dragging across rows should select the article alone. */
 .page
-  :is(.tools, .headtools, .fold, .dot, .prompt-bubble, .count, .enter-branch) {
+  :is(
+    .tools,
+    .headtools,
+    .fold,
+    .zoom-block,
+    .prompt-bubble,
+    .count,
+    .enter-branch
+  ) {
   user-select: none;
   -webkit-user-select: none;
 }
@@ -1194,9 +1168,6 @@ li.running > .kids > .guide::before {
 
 /* A touch user can open the menu without entering the editor first. */
 @media (hover: none) {
-  .fold {
-    opacity: 1;
-  }
   .tools,
   .tools .ask-options,
   .headtools .ask-options {
@@ -1212,7 +1183,7 @@ li.running > .kids > .guide::before {
 @media (max-width: 759px) {
   :root {
     --fold: 15px;
-    --dot: 18px;
+    --zoom: 18px;
   }
   .app,
   .app.side-open {
@@ -1255,9 +1226,6 @@ li.running > .kids > .guide::before {
 }
 main {
   grid-column: 2;
-}
-.row > button.fold {
-  opacity: 0.68;
 }
 
 /* Headings own their paragraphs for folding and context, but share one reading edge. */
@@ -1347,14 +1315,8 @@ li[data-list]:has(+ li:not([data-list])) {
 .row[data-kind="answer"]:not(.selected, [data-range]) {
   --row: var(--bg);
 }
-.row[data-kind="answer"] > :is(.fold, .dot) {
+.row[data-kind="answer"] > :is(.fold, .zoom-block) {
   margin-top: 5px;
-}
-.row[data-kind="answer"]:not(:hover, :focus-within, .folded) > .fold {
-  opacity: 0;
-}
-.row[data-author="agent"]:not(:hover, :focus-within, .active) > .dot i {
-  opacity: 0.5;
 }
 .row[data-kind="question"] {
   margin-top: 7px;
@@ -1724,7 +1686,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
    reply tree mounted, including any in-progress playground. */
 .prompt-bubble {
   flex: none;
-  width: var(--dot);
+  width: var(--zoom);
   height: 29px;
   color: var(--you);
 }
@@ -1752,7 +1714,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .compact-prompt.active .prompt-bubble svg {
   fill: color-mix(in srgb, var(--you) 20%, transparent);
 }
-.compact-prompt + .kids > ul > li:first-child > .row > .dot {
+.compact-prompt + .kids > ul > li:first-child > .row > .zoom-block {
   visibility: hidden;
 }
 .compact-prompt + .kids > .guide {

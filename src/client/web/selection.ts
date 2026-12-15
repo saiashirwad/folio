@@ -299,7 +299,7 @@ export const TrackReader = Mount.makeStream(
         let hovered: HTMLElement | null = null;
         let quiet: (HTMLElement | null)[] = [];
         // Suppress the native zoom tooltip without disabling the button.
-        let tooltip: { dot: HTMLElement; title: string } | undefined;
+        let tooltip: { zoom: HTMLElement; title: string } | undefined;
         const settle = () => {
           const next =
             selecting || shown ? [hovered, blockRow(store.view().active)] : [];
@@ -308,20 +308,27 @@ export const TrackReader = Mount.makeStream(
           for (const el of next)
             if (!quiet.includes(el)) el?.setAttribute("data-quiet", "");
           quiet = next;
-          const dot =
+          const zoom =
             selecting || shown
-              ? hovered?.querySelector<HTMLElement>(":scope > .dot")
+              ? hovered?.querySelector<HTMLElement>(":scope > .zoom-block")
               : null;
-          if (tooltip && tooltip.dot !== dot) {
-            if (!tooltip.dot.title) tooltip.dot.title = tooltip.title;
+          if (tooltip && tooltip.zoom !== zoom) {
+            if (!tooltip.zoom.title) tooltip.zoom.title = tooltip.title;
             tooltip = undefined;
           }
-          if (dot?.title) {
-            tooltip = { dot, title: dot.title };
-            dot.removeAttribute("title");
+          if (zoom?.title) {
+            tooltip = { zoom, title: zoom.title };
+            zoom.removeAttribute("title");
           }
         };
+        let passageRow: HTMLElement | null = null;
         const pick = (next: Pick | null) => {
+          const row = next && !next.rows ? blockRow(next.id) : null;
+          if (passageRow !== row) {
+            passageRow?.removeAttribute("data-passage");
+            row?.setAttribute("data-passage", "");
+            passageRow = row;
+          }
           const was = shown;
           shown = !!next;
           settle();
@@ -357,6 +364,7 @@ export const TrackReader = Mount.makeStream(
             mark([]);
             cancelAnimationFrame(frame);
             selecting = false;
+            passageRow?.removeAttribute("data-passage");
             shown = false;
             settle();
           })

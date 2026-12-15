@@ -138,6 +138,7 @@ export const Row = Html.component({
         compact && "compact-prompt",
         "row",
         model.active && "active",
+        model.keyboard && "keyboard",
         p.selected && "selected",
         b.collapsed && has && "folded",
         b.state === "running" && "running"
@@ -176,16 +177,14 @@ export const Row = Html.component({
               )
               .children(icon(h, "message-circle"))
           : h.button
-              .class("dot")
+              .class("zoom-block")
               .attrs({
-                "data-kind": b.kind,
                 "aria-label": "Zoom into " + line(b, 40),
                 title:
                   (authorOf(b) === "agent" ? "Agent" : "Human") +
                   " · Zoom in (⌘↵)",
               })
-              .on("click", ask(Intent.Zoom({ id })))
-              .children(h.i),
+              .on("click", ask(Intent.Zoom({ id }))),
         h.div.class("body").children(
           b.kind === "question" &&
             !link &&

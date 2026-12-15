@@ -12,7 +12,7 @@ Open **Settings** at the foot of the sidebar. Changes take effect immediately un
 
 ## Reading and editing
 
-Zoom into any block or open a session to give it a stable `/b/<id>` address. Use **Copy link** in the toolbar, or navigate with browser Back and Forward. Opening `/` resumes your last view. A link points into the current project and does not include any content or credentials. To move a local link to your phone, use the same path on the paired HTTPS address. A first-time pairing preserves the destination.
+Highlight text in a parent block or select its row to reveal the fold arrow. Point just left of the text for **↗** to zoom in. Zoom into any block or open a session to give it a stable `/b/<id>` address. Use **Copy link** in the toolbar, or navigate with browser Back and Forward. Opening `/` resumes your last view. A link points into the current project and does not include any content or credentials. To move a local link to your phone, use the same path on the paired HTTPS address. A first-time pairing preserves the destination.
 
 Open any sidebar **Example** to add an editable session. Try the queue simulator, a two-device editing conflict, or the service split discussion. The last example has 14 nested follow-ups under **When to split**. Search includes archived titles. Archiving keeps the full discussion and hides it from Active.
 

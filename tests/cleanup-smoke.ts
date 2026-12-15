@@ -76,6 +76,68 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "plain notes reveal the outline only for a highlighted branch without moving text"() {
+    const fixture = sample();
+    insert(fixture, "note", "A parent note", "root", "parent");
+    insert(fixture, "note", "An ordinary note", "parent", "leaf");
+    const { page, errors } = await open(fixture);
+    const parent = row(page, "parent");
+    const leaf = row(page, "leaf");
+    const text = parent.locator(".text p");
+    const guide = page.locator('[data-block="parent"] + .kids > .guide');
+    const fold = parent.locator("button.fold");
+    for (const colorScheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme });
+      for (const width of [1280, 390]) {
+        await page.setViewportSize({ width, height: 850 });
+        await text.hover();
+        await settle(page);
+        const before = await text.boundingBox();
+        assert.ok(await guide.isHidden());
+        assert.equal(
+          await fold.evaluate((el) => getComputedStyle(el).opacity),
+          "0"
+        );
+        assert.ok(
+          await page
+            .locator(".zoom-block")
+            .evaluateAll((els) =>
+              els.every((el) => getComputedStyle(el).opacity === "0")
+            )
+        );
+        await text.selectText();
+        await guide.waitFor();
+        assert.equal(
+          await fold.evaluate((el) => getComputedStyle(el).opacity),
+          "1"
+        );
+        assert.deepEqual(await text.boundingBox(), before);
+        await leaf.locator(".text p").selectText();
+        await guide.waitFor({ state: "hidden" });
+        assert.equal(await leaf.locator("button.fold").count(), 0);
+        assert.equal(
+          await leaf
+            .locator(".zoom-block")
+            .evaluate((el) => getComputedStyle(el).opacity),
+          "0"
+        );
+        await page.keyboard.press("Escape");
+        await page.locator(".pick").waitFor({ state: "hidden" });
+      }
+    }
+    await fold.click();
+    await leaf.waitFor({ state: "detached" });
+    await text.hover();
+    assert.equal(
+      await fold.evaluate((el) => getComputedStyle(el).opacity),
+      "0"
+    );
+    await text.selectText();
+    await parent.locator("[aria-expanded=false].fold").waitFor();
+    await fold.click();
+    await leaf.waitFor();
+    assert.deepEqual(errors, []);
+  },
   async "menu deletion restores a nested branch with one undo and no confirmation"() {
     const { page, tree, errors } = await open(sample());
     const dialogs: string[] = [];
@@ -709,7 +771,7 @@ const checks: Record<string, () => Promise<void>> = {
     const start = count(tree());
     const enter = async () => {
       await page.goto(origin + "/b/root");
-      await row(page, "second").locator(".dot").click();
+      await row(page, "second").locator(".zoom-block").click();
       await page.waitForURL("**/b/second");
       await page.locator(".more").click();
       await page.getByRole("textbox", { name: "Edit block" }).waitFor();
@@ -750,9 +812,9 @@ const checks: Record<string, () => Promise<void>> = {
 
   async "remote removal of the focused block replaces its history entry"() {
     const { page, remote } = await open(sample());
-    await row(page, "second").locator(".dot").click();
+    await row(page, "second").locator(".zoom-block").click();
     await page.waitForURL("**/b/second");
-    await page.locator('[data-block="nested"] .dot').click();
+    await page.locator('[data-block="nested"] .zoom-block').click();
     await page.waitForURL("**/b/nested");
     const length = await page.evaluate(() => history.length);
     remote((t) => {
@@ -891,7 +953,7 @@ const checks: Record<string, () => Promise<void>> = {
     await row(page, "nested").locator(".fold").click();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
-    await row(page, "second").locator(".dot").click();
+    await row(page, "second").locator(".zoom-block").click();
     await row(page, "nested").waitFor();
     await page.keyboard.press("ArrowRight");
     await page.locator('.row.active[data-block="nested"]').waitFor();

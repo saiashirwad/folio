@@ -187,7 +187,9 @@ test("the reader follows the store and draws only the rows that changed", () => 
       yield* play.click(Locator.inside(row("a"), Locator.className("fold")));
       assert.equal(store.get().blocks.a.collapsed, true);
       yield* play.expect(row("a1")).toBeAbsent();
-      yield* play.click(Locator.inside(row("b"), Locator.className("dot")));
+      yield* play.click(
+        Locator.inside(row("b"), Locator.className("zoom-block"))
+      );
       assert.equal(store.get().focus, "b");
       yield* play.expect(Locator.className("head")).toHaveText(/Second/);
       yield* play.expect(row("c")).toBeAbsent();
