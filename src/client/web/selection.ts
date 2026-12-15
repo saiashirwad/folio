@@ -118,15 +118,14 @@ function readPick(page: HTMLElement, rows: HTMLElement[]): Pick | null {
           ? bottom.bottom + 45
           : 50;
   } else {
-    const caret = range.cloneRange();
-    caret.collapse(
-      s.focusNode === range.startContainer &&
-        s.focusOffset === range.startOffset
-    );
-    const r = caret.getBoundingClientRect();
-    const edge = r.height ? r : range.getBoundingClientRect();
-    x = edge.left + edge.width / 2;
-    y = edge.top < 48 ? edge.bottom + 42 : edge.top;
+    // Use the entire passage, so a drag ending on the second line
+    // never puts the toolbar over the first line.
+    const bounds = range.getBoundingClientRect();
+    x = bounds.left + bounds.width / 2;
+    y =
+      bounds.top < 48 && bounds.bottom + 45 <= innerHeight
+        ? bounds.bottom + 45
+        : bounds.top;
   }
   return {
     id,

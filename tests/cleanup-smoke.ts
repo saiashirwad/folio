@@ -4,6 +4,8 @@ import { join } from "node:path";
 
 import type { Page } from "playwright";
 
+import { themes } from "../src/client/web/chrome/themes.ts";
+import { defaults, themeNames } from "../src/domain/preferences.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
 import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
@@ -76,6 +78,76 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "wrapped passage highlights and Ask follow all light and dark palettes"() {
+    const tree = sample();
+    tree.blocks.second.text =
+      "A selection can wrap onto another line without the toolbar covering the words. ".repeat(
+        3
+      );
+    const { page, errors } = await open(tree);
+    await page.setViewportSize({ width: 530, height: 850 });
+    const paragraph = row(page, "second").locator(".text p");
+    await paragraph.waitFor();
+    const highlights = new Set<string>();
+    const toolbars = new Set<string>();
+    for (const mode of ["light", "dark"] as const) {
+      for (const name of themeNames) {
+        await page.evaluate(
+          (prefs) => {
+            const key = "folio:preferences:v1";
+            localStorage.setItem(key, JSON.stringify(prefs));
+            dispatchEvent(new StorageEvent("storage", { key }));
+          },
+          { ...defaults, mode, light: name, dark: name }
+        );
+        await page.waitForFunction(
+          (accent) =>
+            document.documentElement.style.getPropertyValue("--accent") ===
+            accent,
+          themes[name][mode].accent
+        );
+        await paragraph.selectText();
+        const pick = page.locator(".pick");
+        await pick.waitFor();
+        const toolbar = (await pick.boundingBox())!;
+        const range = await page.evaluate(() => {
+          const rect = getSelection()!.getRangeAt(0).getBoundingClientRect();
+          return { top: rect.top, bottom: rect.bottom };
+        });
+        assert.ok(range.bottom - range.top > 40);
+        assert.ok(
+          toolbar.y + toolbar.height < range.top || toolbar.y > range.bottom
+        );
+        highlights.add(
+          await paragraph.evaluate(
+            (el) => getComputedStyle(el, "::selection").backgroundColor
+          )
+        );
+        const panel = await pick.evaluate((el) => {
+          const style = getComputedStyle(el);
+          const ctx = document.createElement("canvas").getContext("2d")!;
+          const brightness = (color: string) => {
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const [r, g, b] = ctx.getImageData(0, 0, 1, 1).data;
+            return (r + g + b) / 3;
+          };
+          return {
+            background: style.backgroundColor,
+            difference:
+              brightness(style.color) - brightness(style.backgroundColor),
+          };
+        });
+        assert.ok(panel.difference > 110, name + " " + mode);
+        toolbars.add(panel.background);
+        await page.keyboard.press("Escape");
+        await pick.waitFor({ state: "hidden" });
+      }
+    }
+    assert.equal(highlights.size, themeNames.length * 2);
+    assert.equal(toolbars.size, themeNames.length * 2);
+    assert.deepEqual(errors, []);
+  },
   async "plain notes reveal the outline only for a highlighted branch without moving text"() {
     const fixture = sample();
     insert(fixture, "note", "A parent note", "root", "parent");

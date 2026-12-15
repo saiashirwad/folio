@@ -10,7 +10,10 @@
   --wash: color-mix(in oklab, var(--ink) 6%, var(--bg));
   --you-wash: color-mix(in oklab, var(--you) 10%, var(--bg));
   --agent-line: color-mix(in oklab, var(--accent) 32%, var(--bg));
-  --sel: color-mix(in oklab, var(--accent) 14%, var(--bg));
+  --sel: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  --highlight: color-mix(in oklab, var(--accent) 24%, var(--bg));
+  --pick-base: var(--ink);
+  --pick-ink: var(--surface);
   accent-color: var(--accent);
   --fold: 20px;
   --zoom: 20px;
@@ -25,6 +28,12 @@
   color: var(--ink);
   background: var(--bg);
   color-scheme: light dark;
+}
+:root[data-scheme="dark"] {
+  --highlight: color-mix(in srgb, var(--accent) 38%, var(--bg));
+  --sel: color-mix(in srgb, var(--accent) 23%, var(--bg));
+  --pick-base: color-mix(in oklab, var(--surface) 92%, var(--ink));
+  --pick-ink: var(--ink);
 }
 * {
   box-sizing: border-box;
@@ -78,7 +87,8 @@ kbd {
   opacity: 0.65;
 }
 ::selection {
-  background: color-mix(in srgb, var(--you) 26%, transparent);
+  background: var(--highlight);
+  color: var(--ink);
 }
 
 /* Frame */
@@ -630,7 +640,7 @@ li.running > .kids > .guide::before {
   position: absolute;
   pointer-events: none;
   border-radius: 7px;
-  background: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  background: var(--sel);
   box-shadow: inset 0 0 0 1px
     color-mix(in oklab, var(--accent) 14%, transparent);
 }
@@ -644,7 +654,7 @@ li.running > .kids > .guide::before {
   --row: var(--sel);
 }
 .row.active.selected {
-  --row: color-mix(in srgb, var(--sel) 82%, var(--ink));
+  --row: var(--highlight);
 }
 .fold {
   flex: none;
@@ -787,7 +797,7 @@ button.fold:hover,
   outline: 0;
   overflow: hidden;
   line-height: inherit;
-  caret-color: var(--you);
+  caret-color: var(--accent);
 }
 .row[data-kind="question"] .edit {
   font-weight: 600;
@@ -1141,11 +1151,14 @@ button.fold:hover,
   padding: 3px;
   font-size: 13px;
   white-space: nowrap;
-  --pick-bg: #26262a;
+  --pick-bg: color-mix(in oklab, var(--accent) 9%, var(--pick-base));
+  --pick-line: color-mix(in oklab, var(--pick-ink) 16%, var(--pick-bg));
+  --pick-muted: color-mix(in oklab, var(--pick-ink) 78%, var(--pick-bg));
+  --pick-hover: color-mix(in oklab, var(--pick-ink) 12%, var(--pick-bg));
   background: var(--pick-bg);
-  color: #f7f7f8;
+  color: var(--pick-ink);
   box-shadow:
-    inset 0 0 0 1px #ffffff24,
+    inset 0 0 0 1px var(--pick-line),
     0 2px 5px #0002,
     0 6px 18px #0002;
 }
@@ -1338,7 +1351,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 }
 .pick .ask-root > .ask-options {
   padding: 0 5px;
-  color: #c9c9ce;
+  color: var(--pick-muted);
 }
 .pick > button svg,
 .pick .ask-options svg {
@@ -1347,8 +1360,8 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 }
 .pick > button:hover,
 .pick .ask-root > .ask-options:is(:hover, [aria-expanded="true"]) {
-  background: #ffffff1f;
-  color: white;
+  background: var(--pick-hover);
+  color: var(--pick-ink);
 }
 @media (max-width: 759px) {
   li[data-heading] > .row .text h2 {
@@ -1558,7 +1571,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   width: min(196px, 100vw - 16px);
   background: var(--pick-bg);
   color: inherit;
-  border-color: #ffffff24;
+  border-color: var(--pick-line);
   box-shadow:
     0 2px 5px #0002,
     0 8px 20px #0002;
@@ -1573,7 +1586,7 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   line-height: 1.4;
 }
 .pick .ask-menu svg {
-  color: #c9c9ce;
+  color: var(--pick-muted);
 }
 .ask-menu hr {
   margin: 4px 8px;
@@ -1581,13 +1594,13 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   border-top: 1px solid var(--line);
 }
 .pick .ask-menu hr {
-  border-color: #ffffff24;
+  border-color: var(--pick-line);
 }
 .pick .ask-menu button:is(:hover, :focus-visible) {
-  background: #ffffff1f;
+  background: var(--pick-hover);
 }
 .pick button:focus-visible {
-  outline: 1px solid #ffffff80;
+  outline: 1px solid var(--pick-muted);
   outline-offset: -1px;
 }
 .respond {
