@@ -263,6 +263,46 @@ function mirror(store: Store) {
   };
 }
 
+test("block deletion promotes surviving children, prunes citations and undoes in one change", () => {
+  const tree = sample();
+  insert(tree, "note", "Inside", "a", "b");
+  insert(tree, "note", "Keep", "b", "c");
+  insert(tree, "note", "Also keep", "a", "d");
+  insert(tree, "note", "Outside", "root", "e").sources = ["b", "c"];
+  const store = setup(tree);
+  const { actions } = store;
+  const server = mirror(store);
+  actions.select("b");
+  actions.select("a");
+  actions.removeBlocks(store.view().selected);
+  assert.deepEqual(store.view().blocks.root.children, ["c", "d", "e"]);
+  assert.deepEqual(store.view().blocks.e.sources, ["c"]);
+  assert.deepEqual(store.view().selected, []);
+  server.check();
+  actions.undoRemoval();
+  server.check();
+  assert.equal(server.sent.length, 2);
+  assert.deepEqual(store.view().blocks.e.sources, ["b", "c"]);
+  assert.deepEqual(store.view().blocks.a.children, ["b", "d"]);
+  assert.equal(store.view().parent.get("c"), "b");
+});
+
+test("a running row prevents partial deletion and undo preserves concurrent edits", () => {
+  const tree = sample();
+  insert(tree, "question", "Busy", "root", "q").state = "running";
+  const store = setup(tree);
+  const { actions } = store;
+  actions.removeBlocks(["a", "q"]);
+  assert.deepEqual(store.view().blocks.root.children, ["a", "q"]);
+  actions.removeBlocks(["a"]);
+  const { blocks, next } = liveView(store.get());
+  blocks.root = { ...blocks.root, text: "Remote" };
+  actions.replaceTree(next, new Set(["root"]));
+  actions.undoRemoval();
+  assert.equal(store.view().blocks.root.text, "Remote");
+  assert.deepEqual(store.view().blocks.root.children, ["q"]);
+});
+
 test("an edit replaces only the blocks it touches and sends them as one change", () => {
   const tree = sample();
   insert(tree, "answer", "Second", "root", "b");

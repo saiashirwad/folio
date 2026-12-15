@@ -13,10 +13,10 @@ export const EditorProps = Schema.Struct({
 });
 export type EditorProps = typeof EditorProps.Type;
 
-const Next = Schema.Literals(["child", "in", "out"]);
+const Next = Schema.Literals(["sibling", "in", "out"]);
 
 export const EditorEvents = UiSchema.TaggedEnum({
-  // actions.edit(id, text), then actions.add(id, "first") for "child" or
+  // actions.edit(id, text), then actions.add(id, "sibling") for "sibling" or
   // actions.move(id, next).
   RequestedCommit: {
     id: Schema.String,
@@ -141,7 +141,7 @@ export const Editor = Definition.make({
           if (e.key === "Escape") return EditorMessage.PressedEscape();
           if (e.key === "Enter" && !e.shift && !e.meta && !e.ctrl)
             return EditorMessage.PressedCommitKey({
-              next: "child",
+              next: "sibling",
             });
           if (e.key === "Tab") {
             const next = e.shift ? "out" : "in";

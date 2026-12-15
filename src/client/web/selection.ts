@@ -120,6 +120,53 @@ function readPick(page: HTMLElement): Pick | null {
   };
 }
 
+// Keep a native range for copy and Ask. Only a drag crossing rows snaps
+// to whole blocks. A single paragraph keeps character-level selection.
+function selectedRows(page: HTMLElement, snap: boolean) {
+  const selection = getSelection();
+  if (!selection?.rangeCount || selection.isCollapsed) return [];
+  const range = selection.getRangeAt(0);
+  const first = closest(range.startContainer, ".row[data-block]");
+  const last = closest(range.endContainer, ".row[data-block]");
+  if (
+    !first ||
+    !last ||
+    first === last ||
+    !page.contains(first) ||
+    !page.contains(last)
+  )
+    return [];
+  const rows: HTMLElement[] = [];
+  const walker = document.createTreeWalker(page, NodeFilter.SHOW_ELEMENT, {
+    acceptNode(el) {
+      if (!(el instanceof HTMLElement)) return NodeFilter.FILTER_REJECT;
+      if (el.matches(".row[data-block]")) return NodeFilter.FILTER_ACCEPT;
+      return el.matches("li,ul,.kids")
+        ? NodeFilter.FILTER_SKIP
+        : NodeFilter.FILTER_REJECT;
+    },
+  });
+  walker.currentNode = first;
+  do {
+    const row = walker.currentNode as HTMLElement;
+    if (row.querySelector(".text") && !row.matches(".compact-prompt"))
+      rows.push(row);
+    if (row === last) break;
+  } while (walker.nextNode());
+  if (rows.length < 2 || rows[0] !== first || rows.at(-1) !== last) return [];
+  if (snap) {
+    const start = first.querySelector(".text")!;
+    const end = last.querySelector(".text")!;
+    if (
+      selection.anchorNode === range.startContainer &&
+      selection.anchorOffset === range.startOffset
+    )
+      selection.setBaseAndExtent(start, 0, end, end.childNodes.length);
+    else selection.setBaseAndExtent(end, end.childNodes.length, start, 0);
+  }
+  return rows;
+}
+
 // The reader's listeners, for as long as it is mounted. A handler on each row
 // could not tell a press on the row from one on a control inside it, and the
 // text selection belongs to the document. Presses go straight to the store, so
@@ -135,7 +182,7 @@ export const TrackReader = Mount.makeStream(
         const { actions } = store;
         const modified = (e: MouseEvent) =>
           e.metaKey || e.ctrlKey || e.shiftKey;
-        const row = (e: Event) =>
+        const eventRow = (e: Event) =>
           e.target instanceof Element
             ? e.target.closest<HTMLElement>(".row[data-block]")
             : null;
@@ -159,17 +206,29 @@ export const TrackReader = Mount.makeStream(
                 )
               )
           );
-        const edit = directEdit(node, store, (drafts) =>
-          Queue.offerUnsafe(queue, { drafts })
+        const edit = directEdit(
+          node,
+          store,
+          (drafts) => Queue.offerUnsafe(queue, { drafts }),
+          () => selectedRows(node, false).map((row) => row.dataset.block!)
         );
         const cancel = () => cancelInput(node);
         yield* listen(document, "pointerdown", cancel, true);
         yield* listen(window, "popstate", cancel);
         yield* listen(document, "click", edit.click, true);
+        let highlighted = new Set<HTMLElement>();
+        const mark = (rows: HTMLElement[]) => {
+          const next = new Set(rows);
+          for (const row of highlighted)
+            if (!next.has(row)) row.removeAttribute("data-range");
+          for (const row of next)
+            if (!highlighted.has(row)) row.setAttribute("data-range", "");
+          highlighted = next;
+        };
         yield* listen(document, "keydown", edit.key);
         yield* listen(document, "paste", edit.paste);
         yield* listen(node, "click", (e) => {
-          const id = row(e)?.dataset.block;
+          const id = eventRow(e)?.dataset.block;
           if (!id || control(e.target)) return;
           if (!modified(e) && getSelection()?.isCollapsed === false) return;
           if (modified(e)) actions.select(id);
@@ -207,20 +266,23 @@ export const TrackReader = Mount.makeStream(
           pick(null);
         };
         const refresh = () => {
-          if (frame || selecting) return;
+          if (frame) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
-            pick(readPick(node));
+            mark(selectedRows(node, false));
+            if (!selecting) pick(readPick(node));
           });
         };
         const release = () => {
           if (!selecting) return;
           selecting = false;
+          mark(selectedRows(node, true));
           refresh();
         };
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             cancel();
+            mark([]);
             cancelAnimationFrame(frame);
             selecting = false;
             shown = false;
@@ -229,16 +291,17 @@ export const TrackReader = Mount.makeStream(
         );
         yield* listen(node, "mousedown", (e) => {
           if (e.button !== 0 || control(e.target)) return;
-          if (row(e) && modified(e)) {
+          if (eventRow(e) && modified(e)) {
             e.preventDefault();
             return;
           }
-          hovered = row(e);
+          mark([]);
+          hovered = eventRow(e);
           selecting = true;
           hide();
         });
         yield* listen(node, "mouseover", (e) => {
-          const next = row(e);
+          const next = eventRow(e);
           if (next === hovered) return;
           hovered = next;
           if (quiet.length) settle();

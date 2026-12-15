@@ -329,11 +329,11 @@ test("the frame, the forms and the theme are wired to the store", () => {
       assert.equal(state().blocks.b.text, "Second");
       yield* play.keydown(field("Edit block"), "Enter");
       assert.equal(state().blocks.b.text, "Second, revised");
-      const child = state().editing!;
-      assert.equal(state().parent.get(child), "b");
+      const sibling = state().editing!;
+      assert.equal(state().parent.get(sibling), state().parent.get("b"));
       yield* play.keydown(field("Edit block"), "Escape");
       assert.equal(state().editing, null);
-      assert.equal(state().blocks[child], undefined);
+      assert.equal(state().blocks[sibling], undefined);
       yield* play.expect(layout).toHaveAttribute("disabled", false);
 
       // Ask options: a rewrite opens the composer on its block.

@@ -17,7 +17,8 @@
   accent-color: var(--accent);
   --fold: 20px;
   --dot: 20px;
-  --step: 18px;
+  /* Taper deep outlines as the reading column narrows. */
+  --step: clamp(0px, (100% - clamp(252px, 52vw, 660px)) / 4, 18px);
   --rail: calc(var(--fold) + var(--dot));
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font:
@@ -618,6 +619,10 @@ li.running > .kids > .guide::before {
 .row.active {
   --row: var(--wash);
 }
+.row[data-range] ::selection {
+  background: transparent;
+}
+.row[data-range],
 .row.selected {
   --row: var(--sel);
 }
@@ -1291,8 +1296,7 @@ li[data-list] > .kids > ul > li[data-list]:not([data-limit]) {
 .kids li[data-limit] {
   margin-left: 0;
 }
-li[data-limit] > .kids,
-li[data-level="3"] > .kids {
+li[data-limit] > .kids {
   padding-left: 0;
 }
 li[data-limit] > .kids > ul > li.asking {
@@ -1300,7 +1304,7 @@ li[data-limit] > .kids > ul > li.asking {
 }
 @media (max-width: 759px) {
   li[data-level] {
-    --step: 12px;
+    --step: clamp(0px, (100% - 252px) / 4, 12px);
   }
   .status {
     overflow-wrap: anywhere;
@@ -1319,7 +1323,7 @@ li[data-list]:first-child {
 li[data-list]:has(+ li:not([data-list])) {
   margin-bottom: 6px;
 }
-.row[data-kind="answer"]:not(.selected) {
+.row[data-kind="answer"]:not(.selected, [data-range]) {
   --row: var(--bg);
 }
 .row[data-kind="answer"] > :is(.fold, .dot) {

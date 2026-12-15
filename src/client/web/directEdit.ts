@@ -41,10 +41,19 @@ const prose = (node: Node) =>
 export function directEdit(
   page: HTMLElement,
   store: Store,
-  review: (drafts: Drafts) => void
+  review: (drafts: Drafts) => void,
+  selectedBlocks: () => string[]
 ) {
   const open = (clicked?: Element, input?: string) => {
     const selection = getSelection();
+    if (input === "") {
+      const ids = selectedBlocks();
+      if (ids.length) {
+        selection?.removeAllRanges();
+        store.actions.removeBlocks(ids);
+        return true;
+      }
+    }
     const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
     const first = clicked ?? (range && prose(range.startContainer));
     const last = clicked ?? (range && prose(range.endContainer));

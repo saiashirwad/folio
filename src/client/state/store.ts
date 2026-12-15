@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 
-import type { Change } from "../../domain/changes.ts";
+import { equal, type Change } from "../../domain/changes.ts";
 import { addExample, type Example } from "../../domain/example.ts";
 import { revise, versions } from "../../domain/history.ts";
 import {
@@ -71,6 +71,8 @@ export type Actions = {
   add(id: string, placement: "first" | "append" | "sibling"): void;
   move(id: string, dir: Direction): void;
   remove(id: string): void;
+  removeBlocks(ids: readonly string[]): void;
+  undoRemoval(): void;
   ask(id: string, quote?: string, playground?: Playground): void;
   rewrite(
     id: string,
@@ -160,6 +162,7 @@ export function createStore(
   let depth = 0;
   let dirty = false;
   let edited: Edited | undefined;
+  let removal: Edited | undefined;
   // The textarea keeps its own draft while sync may replace the block.
   let openedText: string | undefined;
   const listeners = new Set<() => void>();
@@ -213,9 +216,11 @@ export function createStore(
   function change(fn: (t: Draft) => void) {
     const next = edit(tree, index, fn);
     if (!next) return;
+    removal = undefined;
     edited = merge(edited, next);
     revision++;
     touched(true);
+    return next;
   }
   const path = (id: string) => trail(index.parent, id);
 
@@ -418,12 +423,12 @@ export function createStore(
         const parent = t.edit(p);
         parent.collapsed = false;
         t.insert("note", "", p, k);
-        // Enter opens a child directly below the current row. The writing
-        // prompt at the end of the outline still appends.
-        if (placement === "first" || p !== id) {
+        // The zoom title has no sibling in this view. Enter there starts
+        // the first row, while Continue writing always appends.
+        if (placement !== "append") {
           parent.children.pop();
           parent.children.splice(
-            placement === "first" ? 0 : parent.children.indexOf(id) + 1,
+            p === id ? 0 : parent.children.indexOf(id) + 1,
             0,
             k
           );
@@ -449,22 +454,71 @@ export function createStore(
         !ports.confirm("Delete this block and its descendants?")
       )
         return;
-      const gone = new Set(removed);
-      change((t) => {
-        const parent = t.edit(p);
-        parent.children = parent.children.filter((k) => k !== id);
-        for (const k of removed) t.remove(k);
-        for (const k of removed)
+      actions.removeBlocks(removed);
+    },
+    removeBlocks(ids) {
+      const gone = new Set(ids);
+      if (!gone.size || path(fields.focus).some((id) => gone.has(id))) return;
+      for (const id of gone) {
+        if (!index.parent.has(id)) return;
+        if (tree.blocks[id].state === "running") {
+          ports.alert("Stop running requests before deleting them.");
+          return;
+        }
+      }
+      const parents = new Set<string>();
+      for (const id of gone) {
+        const parent = index.parent.get(id)!;
+        if (!gone.has(parent)) parents.add(parent);
+      }
+      removal = change((t) => {
+        // Splice surviving descendants into the gap in reading order, even
+        // when the selection includes both ancestors and descendants.
+        for (const id of parents) {
+          const parent = t.edit(id);
+          const pending = parent.children.reverse();
+          parent.children = [];
+          while (pending.length) {
+            const child = pending.pop()!;
+            if (gone.has(child)) {
+              const children = tree.blocks[child].children;
+              for (let i = children.length - 1; i >= 0; i--)
+                pending.push(children[i]);
+            } else parent.children.push(child);
+          }
+        }
+        for (const k of gone) {
+          t.remove(k);
           for (const citing of index.citedBy.get(k) ?? []) {
             if (gone.has(citing)) continue;
             const b = t.edit(citing);
             b.sources = b.sources?.filter((source) => !gone.has(source));
           }
+        }
       });
       if (fields.selected.some((k) => gone.has(k)))
         set({ selected: fields.selected.filter((k) => !gone.has(k)) });
-      activate(p);
+      activate(parents.values().next().value ?? fields.focus);
       release((k) => gone.has(k));
+    },
+    undoRemoval() {
+      const last = removal;
+      if (!last) return;
+      // Never restore over a concurrent change to a parent or citation.
+      if (
+        last.blocks.some(
+          ([before, after]) => !equal(tree.blocks[before!.id] ?? null, after)
+        )
+      ) {
+        removal = undefined;
+        ports.alert(
+          "These blocks changed on another device. Deletion cannot be undone."
+        );
+        return;
+      }
+      change((t) => {
+        for (const [before] of last.blocks) t.put(before!);
+      });
     },
     restore(id) {
       const b = tree.blocks[id];

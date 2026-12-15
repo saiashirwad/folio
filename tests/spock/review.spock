@@ -7,6 +7,7 @@ type Text =
     | Updated
     | Blank
     | Remote
+    | Missing
 
 struct State {
     picked: Bool,
@@ -38,10 +39,34 @@ impl State {
     }
 
     action select(self) -> State {
-        require !self.picked && self.drafts.len() == 0 && self.parent != Blank;
+        require !self.picked
+        && self.drafts.len() == 0
+        && self.parent != Blank
+        && self.parent != Missing;
         Self {
             ..self,
             picked: true,
+        }
+    }
+
+    action backspace(self) -> State {
+        require self.picked && self.revision == 1;
+        Self {
+            ..self,
+            picked: false,
+            parent: Missing,
+            child: Missing,
+            revision: 2,
+        }
+    }
+
+    action undo(self) -> State {
+        require self.parent == Missing;
+        Self {
+            ..self,
+            parent: Parent,
+            child: Child,
+            revision: 3,
         }
     }
 
@@ -140,13 +165,15 @@ impl State {
     }
 
     action reload(self) -> State {
-        require !self.picked && self.drafts.len() == 0;
+        require !self.picked && self.drafts.len() == 0 && self.parent != Missing;
         self
     }
 
     action next(self) -> State {
         any {
             self.select(),
+            self.backspace(),
+            self.undo(),
             self.edit(),
             self.type_parent(),
             self.clear_parent(),
@@ -160,6 +187,8 @@ impl State {
 
     fn consistent(self) -> Bool {
         self.linked
+        && (self.parent == Missing) == (self.child == Missing)
+        && (self.parent == Missing ==> !self.picked && self.drafts.len() == 0)
         && self.enabled == (self.drafts.len() == 2 && !self.warning)
         && (self.warning ==> self.child == Remote && self.drafts.len() == 2)
         && (self.picked ==> self.drafts.len() == 0)
@@ -168,6 +197,14 @@ impl State {
     // Saving either field publishes both drafts in a single host revision.
     // Until a stale review closes it cannot alter either stored row.
     fn atomic(self, after: State) -> Bool {
+        if (self.parent == Missing) != (after.parent == Missing) {
+            after.revision == self.revision + 1 && (self.picked || self.parent == Missing)
+        } else {
+            self.reviewed(after)
+        }
+    }
+
+    fn reviewed(self, after: State) -> Bool {
         (
             self.warning
             ==> after.parent == self.parent

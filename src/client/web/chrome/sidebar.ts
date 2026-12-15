@@ -41,7 +41,7 @@ export const RevealCurrent = Mount.make(
 );
 
 const shortcuts = [
-  ["↵", "Child"],
+  ["↵", "Sibling"],
   ["⇥", "Indent"],
   ["Space", "Fold"],
   ["A", "Ask"],

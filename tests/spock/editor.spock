@@ -15,7 +15,7 @@ type Last =
 
 type Next =
     | Stay
-    | Child
+    | Sibling
     | In
     | Out
 
@@ -65,7 +65,7 @@ impl State {
                 saved: self.saved || last == Commit,
                 reports: self.reports + 1,
                 last: last,
-                next: if self.title && next != Child { Stay } else { next },
+                next: if self.title && next != Sibling { Stay } else { next },
             }
         } else {
             self
@@ -94,7 +94,7 @@ impl State {
 
     action enter(self) -> State {
         require self.bounded();
-        if self.draft == Code { self } else { self.report(Commit, Child) }
+        if self.draft == Code { self } else { self.report(Commit, Sibling) }
     }
 
     // Ctrl+Enter or Meta+Enter. Only structured text needs it to commit.
@@ -178,7 +178,7 @@ impl State {
     fn consistent(self) -> Bool {
         (self.last == Nothing) == (self.reports == 0)
         && (self.saved ==> self.reports > 0)
-        && (self.next != Stay ==> self.last == Commit && (!self.title || self.next == Child))
+        && (self.next != Stay ==> self.last == Commit && (!self.title || self.next == Sibling))
     }
 
     // A hand-off that committed never swallows a later change to the draft.

@@ -27,7 +27,7 @@ type Step = readonly [
 ];
 type Services = TestHost.TestHost | TestAnimationFrames.TestAnimationFrames;
 
-const next = { child: "Child", in: "In", out: "Out" } as const;
+const next = { sibling: "Sibling", in: "In", out: "Out" } as const;
 const last = {
   RequestedCommit: "Commit",
   RequestedCancel: "Cancel",

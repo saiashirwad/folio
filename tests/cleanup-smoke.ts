@@ -94,30 +94,117 @@ const checks: Record<string, () => Promise<void>> = {
       assert.equal((await left("plain")) - (await left("parent")), step);
       assert.equal((await left("parent")) - (await left("second")), step);
     }
-    await text("parent").click();
+    await text("tabbed").click();
     const editor = page.locator("textarea.edit:focus");
     await editor.press("Enter");
-    await text("parent").waitFor();
-    await editor.fill("first child");
+    await text("tabbed").waitFor();
+    await editor.fill("new sibling");
     await editor.press("Shift+Enter");
     await editor.press("ArrowUp");
-    assert.equal(await editor.inputValue(), "first child\n");
+    assert.equal(await editor.inputValue(), "new sibling\n");
     await editor.press("ArrowDown");
-    assert.equal(await editor.inputValue(), "first child\n");
-    await editor.fill("first child");
+    assert.equal(await editor.inputValue(), "new sibling\n");
+    await editor.fill("new sibling");
     await editor.press("ArrowDown");
-    await row(page, "tabbed").locator("textarea:focus").waitFor();
+    await row(page, "plain").locator("textarea:focus").waitFor();
     await editor.press("ArrowUp");
-    await text("tabbed").waitFor();
-    assert.equal(await editor.inputValue(), "first child");
+    await text("plain").waitFor();
+    assert.equal(await editor.inputValue(), "new sibling");
     await until(() => {
       const { blocks } = tree();
-      return blocks[blocks.parent.children[0]].text === "first child";
+      return blocks[blocks.parent.children[1]].text === "new sibling";
     }, "missing child edit");
     const saved = tree();
-    const [first, ...rest] = saved.blocks.parent.children;
-    assert.deepEqual(rest, ["tabbed", "plain"]);
-    assert.equal(saved.blocks[first].text, "first child");
+    const [before, first, after] = saved.blocks.parent.children;
+    assert.deepEqual([before, after], ["tabbed", "plain"]);
+    assert.equal(saved.blocks[first].text, "new sibling");
+    assert.deepEqual(errors, []);
+  },
+
+  async "deep notes show Tab and repeated Enter stays at the same level"() {
+    const fixture = sample();
+    let parent = "second";
+    for (const id of ["one", "two", "three", "four"]) {
+      insert(fixture, "note", id, parent, id);
+      parent = id;
+    }
+    const { page, tree } = await open(fixture);
+    const editor = page.locator("textarea.edit:focus");
+    const four = row(page, "four");
+    await four.locator(".text").click();
+    await editor.press("Enter");
+    await four.locator(".text").waitFor();
+    const x = () =>
+      editor.evaluate((el) => el.closest(".row")!.getBoundingClientRect().left);
+    const start = await x();
+    await editor.press("Tab");
+    await until(
+      async () => (await x()) >= start + 10,
+      "Tab should visibly indent under four"
+    );
+    const nested = await x();
+    await editor.fill("five");
+    await editor.press("Enter");
+    await page.getByText("five", { exact: true }).waitFor();
+    assert.equal(await x(), nested);
+    await editor.fill("six");
+    await editor.blur();
+    await until(() => {
+      const { blocks } = tree();
+      return (
+        blocks.four.children.map((id) => blocks[id].text).join() === "five,six"
+      );
+    }, "Enter made a child instead of a sibling");
+  },
+  async "block drag deletes complete rows including blanks and preserves unselected children"() {
+    const fixture = sample();
+    insert(fixture, "note", "nice", "last", "nice");
+    insert(fixture, "note", "", "nice", "blank");
+    insert(fixture, "note", "testing", "nice", "testing");
+    insert(fixture, "note", "keep", "testing", "keep");
+    const { page, tree, errors } = await open(fixture);
+    await row(page, "keep").waitFor();
+    await page.evaluate(() => document.fonts.ready);
+    const point = (id: string) =>
+      row(page, id)
+        .locator(".text p")
+        .evaluate((el) => {
+          const r = document.createRange();
+          r.selectNodeContents(el);
+          const box = r.getBoundingClientRect();
+          return { x: box.left + box.width / 2, y: box.top + box.height / 2 };
+        });
+    for (const key of ["Backspace", "Delete"]) {
+      const a = await point("testing");
+      const b = await point("nice");
+      const [from, to] = key === "Backspace" ? [a, b] : [b, a];
+      await page.mouse.move(from.x, from.y);
+      await page.mouse.down();
+      await page.mouse.move(to.x, to.y, { steps: 8 });
+      await page.mouse.up();
+      await page.locator("[data-range]").first().waitFor();
+      assert.deepEqual(
+        await page
+          .locator("[data-range]")
+          .evaluateAll((els) => els.map((el) => el.getAttribute("data-block"))),
+        ["nice", "blank", "testing"]
+      );
+      await page.keyboard.press(key);
+      await row(page, "nice").waitFor({ state: "detached" });
+      assert.equal(await page.getByRole("dialog").count(), 0);
+      await until(
+        () => tree().blocks.last.children[0] === "keep",
+        "surviving child not promoted"
+      );
+      assert.equal(tree().blocks.blank, undefined);
+      await page.keyboard.press("Control+z");
+      await row(page, "nice").waitFor();
+      await until(
+        () => tree().blocks.testing?.children[0] === "keep",
+        "undo failed"
+      );
+      assert.deepEqual(tree().blocks.nice.children, ["blank", "testing"]);
+    }
     assert.deepEqual(errors, []);
   },
 

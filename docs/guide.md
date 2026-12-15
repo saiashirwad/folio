@@ -16,11 +16,11 @@ Zoom into any block or open a session to give it a stable `/b/<id>` address. Use
 
 Open any sidebar **Example** to add an editable session. Try the queue simulator, a two-device editing conflict, or the service split discussion. The last example has 14 nested follow-ups under **When to split**. Search includes archived titles. Archiving keeps the full discussion and hides it from Active.
 
-Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
+Use the reply layout selector to compare **Steps** (indents adapt to the available width), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
 
 Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or click the title to rename it. Search matches both. Use system dictation in text fields.
 
-Click text to edit its Markdown. Drag across a passage and type or paste to replace it, or choose **Edit** to inspect the selected source first. If the selection cuts through Markdown syntax or rendered math, edit the source manually. Across blocks, review each field and choose **Save changes**. Blocks keep their children even when you clear their text.
+Click text to edit its Markdown. Drag across a passage and type or paste to replace it, or choose **Edit** to inspect the selected source first. If the selection cuts through Markdown syntax or rendered math, edit the source manually. Dragging across rows selects whole blocks. Backspace or Delete removes them together and keeps unselected children in place under the nearest surviving ancestor. Cmd/Ctrl+Z restores the deletion before another local edit or reload. To edit several blocks, review each field and choose **Save changes**. Blocks keep their children even when you clear their text.
 
 Click away to save, or press Escape to discard a draft. Use your usual undo shortcut while typing. After saving, open **… → Version history** on a block to inspect and restore earlier versions. A restore also keeps the version it replaced. Folio keeps up to 20 earlier versions per block, fewer for large blocks. History syncs with your workspace. Removing sensitive text from a block can leave it in its history.
 
@@ -48,14 +48,14 @@ In Steps and Flat, completed follow-ups show the answer inline. Click the speech
 | ↑ / ↓               | Move between visible blocks                       |
 | Space               | Fold or expand a branch                           |
 | ← / →               | Fold or go to parent, expand or go to first child |
-| Enter / Shift+Enter | Insert child / sibling                            |
+| Enter / Shift+Enter | Insert sibling / child                            |
 | Tab / Shift+Tab     | Indent / outdent with descendants                 |
 | Option+↑ / Option+↓ | Reorder siblings                                  |
 | E / A               | Edit / ask                                        |
 | Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
 | Shift+Space         | Select or deselect for a combined request         |
 
-While editing prose, Enter opens a child directly below the block. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
+While editing prose, Enter creates a sibling after the current branch. Tab nests it under the preceding sibling. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
 
 When a button or link has focus, Enter, Space and Tab belong to it.
 

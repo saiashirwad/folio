@@ -268,7 +268,7 @@ function Item(h: H, r: Reading, id: string, depth: number): Out {
       "data-kind": b.kind,
       "data-heading": b.heading === undefined ? undefined : String(b.heading),
       "data-level": String(depth),
-      "data-limit": depth > 3 || r.v.layout !== "Steps" ? "true" : undefined,
+      "data-limit": r.v.layout !== "Steps" ? "true" : undefined,
       "data-list": b.marker,
       "data-indented": b.indented ? "true" : undefined,
     })
@@ -330,7 +330,6 @@ function Kids(
     ),
     !top &&
       b.kind !== "answer" &&
-      depth < 3 &&
       v.layout === "Steps" &&
       h.button
         .class("guide")

@@ -30,6 +30,12 @@ async function drag(page: Page, backwards: boolean) {
 }
 
 const runs = {
+  "delete two rows, promote the leaf and undo atomically": [
+    "select",
+    "backspace",
+    "undo",
+    "reload",
+  ],
   "save two drafts in one revision": [
     "select",
     "edit",
@@ -109,23 +115,29 @@ async function record(
       const { tree: current, revision } = folio.store.read();
       const { root, parent, child, leaf } = current!.blocks;
       // Also check the visible text after synchronization and reload.
-      for (const b of [parent, child, leaf])
+      assert.equal(!!parent, !!child);
+      if (!parent) {
+        assert.equal(await row(page, "parent").count(), 0);
+        assert.equal(await row(page, "child").count(), 0);
+      }
+      for (const b of parent ? [parent, child, leaf] : [leaf])
         assert.equal(await row(page, b.id).textContent(), b.text || "Empty");
       return {
         picked: await pick.isVisible(),
         drafts: drafts.map(version),
         warning: await warning.isVisible(),
         enabled: (await save.isVisible()) && (await save.isEnabled()),
-        parent: version(parent.text),
-        child: version(child.text),
-        older_parent: parent.history?.map((b) => version(b.text)) ?? [],
-        older_child: child.history?.map((b) => version(b.text)) ?? [],
+        parent: parent ? version(parent.text) : "Missing",
+        child: child ? version(child.text) : "Missing",
+        older_parent: parent?.history?.map((b) => version(b.text)) ?? [],
+        older_child: child?.history?.map((b) => version(b.text)) ?? [],
         revision,
         linked:
-          root.children.join() === "parent" &&
-          parent.children.join() === "child" &&
-          child.children.join() === "leaf" &&
-          leaf.text === "Leaf",
+          (parent
+            ? root.children.join() === "parent" &&
+              parent.children.join() === "child" &&
+              child.children.join() === "leaf"
+            : root.children.join() === "leaf") && leaf.text === "Leaf",
       };
     };
     const events: {
@@ -138,6 +150,24 @@ async function record(
           await drag(page, backwards);
           await pick.waitFor();
           break;
+        case "backspace":
+        case "undo": {
+          const sent = page.waitForResponse(
+            (r) =>
+              r.request().method() === "POST" &&
+              r.url() === folio.origin + "/changes",
+            { timeout: 5000 }
+          );
+          await page.keyboard.press(
+            action === "undo" ? "Control+z" : "Backspace"
+          );
+          assert.ok((await sent).ok());
+          await pick.waitFor({ state: "hidden" });
+          await row(page, "parent").waitFor({
+            state: action === "undo" ? "visible" : "detached",
+          });
+          break;
+        }
         case "edit":
           await pick.click();
           await dialog.waitFor();

@@ -60,7 +60,7 @@ const runs: Record<string, Action[]> = {
     "escape",
     "reload",
   ],
-  "moving back to the parent drops an unused placeholder": [
+  "moving back to the previous sibling drops an unused placeholder": [
     "click_first",
     "enter",
     "up",
@@ -77,16 +77,16 @@ const runs: Record<string, Action[]> = {
     "blur",
     "reload",
   ],
-  "Enter creates a child, Shift+Tab promotes it and Tab nests it again": [
+  "Enter creates a sibling, Tab nests it and Shift+Tab promotes it": [
     "click_first",
     "edit",
     "enter",
     "write",
-    "shift_tab",
+    "tab",
     "reload",
     "click_second",
     "edit",
-    "tab",
+    "shift_tab",
     "reload",
   ],
   "moving between fields commits only the one left behind": [

@@ -91,6 +91,11 @@ export function bindKeys(store: Store) {
       e.target.closest("textarea,input,select,[contenteditable=true]")
     )
       return;
+    if (mod && !e.shiftKey && !e.altKey && e.key === "z") {
+      e.preventDefault();
+      actions.undoRemoval();
+      return;
+    }
     if (mod && e.key !== "Enter" && e.key !== " ") return;
     const single = tree.layout === "Focus";
     const b = tree.blocks[active];
@@ -140,7 +145,7 @@ export function bindKeys(store: Store) {
       }
       case "Enter":
         if (mod && !e.shiftKey) actions.zoom(active);
-        else actions.add(active, e.shiftKey ? "sibling" : "first");
+        else actions.add(active, e.shiftKey ? "first" : "sibling");
         break;
       case "Tab":
         actions.move(active, e.shiftKey ? "out" : "in");
@@ -157,7 +162,8 @@ export function bindKeys(store: Store) {
         break;
       case "Delete":
       case "Backspace":
-        actions.remove(active);
+        if (tree.selected.length) actions.removeBlocks(tree.selected);
+        else actions.remove(active);
         break;
     }
     actions.keyboard(true);
