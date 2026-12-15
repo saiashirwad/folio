@@ -222,6 +222,61 @@ test("session titles stay separate from the prompt, including after rename", (t)
   assert.equal(store.get().blocks[root.id].text, "Teach me about derivatives");
 });
 
+test("a branch rewrite includes folded descendants, keeps siblings out and undoes only its own versions", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "b").collapsed = true;
+  insert(tree, "note", "Hidden", "b", "c");
+  insert(tree, "note", "Outside", "root", "other");
+  const store = setup(tree);
+  const answer = host(t, store);
+  const { actions } = store;
+  actions.rewrite("a", "rewrite");
+  actions.setDraft("Improve every note");
+  const preview = promptPreview(store.get());
+  actions.submit();
+  const job = answer(
+    JSON.stringify([
+      { index: 0, markdown: "New parent" },
+      { index: 1, markdown: "New child" },
+      { index: 2, markdown: "New leaf" },
+    ])
+  );
+  assert.equal(job.prompt, preview);
+  assert.match(job.prompt, /Hidden/);
+  assert.doesNotMatch(job.prompt, /Outside/);
+  assert.equal(job.write, false);
+  const { blocks } = store.get();
+  assert.equal(blocks.a.text, "New parent");
+  assert.equal(blocks.b.text, "New child");
+  assert.equal(blocks.c.text, "New leaf");
+  assert.equal(blocks.c.generation?.runId, job.runId);
+  assert.equal(blocks.b.collapsed, true);
+  assert.equal(blocks.c.history?.[0].text, "Hidden");
+  actions.edit("b", "Later human change");
+  actions.restore("a");
+  assert.equal(blocks.a.text, "First");
+  assert.equal(blocks.b.text, "Later human change");
+  assert.equal(blocks.c.text, "Hidden");
+  assert.equal(blocks.c.author, "human");
+  assert.deepEqual(blocks.b.children, ["c"]);
+  actions.rewrite("a", "rewrite", "First", 0);
+  assert.doesNotMatch(promptPreview(store.get()), /Hidden|Later human change/);
+});
+
+test("a bad branch response cannot partially overwrite the parent", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Child", "a", "b");
+  const store = setup(tree);
+  const answer = host(t, store);
+  store.actions.rewrite("a", "rewrite");
+  store.actions.setDraft("Shorter");
+  store.actions.submit();
+  answer('[{"index":0,"markdown":"Partial"},{"index":2,"markdown":"Unknown"}]');
+  assert.equal(store.get().blocks.a.state, "error");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Child");
+});
+
 test("rewrite is scoped to the selected occurrence and undo restores the whole block", (t) => {
   const store = setup();
   const { actions } = store;

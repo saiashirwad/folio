@@ -220,6 +220,37 @@ function request(tree: Tree, id: string, patch: Partial<Block>) {
   });
   return { runId, change: diff(tree, next) };
 }
+test("a descendant edited during a branch rewrite invalidates the whole answer", (t) => {
+  const { db, tree } = saved(t);
+  const job = request(tree, "p", {
+    rewrite: {
+      mode: "rewrite",
+      branch: true,
+      source: "Parent",
+      start: 0,
+      end: 6,
+      passage: false,
+      instruction: "Rewrite all",
+      provider: "codex",
+      model: "",
+    },
+  });
+  db.apply(job.change);
+  db.claim();
+  db.apply(
+    change(db.read().tree!, (next) => {
+      next.blocks.a.text = "Changed elsewhere";
+    })
+  );
+  db.finish(job.runId, {
+    text: '[{"index":0,"markdown":"Old parent"},{"index":1,"markdown":"Old child"}]',
+  });
+  const { blocks } = db.read().tree!;
+  assert.match(blocks.p.error!, /Branch changed/);
+  assert.equal(blocks.p.text, "Parent");
+  assert.equal(blocks.a.text, "Changed elsewhere");
+});
+
 function summarize(db: ReturnType<typeof workspace>, id: string) {
   const tree = db.read().tree!;
   const source = tree.blocks[id].text;

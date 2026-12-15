@@ -6,6 +6,17 @@ import { workspace } from "../src/server/workspace.ts";
 import { launchBrowser } from "./browser.ts";
 import { disposableFolio } from "./disposable.ts";
 
+const branchResponse = JSON.stringify({
+  type: "item.completed",
+  item: {
+    type: "agent_message",
+    phase: "final_answer",
+    text: JSON.stringify([
+      { index: 0, markdown: "~~~mermaid\nflowchart LR\nA --> B\n~~~" },
+      { index: 2, markdown: "Revised child" },
+    ]),
+  },
+});
 const browser = await launchBrowser();
 const folio = await disposableFolio(
   `#!/bin/sh
@@ -17,6 +28,10 @@ case "$prompt" in
     exit 0 ;;
   *"Edit the block and its descendants"*)
     echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"A condensed branch."}}'
+    exit 0 ;;
+  *"Rewrite the entire numbered branch"*)
+    printf '%s' "$prompt" > branch-prompt
+    printf '%s\\n' '${branchResponse}'
     exit 0 ;;
   *"Edit the block only"*)
     printf '%s\\n' '{"type":"item.completed","item":{"type":"agent_message","phase":"final_answer","text":"~~~mermaid\\nflowchart LR\\nA --> B\\n~~~"}}'
@@ -334,10 +349,15 @@ try {
   await parent.hover();
   await parent.locator(".ask-options").click();
   await fresh.getByRole("button", { name: /Rewrite…/ }).click();
-  await fresh.getByLabel("Rewrite block").fill("Turn this into Mermaid");
-  await fresh.getByLabel("Rewrite block").press("Enter");
+  await fresh.getByLabel("Rewrite branch").fill("Turn this into Mermaid");
+  await fresh.getByLabel("Rewrite branch").press("Enter");
   await parent.locator("img.mermaid").waitFor();
+  assert.match(await file("branch-prompt"), /html-live/);
+  await fresh.getByText("Revised child", { exact: true }).waitFor();
+  await fresh.reload();
+  await fresh.getByText("Revised child", { exact: true }).waitFor();
   await parent.getByRole("button", { name: "Undo rewrite" }).click();
+  await original.getByRole("button", { name: "Try" }).waitFor();
   await fresh.locator(".bar .new").click();
   await fresh
     .locator(".composer textarea")

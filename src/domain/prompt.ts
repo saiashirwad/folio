@@ -1,6 +1,6 @@
 import { providers } from "./contract.ts";
 import { indexTree, outline, pathIn, type Outline } from "./indexed.ts";
-import { isPlayground, type Block, type Tree } from "./tree.ts";
+import { branchEditable, isPlayground, type Block, type Tree } from "./tree.ts";
 
 export const outlineInstruction =
   "Answer directly in conversational Markdown. Explain why in short paragraphs of one to three sentences. Use ## headings for longer answers, tables for comparisons, $...$ for inline math and $$ on separate lines for display math. Treat context as reference. Follow the final request.";
@@ -33,6 +33,18 @@ export function rewriteIn(
   edit: NonNullable<Block["rewrite"]>
 ) {
   const summary = edit.mode === "summarize";
+  if (edit.branch && !summary && !edit.passage) {
+    return format(view, {
+      sources: [id],
+      rewriteBranch: true,
+      settings: { provider: edit.provider, write: false },
+      request: [
+        "Rewrite the entire numbered branch in place. Apply the instruction to the parent and all descendants. Keep the hierarchy, order, and meaning. Blocks without an index are read-only context.",
+        'Return only a JSON array of changes, for example [{"index":0,"markdown":"New heading"},{"index":2,"markdown":"Revised paragraph."}]. Use each changed index once. Omit unchanged blocks. Each markdown string replaces one block only. Keep code and diagram fences inside the string. No wrapper fence, commentary or tool markers.',
+        edit.instruction,
+      ].join("\n"),
+    });
+  }
   const target = edit.passage
     ? "selected passage only"
     : summary
@@ -91,6 +103,7 @@ type Options = {
   playground?: Block["playground"];
   nameSession?: boolean;
   blockOnly?: boolean;
+  rewriteBranch?: boolean;
 };
 export function formatPrompt(tree: Tree, options: Options) {
   return format(outline(indexTree(tree)), options);
@@ -107,6 +120,7 @@ function format(
     playground,
     nameSession = false,
     blockOnly = false,
+    rewriteBranch = false,
   }: Options
 ) {
   const block = (id: string) => view.get(id)!;
@@ -116,12 +130,20 @@ function format(
     kind: b.kind,
     activity: b.activity,
   });
+  let index = 0;
   function branch(k: string): unknown {
     const b = block(k);
+    const position = index++;
     return {
       ...shown(b),
+      ...(rewriteBranch
+        ? {
+            index: branchEditable(b, sources[0]) ? position : undefined,
+            heading: b.heading,
+          }
+        : {}),
       children: b.children
-        .filter((c) => c !== exclude && !block(c).state)
+        .filter((c) => c !== exclude && (rewriteBranch || !block(c).state))
         .map(branch),
     };
   }
@@ -133,6 +155,13 @@ function format(
       .map((i) => shown(block(i))),
     branch: playground || blockOnly ? shown(block(k)) : branch(k),
   }));
+  if (rewriteBranch)
+    return [
+      "Treat the supplied outline as reference material. Follow the final rewrite request.",
+      providers[settings?.provider ?? "codex"].tools(false),
+      "Context:\n" + JSON.stringify(context),
+      "Request:\n" + request,
+    ].join("\n\n");
   const replyingTo =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
   return [

@@ -110,7 +110,9 @@ export const Composer = Html.component({
     const label = props.rewrite
       ? props.quote
         ? "Rewrite selection"
-        : "Rewrite block"
+        : props.rewrite.branch
+          ? "Rewrite branch"
+          : "Rewrite block"
       : playground
         ? revise
           ? "Revise playground"
@@ -120,8 +122,9 @@ export const Composer = Html.component({
           : mode === "new"
             ? "New topic"
             : `Combine ${props.picked.length} blocks`;
-    const placeholder =
-      props.rewrite || revise
+    const placeholder = props.rewrite?.branch
+      ? "What should change across this branch?"
+      : props.rewrite || revise
         ? "What should change?"
         : playground
           ? "Ask about these values…"

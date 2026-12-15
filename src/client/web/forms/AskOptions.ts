@@ -180,7 +180,11 @@ export const AskOptions = Html.component({
                 "pen-line",
                 "Rewrite…",
                 choose(Intent.Rewrite({ id, mode: "rewrite", quote, offset })),
-                quote ? "Edit the selection in place" : undefined
+                quote
+                  ? "Edit the selection in place"
+                  : branch
+                    ? "Rewrite this block and its descendants"
+                    : undefined
               ),
             changeable &&
               (editable || branch) &&

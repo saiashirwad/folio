@@ -30,7 +30,7 @@ Select a passage in either direction and choose **Ask** to attach a follow-up to
 
 Open the arrow beside **Ask** on a selection or the **…** menu on a block. These agent actions run read-only and survive a reload.
 
-- **Rewrite…** opens a custom prompt for a selected passage within one block, or for an entire answer or note. Try “Turn this into a Mermaid sequence diagram.” Use **Undo rewrite** to restore the previous version. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
+- **Rewrite…** on a parent includes every descendant, even inside folded branches. The agent can revise notes and answers in place. Questions, empty rows and busy blocks provide context only. **Undo rewrite** on the parent restores the rows changed by that run and leaves later edits alone. To change only part of a block, select the passage before choosing **Rewrite…**. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
 - **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open.
 
 - **Make a playground** asks for an interactive example with controls you can change.

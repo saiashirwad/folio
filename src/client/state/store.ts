@@ -532,6 +532,19 @@ export function createStore(
         } else if (current.summary) {
           delete current.summary;
           current.collapsed = false;
+        } else if (current.branchUndo) {
+          const run = current.branchUndo;
+          delete current.branchUndo;
+          for (const key of visible(tree, id, true)) {
+            const row = tree.blocks[key];
+            if (
+              row.generation?.runId !== run ||
+              row.state ||
+              !row.history?.length
+            )
+              continue;
+            revise(t.edit(key), row.history[0], true);
+          }
         } else if (current.previous) {
           revise(current, versions(current)[0], true);
           delete current.previous;
@@ -581,6 +594,9 @@ export function createStore(
             end,
             source: b.text,
             passage: !!quote,
+            branch:
+              (mode === "rewrite" && !quote && b.children.length > 0) ||
+              undefined,
             instruction: "",
             provider: fields.provider,
             model: modelOf(fields),

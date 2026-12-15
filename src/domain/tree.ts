@@ -8,6 +8,14 @@ export type Tree = Mutable<Omit<typeof TreeSchema.Type, "blocks">> & {
 export function authorOf(b: Block) {
   return b.author ?? (b.kind === "answer" || b.previous ? "agent" : "human");
 }
+// Number every row in reading order, but only offer editable text to the agent.
+export function branchEditable(b: Block, target: string) {
+  return (
+    (b.kind === "note" || b.kind === "answer") &&
+    (b.id === target || !b.state) &&
+    !!b.text
+  );
+}
 export function runSettings(b: Block) {
   return b.rewrite
     ? { provider: b.rewrite.provider, model: b.rewrite.model, write: false }
