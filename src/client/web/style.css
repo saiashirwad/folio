@@ -918,8 +918,8 @@ li.running > .kids > .guide::before {
   opacity: 1;
   pointer-events: auto;
 }
-main:has(+ .pick) .row:is(:hover, .active) .ask-options,
-.page[data-selecting] .row:is(:hover, .active) .ask-options {
+/* The reader marks the rows under a drag or beside the passage menu. */
+.row[data-quiet] .ask-options {
   opacity: 0;
   pointer-events: none;
 }

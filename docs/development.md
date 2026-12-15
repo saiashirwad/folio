@@ -43,6 +43,8 @@ Run `pnpm build:binary` with Bun 1.4.5, then `pnpm smoke:binary`. The smoke copi
 
 For an optional short comparison, `pnpm bench:binary` runs three fresh processes per runtime against identical disposable workspaces. Memory samples cover the server process only. OS file caches are shared across launches.
 
+To measure passage selection, run `pnpm bench:selection` after building. It drags a real pointer across a 600-block answer in a disposable workspace and reports how the page kept up during each drag and how soon the passage menu was drawn after release. Set `BLOCKS` for a longer answer, `CPU=4` for a computer four times slower and `RUNS` for the repeats per drag. Compare two builds on the same computer, since the times depend on it.
+
 ## Folio Connect
 
 The separate Vite entry in `connect/` builds a static address book. Run `pnpm smoke:connect` to build it and test private navigation, address validation and opt-in device storage. The browser test intercepts the private destination. `pnpm smoke:phone` exercises a real disposable HTTPS gateway and verifies that cross-site launches reuse a paired browser’s strict cookie.

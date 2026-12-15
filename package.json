@@ -11,6 +11,7 @@
     "build:binary": "pnpm build && bun scripts/compile.mjs",
     "smoke:binary": "node tests/binary-smoke.ts",
     "bench:binary": "node tests/binary-bench.ts",
+    "bench:selection": "node tests/selection-bench.ts",
     "check": "pnpm lockfile:check && pnpm typecheck && pnpm lint",
     "test": "node --test tests/*.test.ts",
     "spock": "spock fmt --check tests/spock && node --test tests/spock/core.test.ts",

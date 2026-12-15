@@ -20,27 +20,28 @@ export function bufferInput(page: Element, input: string) {
 }
 
 export function prepareInput(page: Element, entry: Entry) {
-  const doc = page.ownerDocument;
-  pending.set(doc, entry);
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      if (pending.get(doc) === entry) pending.delete(doc);
-    })
-  );
+  pending.set(page.ownerDocument, entry);
+}
+
+// Rendering a dialog can take several frames on a busy page. Keep buffered
+// keys until the field mounts or a new interaction supersedes this one.
+export function cancelInput(page: Element) {
+  pending.delete(page.ownerDocument);
 }
 
 export function placeInput(node: HTMLTextAreaElement, id: string | null) {
   const doc = node.ownerDocument;
   const entry = pending.get(doc);
+  if (entry?.id === id) pending.delete(doc);
   if (!entry || entry.id !== id || node.value !== entry.source) {
     node.setSelectionRange(node.value.length, node.value.length);
     return;
   }
-  pending.delete(doc);
   node.setSelectionRange(entry.start, entry.end);
   if (entry.input === undefined) return;
   // insertText participates in native undo. Fall back for browsers without it.
   if (
+    doc.activeElement !== node ||
     !doc.execCommand(entry.input ? "insertText" : "delete", false, entry.input)
   ) {
     node.setRangeText(entry.input, entry.start, entry.end, "end");

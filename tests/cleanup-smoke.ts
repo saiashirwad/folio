@@ -137,7 +137,10 @@ const checks: Record<string, () => Promise<void>> = {
     await page.keyboard.type("test");
     const dialog = page.getByRole("dialog", { name: "Edit selected blocks" });
     const fields = dialog.getByRole("textbox");
-    assert.equal(await fields.first().inputValue(), "Second test");
+    await until(
+      async () => (await fields.first().inputValue()) === "Second test",
+      "the mounted review field receives every buffered letter"
+    );
     assert.equal(await fields.last().inputValue(), " paragraph");
     await page.keyboard.press("Escape");
     await dialog.waitFor({ state: "detached" });
@@ -154,9 +157,10 @@ const checks: Record<string, () => Promise<void>> = {
         getSelection()!.setBaseAndExtent(el.firstChild!, 2, el.nextSibling!, 5);
       });
     await page.keyboard.type("new");
-    assert.equal(
-      await page.getByLabel("Replacement to copy").inputValue(),
-      "new"
+    await until(
+      async () =>
+        (await page.getByLabel("Replacement to copy").inputValue()) === "new",
+      "manual review retains the full replacement"
     );
     assert.equal(await page.getByLabel("Block 1").inputValue(), source);
     await page.keyboard.press("Escape");
@@ -229,6 +233,83 @@ const checks: Record<string, () => Promise<void>> = {
     await menu.waitFor();
     assert.match(await menu.innerText(), /Make a playground/);
     assert.doesNotMatch(await menu.innerText(), /Rewrite|Summarize/);
+    assert.deepEqual(errors, []);
+  },
+  async "a drag holds back row menus by marking rows and never the page"() {
+    const { page, errors } = await open(sample());
+    // The cursor row offers its menu too. Leave its editor to get one.
+    await row(page, "link").click();
+    await page.getByLabel("Edit block").press("Escape");
+    await page.locator('.row.active[data-block="link"] .ask-options').waitFor();
+    // A page attribute would restyle every row of a long answer.
+    await page.evaluate(() => {
+      const state = window as unknown as { pageChanges: number };
+      state.pageChanges = 0;
+      new MutationObserver((records) => {
+        state.pageChanges += records.length;
+      }).observe(document.querySelector(".page")!, { attributes: true });
+    });
+    const quiet = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>(".row[data-quiet]")].map(
+          (el) => el.dataset.block
+        )
+      );
+    // Row menus a reader could see or press right now.
+    const offered = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll(".row .ask-options")]
+          .filter((el) => getComputedStyle(el).opacity !== "0")
+          .map((el) => el.closest<HTMLElement>(".row")!.dataset.block)
+      );
+    const box = async (id: string) =>
+      (await row(page, id).locator("> .body > .text p").boundingBox())!;
+    const second = await box("second");
+    const last = await box("last");
+    const y = second.y + second.height / 2;
+    // The click's own marks clear with the next frame.
+    await until(
+      async () => (await offered()).join() === "link",
+      "the cursor row offers its menu"
+    );
+    await page.mouse.move(second.x + 2, y);
+    assert.deepEqual(await offered(), ["link", "second"]);
+    await page.mouse.down();
+    await page.mouse.move(second.x + 60, y, { steps: 5 });
+    assert.deepEqual(await quiet(), ["link", "second"]);
+    assert.deepEqual(await offered(), []);
+    await page.mouse.move(last.x + 40, last.y + last.height / 2, { steps: 8 });
+    assert.deepEqual(await offered(), []);
+    assert.equal(await page.locator(".pick").count(), 0);
+    await page.mouse.up();
+    await page.locator(".pick").waitFor();
+    assert.deepEqual(await quiet(), ["link", "last"]);
+    assert.deepEqual(await offered(), []);
+    // The menu stays with the passage while the pointer visits another row.
+    await page.mouse.move(second.x + 2, y, { steps: 4 });
+    assert.deepEqual(await quiet(), ["link", "second"]);
+    assert.deepEqual(await offered(), []);
+    await page.keyboard.press("Escape");
+    await page.locator(".pick").waitFor({ state: "detached" });
+    assert.deepEqual(await quiet(), []);
+    assert.deepEqual(await offered(), ["link", "second"]);
+
+    // Escape during a drag leaves nothing selected, shown or marked.
+    await page.mouse.down();
+    await page.mouse.move(second.x + 60, y, { steps: 5 });
+    assert.ok(await page.evaluate(() => getSelection()?.toString()));
+    await page.keyboard.press("Escape");
+    await page.mouse.up();
+    await settle(page);
+    assert.equal(await page.evaluate(() => getSelection()?.toString()), "");
+    assert.equal(await page.locator(".pick").count(), 0);
+    assert.deepEqual(await quiet(), []);
+    assert.equal(
+      await page.evaluate(
+        () => (window as unknown as { pageChanges: number }).pageChanges
+      ),
+      0
+    );
     assert.deepEqual(errors, []);
   },
   async "focused buttons and links keep Enter, Space and Tab"() {

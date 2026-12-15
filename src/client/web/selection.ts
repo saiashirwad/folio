@@ -3,7 +3,8 @@ import { Effect, Queue, Schema, Stream } from "effect";
 
 import { directEdit, type Drafts } from "./directEdit.ts";
 import { Folio } from "./folio.ts";
-import { control } from "./helpers.ts";
+import { cancelInput } from "./forms/selectionInput.ts";
+import { blockRow, control } from "./helpers.ts";
 
 // A passage belongs to its first block in reading order, in either drag direction.
 export const Pick = Schema.Struct({
@@ -138,10 +139,11 @@ export const TrackReader = Mount.makeStream(
           e.target instanceof Element
             ? e.target.closest<HTMLElement>(".row[data-block]")
             : null;
-        const listen = <K extends keyof DocumentEventMap>(
+        type Events = DocumentEventMap & { popstate: PopStateEvent };
+        const listen = <K extends keyof Events>(
           target: HTMLElement | Document | Window,
           type: K,
-          handler: (e: DocumentEventMap[K]) => void,
+          handler: (e: Events[K]) => void,
           capture = false
         ) =>
           Effect.acquireRelease(
@@ -160,6 +162,9 @@ export const TrackReader = Mount.makeStream(
         const edit = directEdit(node, store, (drafts) =>
           Queue.offerUnsafe(queue, { drafts })
         );
+        const cancel = () => cancelInput(node);
+        yield* listen(document, "pointerdown", cancel, true);
+        yield* listen(window, "popstate", cancel);
         yield* listen(document, "click", edit.click, true);
         yield* listen(document, "keydown", edit.key);
         yield* listen(document, "paste", edit.paste);
@@ -171,10 +176,27 @@ export const TrackReader = Mount.makeStream(
           else if (store.view().active !== id) actions.activate(id);
         });
         let shown = false;
+        let selecting = false;
+        // While a passage is dragged or its menu is open, the rows under the
+        // pointer and at the cursor hold back their own menu. Marking those
+        // rows, and never the page, keeps a press, a release and the menu from
+        // restyling every row of a long answer.
+        let hovered: HTMLElement | null = null;
+        let quiet: (HTMLElement | null)[] = [];
+        const settle = () => {
+          const next =
+            selecting || shown ? [hovered, blockRow(store.view().active)] : [];
+          for (const el of quiet)
+            if (!next.includes(el)) el?.removeAttribute("data-quiet");
+          for (const el of next)
+            if (!quiet.includes(el)) el?.setAttribute("data-quiet", "");
+          quiet = next;
+        };
         const pick = (next: Pick | null) => {
-          if (!next && !shown) return;
+          const was = shown;
           shown = !!next;
-          Queue.offerUnsafe(queue, next);
+          settle();
+          if (next || was) Queue.offerUnsafe(queue, next);
         };
         // Leave native dragging entirely to the browser. Measuring a range and
         // moving the menu on every selectionchange can intercept an upward drag.
@@ -185,21 +207,24 @@ export const TrackReader = Mount.makeStream(
           pick(null);
         };
         const refresh = () => {
-          if (frame || node.hasAttribute("data-selecting")) return;
+          if (frame || selecting) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
             pick(readPick(node));
           });
         };
         const release = () => {
-          if (!node.hasAttribute("data-selecting")) return;
-          node.removeAttribute("data-selecting");
+          if (!selecting) return;
+          selecting = false;
           refresh();
         };
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
+            cancel();
             cancelAnimationFrame(frame);
-            node.removeAttribute("data-selecting");
+            selecting = false;
+            shown = false;
+            settle();
           })
         );
         yield* listen(node, "mousedown", (e) => {
@@ -208,8 +233,15 @@ export const TrackReader = Mount.makeStream(
             e.preventDefault();
             return;
           }
+          hovered = row(e);
+          selecting = true;
           hide();
-          node.setAttribute("data-selecting", "");
+        });
+        yield* listen(node, "mouseover", (e) => {
+          const next = row(e);
+          if (next === hovered) return;
+          hovered = next;
+          if (quiet.length) settle();
         });
         yield* listen(window, "mouseup", release, true);
         yield* listen(window, "blur", release);

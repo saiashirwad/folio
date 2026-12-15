@@ -43,7 +43,11 @@ try {
     await editor.press("Shift+Enter");
     await page.keyboard.type("two");
     assert.equal(await editor.inputValue(), "One\n\ntwo");
-    assert.ok((await editor.boundingBox())!.height > short * 2);
+    // Growth follows the Effect UI render, after the native input event.
+    await page.waitForFunction((height) => {
+      const field = document.querySelector("textarea.edit:focus");
+      return field && field.getBoundingClientRect().height > height * 2;
+    }, short);
     await editor.press("Enter");
     await note.locator(".text").waitFor();
     await editor.waitFor();
