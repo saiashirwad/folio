@@ -131,20 +131,22 @@ impl State {
         self.commit().open(Second, self.second)
     }
 
-    action tab(self) -> State {
-        require self.editor == Second && self.draft != Blank;
-        Self {
+    fn reposition(self, nested: Bool) -> State {
+        let moved = Self {
             ..self.commit(),
-            nested: true,
-        }
+            nested: nested,
+        };
+        if self.draft == Blank { moved.open(Second, Blank) } else { moved }
+    }
+
+    action tab(self) -> State {
+        require self.editor == Second;
+        self.reposition(true)
     }
 
     action shift_tab(self) -> State {
-        require self.editor == Second && self.draft != Blank;
-        Self {
-            ..self.commit(),
-            nested: false,
-        }
+        require self.editor == Second;
+        self.reposition(false)
     }
 
     action blur(self) -> State {
@@ -209,7 +211,7 @@ impl State {
         self.focused == (self.editor != Closed)
         && (self.draft == Missing) == (self.editor == Closed)
         && (self.second == Missing ==> !self.nested && self.editor != Second)
-        && (self.fresh() ==> self.editor == Second && self.nested)
+        && (self.fresh() ==> self.editor == Second)
         && (self.history ==> self.second != Missing)
     }
 

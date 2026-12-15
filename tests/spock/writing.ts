@@ -67,6 +67,16 @@ const runs: Record<string, Action[]> = {
     "escape",
     "reload",
   ],
+  "Tab nests a blank sibling and keeps it ready for typing": [
+    "click_first",
+    "enter",
+    "tab",
+    "shift_tab",
+    "tab",
+    "write",
+    "blur",
+    "reload",
+  ],
   "Enter creates a child, Shift+Tab promotes it and Tab nests it again": [
     "click_first",
     "edit",

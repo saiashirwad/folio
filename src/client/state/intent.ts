@@ -83,7 +83,10 @@ export const perform = (actions: Actions, intent: Intent) =>
     Commit: ({ id: k, text, next }) => {
       actions.edit(k, text);
       if (next === "child") actions.add(k, "first");
-      else if (next) actions.move(k, next);
+      else if (next) {
+        actions.move(k, next);
+        if (text === "") actions.edit(k);
+      }
     },
     Add: (a) => actions.add(a.id, "append"),
     Remove: ({ id: k }) => actions.remove(k),
