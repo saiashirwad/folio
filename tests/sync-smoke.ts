@@ -149,7 +149,7 @@ const indexed = (page: Page, key: string) =>
 async function edit(page: Page, from: string, to: string) {
   const block = page.locator("[data-block]").filter({ hasText: from }).first();
   await block.hover();
-  await block.getByRole("button", { name: "Edit paragraph" }).click();
+  await block.locator(".text").click();
   const box = page.getByLabel("Edit block");
   await box.fill(to);
   await box.blur();
@@ -344,6 +344,51 @@ await test(
   }
 );
 
+await test("a restore clears undo even when every saved row is identical", async (t) => {
+  const f = await fixture(t, session("s", "Original"));
+  await f.open();
+  await edit(f.page, "Original", "Saved");
+  await until(
+    async () =>
+      f.text("s-a") === "Saved" &&
+      (await storedKeys(f.page, f.keys.outbox)).length === 0,
+    "saved edit"
+  );
+  const restore = f.backup();
+  const snapshot = f.page.waitForResponse(
+    (r) => r.url().endsWith("/workspace") && r.request().method() === "GET"
+  );
+  restore();
+  await snapshot;
+  await f.page.waitForResponse(
+    (r) => r.url().includes("/changes?") && r.status() === 204
+  );
+  await f.page.keyboard.press("ControlOrMeta+z");
+  await f.page.waitForResponse(
+    (r) => r.url().includes("/changes?") && r.status() === 204
+  );
+  assert.equal(f.text("s-a"), "Saved");
+  assert.ok(await row(f.page, "Saved").isVisible());
+});
+
+await test("blocked session storage leaves local undo and sync working", async (t) => {
+  const f = await fixture(t, session("s", "Original"));
+  await f.page.addInitScript(() => {
+    Object.defineProperty(window, "sessionStorage", {
+      get() {
+        throw new DOMException("Disabled", "SecurityError");
+      },
+    });
+  });
+  await f.open();
+  await edit(f.page, "Original", "Changed");
+  await until(() => f.text("s-a") === "Changed", "save");
+  await f.page.keyboard.press("ControlOrMeta+z");
+  await until(() => f.text("s-a") === "Original", "undo");
+  await f.page.reload();
+  await row(f.page, "Original").waitFor();
+});
+
 await test("a remote fold waits for the open editor to finish", async (t) => {
   const start = session("s", "Branch");
   start.blocks["s-a"].children.push("leaf");
@@ -357,7 +402,7 @@ await test("a remote fold waits for the open editor to finish", async (t) => {
   await f.open();
   const block = f.page.locator('[data-block="leaf"]');
   await block.hover();
-  await block.getByRole("button", { name: "Edit paragraph" }).click();
+  await block.locator(".text").click();
   const field = f.page.getByLabel("Edit block");
   await field.fill("Local draft");
   const next = structuredClone(start);

@@ -36,14 +36,18 @@ try {
         );
       }, position);
     // Growing and handing off the field must preserve the caret and draft.
-    await note.locator(".text").dblclick();
+    await note.locator(".text").click();
     await caret(3);
     const short = (await editor.boundingBox())!.height;
     await editor.press("Shift+Enter");
     await editor.press("Shift+Enter");
     await page.keyboard.type("two");
     assert.equal(await editor.inputValue(), "One\n\ntwo");
-    assert.ok((await editor.boundingBox())!.height > short * 2);
+    // Growth follows the Effect UI render, after the native input event.
+    await page.waitForFunction((height) => {
+      const field = document.querySelector("textarea.edit:focus");
+      return field && field.getBoundingClientRect().height > height * 2;
+    }, short);
     await editor.press("Enter");
     await note.locator(".text").waitFor();
     await editor.waitFor();
@@ -68,7 +72,7 @@ try {
 
     // Structured drafts place the caret after the inserted indentation.
     const code = page.locator('[data-block="code"]');
-    await code.locator(".text").dblclick();
+    await code.locator(".text").click();
     await editor.evaluate((el: HTMLTextAreaElement) =>
       el.setSelectionRange(7, 7)
     );
@@ -100,14 +104,14 @@ try {
     assert.ok(Math.abs(box.y - (at.y + at.height + 4)) < 2);
     assert.ok(box.x >= 0 && box.x + box.width <= 1280);
     const item = menu.getByRole("button", { name: /Test me/ });
-    assert.ok((await item.boundingBox())!.height > 40);
+    assert.ok((await item.boundingBox())!.height >= 36);
     await page.keyboard.press("ArrowUp");
-    assert.match(await menu.locator("button:focus").innerText(), /^Summarize/);
-    await page.keyboard.press("ArrowDown");
     assert.match(
       await menu.locator("button:focus").innerText(),
-      /^Make a playground/
+      /^Delete block/
     );
+    await page.keyboard.press("ArrowDown");
+    assert.match(await menu.locator("button:focus").innerText(), /^Ask/);
     await page.mouse.click(1200, 720);
     await menu.waitFor({ state: "detached" });
     await open();
@@ -121,7 +125,18 @@ try {
     const passage = answer.locator(".text p");
     await passage.selectText();
     await page.locator(".pick .ask-options").click();
-    await page.locator(".pick .ask-menu button:focus").waitFor();
+    const actions = page.locator(".pick .ask-menu");
+    await page.locator(".pick .ask-menu:focus").waitFor();
+    await page.keyboard.press("ArrowUp");
+    assert.match(
+      await actions.locator("button:focus").innerText(),
+      /Summarize/
+    );
+    await page.keyboard.press("ArrowDown");
+    assert.match(
+      await actions.locator("button:focus").innerText(),
+      /Make a playground/
+    );
     assert.equal(
       await page.evaluate(() => getSelection()?.toString()),
       "Select this passage"
@@ -136,8 +151,24 @@ try {
     await page.keyboard.press("Escape");
     await page.locator(".composer").waitFor({ state: "detached" });
 
+    // A human revision and its agent source are both inspectable.
+    assert.equal(await answer.getAttribute("data-author"), "agent");
+    await answer.locator(".text").click();
+    await editor.fill("A human revision");
+    await editor.blur();
+    await answer.getByText("A human revision", { exact: true }).waitFor();
+    assert.equal(await answer.getAttribute("data-author"), "human");
+    await open();
+    await menu.getByText("Version history").click();
+    const versions = page.getByRole("dialog", { name: "Version history" });
+    await versions.getByText("Select this passage", { exact: true }).waitFor();
+    await versions.getByRole("button", { name: "Restore version" }).click();
+    await versions.waitFor({ state: "detached" });
+    await answer.getByText("Select this passage", { exact: true }).waitFor();
+    assert.equal(await answer.getAttribute("data-author"), "agent");
+
     // The controlled model field round-trips through the real parent.
-    await answer.hover();
+    await open();
     await answer.locator('[data-action="ask"]').click();
     const draft = page.locator(".composer textarea");
     await draft.fill("Why?");

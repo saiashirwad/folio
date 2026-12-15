@@ -3,8 +3,9 @@ import type { View as Ui } from "@effect/ui";
 import { Html } from "@effect/ui/html";
 import { Context, Effect, Layer, Schema } from "effect";
 
+import { editorText } from "../../domain/markdown.ts";
 import { Preferences } from "../../domain/preferences.ts";
-import type { Block } from "../../domain/tree.ts";
+import { authorOf, type Block } from "../../domain/tree.ts";
 import { trail } from "../state/edit.ts";
 import { Intent, perform } from "../state/intent.ts";
 import {
@@ -29,20 +30,14 @@ import {
   schemeOf,
   type ChromeIndex,
 } from "./chrome/index.ts";
+import { Drafts, ReviewCaret } from "./directEdit.ts";
 import { Folio } from "./folio.ts";
-import { Composer } from "./forms/index.ts";
+import { AskOptions, Composer } from "./forms/index.ts";
 import { icon } from "./icons.ts";
 import { Theme } from "./rich/contract.ts";
 import { isOpen, Row, type RowProps } from "./Row.ts";
 import { Pick, TrackReader } from "./selection.ts";
-import {
-  AskOptions,
-  Editor,
-  ExampleRef,
-  Prose,
-  StateRef,
-  ViewRef,
-} from "./slots.ts";
+import { Editor, ExampleRef, Prose, StateRef, ViewRef } from "./slots.ts";
 import { RunDetails, Status, type Source } from "./Status.ts";
 
 const AppMessage = UiSchema.TaggedEnum({
@@ -53,6 +48,11 @@ const AppMessage = UiSchema.TaggedEnum({
   RequestedAboutPick: { intent: Intent },
   RequestedExample: { title: Schema.String },
   ChangedAppearance: { preferences: Preferences, scheme: Theme.fields.scheme },
+  Review: { drafts: Drafts },
+  UpdateBlock: { id: Schema.String, text: Schema.String },
+  UpdateReplacement: { value: Schema.String },
+  CancelReview: {},
+  SaveReview: {},
   ChangedPick: { pick: Schema.NullOr(Pick) },
   // A press on the passage menu must not clear the passage it is about.
   PressedPick: {},
@@ -97,6 +97,7 @@ const AppDef = Html.component({
     bar: ChromeProps.fields.bar,
     // What rich blocks draw with. The same object until the colors change.
     theme: Theme,
+    drafts: Drafts,
     pick: Schema.NullOr(Pick),
   }),
   message: AppMessage,
@@ -267,7 +268,7 @@ function Item(h: H, r: Reading, id: string, depth: number): Out {
       "data-kind": b.kind,
       "data-heading": b.heading === undefined ? undefined : String(b.heading),
       "data-level": String(depth),
-      "data-limit": depth > 3 || r.v.layout !== "Steps" ? "true" : undefined,
+      "data-limit": r.v.layout !== "Steps" ? "true" : undefined,
       "data-list": b.marker,
       "data-indented": b.indented ? "true" : undefined,
     })
@@ -329,7 +330,6 @@ function Kids(
     ),
     !top &&
       b.kind !== "answer" &&
-      depth < 3 &&
       v.layout === "Steps" &&
       h.button
         .class("guide")
@@ -370,9 +370,16 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
     .class("page")
     .attr("data-layout", v.layout)
     .onMount(
-      TrackReader().pipe(Mount.map((pick) => AppMessage.ChangedPick({ pick })))
+      TrackReader().pipe(
+        Mount.map((pick) =>
+          pick && "drafts" in pick
+            ? AppMessage.Review(pick)
+            : AppMessage.ChangedPick({ pick })
+        )
+      )
     )
     .children(
+      h.div.key("range").class("block-range").attr("aria-hidden", "true"),
       back &&
         h.button
           .class("back-level")
@@ -384,7 +391,11 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
             h.header
               .key("head")
               .class("head")
-              .attrs({ "data-focus": focus, "data-kind": f.kind })
+              .attrs({
+                "data-focus": focus,
+                "data-kind": f.kind,
+                "data-author": authorOf(f),
+              })
               .children(
                 f.quote && h.blockquote.class("quote").children(f.quote),
                 v.editing === focus
@@ -420,27 +431,14 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
                       f.settings && RunDetails(h, f.settings)
                     ),
                 Status(h, f, sourcesOf(v, f), request),
-                h.div.class("headtools").children(
-                  f.kind !== "root" &&
-                    h.button
-                      .class("word")
-                      .attrs({
-                        "data-action": "ask",
-                        title: "Ask about this block (A)",
-                      })
-                      .on("click", request(Intent.Ask({ id: focus })))
-                      .children("Ask"),
-                  f.kind !== "root" &&
-                    v.editing !== focus &&
-                    AskOptions(h, request, "head", { block: f }),
-                  h.button
-                    .attrs({ "aria-label": "Add block", title: "Add block" })
-                    .on(
-                      "click",
-                      request(Intent.Add({ id: focus, child: true }))
-                    )
-                    .children(icon(h, "list-plus"))
-                )
+                v.editing !== focus &&
+                  h.div.class("headtools").children(
+                    AskOptions(h, {
+                      key: focus,
+                      props: { block: f, focused: true },
+                      onEmit: request,
+                    })
+                  )
               ),
             f.summary && f.collapsed && !asking && !editingAncestors.has(focus)
               ? h.div
@@ -463,10 +461,9 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
             h.button
               .key("more")
               .class("more")
-              .on("click", request(Intent.Add({ id: focus, child: true })))
+              .on("click", request(Intent.Add({ id: focus })))
               .children(
-                icon(h, "plus"),
-                f.children.length ? "New block" : "Empty. Add the first block"
+                f.children.length ? "Continue writing…" : "Start writing…"
               ),
           ]
         : !standalone &&
@@ -500,6 +497,67 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
     );
 }
 
+const stale = (v: View, drafts: Drafts) =>
+  drafts.some(
+    ({ id, source }) => !v.blocks[id] || editorText(v.blocks[id]) !== source
+  );
+
+function Review(h: H, v: View, drafts: Drafts): Out {
+  const changed = stale(v, drafts);
+  const { unmatched } = drafts[0];
+  return h.dialog
+    .class("review-edits")
+    .attr("aria-label", "Edit selected blocks")
+    .modal(true)
+    .on("cancel", AppMessage.CancelReview())
+    .children(
+      h.strong("Edit selected blocks"),
+      unmatched === undefined
+        ? h.p(
+            "Each field keeps its place in the outline, including its children."
+          )
+        : h.p(
+            "This selection crosses Markdown syntax. Edit the source below to keep its formatting."
+          ),
+      unmatched !== undefined &&
+        h.label.children(
+          "Replacement to copy",
+          h.textarea
+            .attr("aria-label", "Replacement to copy")
+            .value(unmatched)
+            .onMount(ReviewCaret())
+            .on("input", ({ value }) => AppMessage.UpdateReplacement({ value }))
+        ),
+      drafts.map(({ id, text }, i) =>
+        h.textarea
+          .key(id)
+          .attrs({
+            "aria-label": "Block " + (i + 1),
+            rows: String(Math.min(10, text.split("\n").length + 1)),
+          })
+          .value(text)
+          .onMount(ReviewCaret())
+          .on("input", ({ value }) =>
+            AppMessage.UpdateBlock({ id, text: value })
+          )
+      ),
+      changed &&
+        h.p
+          .attr("role", "alert")
+          .children(
+            "A block changed elsewhere. Copy your edits before closing."
+          ),
+      h.footer(
+        h.button.on("click", AppMessage.CancelReview()).children("Cancel"),
+        h.button
+          .class("send")
+          .disabled(changed)
+          .on("click", AppMessage.SaveReview())
+          .children("Save changes")
+      )
+    );
+}
+
 function PickMenu(h: H, v: View, pick: Pick): Out {
   const about = (intent: Intent) => AppMessage.RequestedAboutPick({ intent });
   const b = v.blocks[pick.id] as Block | undefined;
@@ -513,25 +571,22 @@ function PickMenu(h: H, v: View, pick: Pick): Out {
         .on("click", about(Intent.Ask({ id: pick.id, quote: pick.quote })))
         .children(icon(h, "arrow-up"), "Ask"),
       b &&
-        AskOptions(h, about, "pick", {
-          block: b,
-          quote: pick.quote,
-          multiple: pick.multiple,
-          offset:
-            b.text.slice(
-              pick.offset,
-              (pick.offset ?? 0) + pick.quote.length
-            ) === pick.quote
-              ? pick.offset
-              : undefined,
-        }),
-      h.button
-        .attr("data-action", "outline-quote")
-        .on(
-          "click",
-          about(Intent.Add({ id: pick.id, child: true, quote: pick.quote }))
-        )
-        .children(icon(h, "list-plus"), "Start outline")
+        AskOptions(h, {
+          key: pick.id,
+          onEmit: about,
+          props: {
+            block: b,
+            quote: pick.quote,
+            rows: pick.rows,
+            offset:
+              b.text.slice(
+                pick.offset,
+                (pick.offset ?? 0) + pick.quote.length
+              ) === pick.quote
+                ? pick.offset
+                : undefined,
+          },
+        })
     );
 }
 
@@ -542,6 +597,7 @@ export const AppNoDeps = AppDef.make({
     sidebar: sidebarOf(props.initial, props),
     bar: barOf(props.initial),
     theme: themeOf(props.preferences, schemeOf(props.preferences, props.dark)),
+    drafts: [],
     pick: null,
   }),
   update: {
@@ -598,6 +654,26 @@ export const AppNoDeps = AppDef.make({
         ? $.model
         : $.evolve({ theme });
     },
+    Review: ($, { drafts }) => $.evolve({ drafts, pick: null }),
+    UpdateBlock: ($, { id, text }) =>
+      $.evolve({
+        drafts: $.model.drafts.map((d) => (d.id === id ? { ...d, text } : d)),
+      }),
+    UpdateReplacement: ($, { value }) => {
+      const [first, ...rest] = $.model.drafts;
+      return $.evolve({ drafts: [{ ...first, unmatched: value }, ...rest] });
+    },
+    CancelReview: ($) => $.evolve({ drafts: [] }),
+    SaveReview: ($) => {
+      const { drafts, view } = $.model;
+      if (stale(view, drafts)) return $.model;
+      const edits = drafts
+        .filter((d) => d.source !== d.text)
+        .map(({ id, text }) => ({ id, text }));
+      return $.evolve({ drafts: [] }).run(
+        Perform.make({ intent: Intent.EditMany({ edits }) })
+      );
+    },
     ChangedPick: ($, { pick }) => $.evolve({ pick }),
     PressedPick: ($) => $.model,
   },
@@ -633,7 +709,9 @@ export const AppNoDeps = AppDef.make({
       },
       slots: {
         page: h.lazy(Page, v, state, model.theme),
-        overlay: model.pick && PickMenu(h, v, model.pick),
+        overlay: model.drafts.length
+          ? Review(h, v, model.drafts)
+          : model.pick && PickMenu(h, v, model.pick),
       },
       onEmit: {
         RequestedZoom: ({ id }) => request(Intent.Zoom({ id })),

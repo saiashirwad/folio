@@ -9,6 +9,7 @@ import { connectWorkspace } from "../src/client/web/sync.ts";
 import { applyChange, diff, type Change } from "../src/domain/changes.ts";
 import { defaultModels } from "../src/domain/contract.ts";
 import { insert, type Block, type Tree } from "../src/domain/tree.ts";
+import { protocol } from "../src/domain/workspace.ts";
 
 const outbox = "folio:outbox:p:";
 
@@ -90,7 +91,7 @@ function fakeHost() {
     if (init?.method === "POST") {
       assert.equal(
         new Headers(init.headers).get("X-Folio-Protocol"),
-        "2",
+        protocol,
         path
       );
       posts.push(body);
@@ -412,7 +413,7 @@ test("a restored host is sent an acknowledged change it no longer has", async (t
 
 test("an obsolete client keeps its queue and asks for a reload", async (t) => {
   const b = browser(t);
-  const { connection } = await b.connect();
+  const { connection, stop } = await b.connect();
   b.host.faults["POST /changes"] = () => new Response(null, { status: 426 });
   const change = edit(connection.tree, "a", "T1");
   connection.submit(change);
@@ -424,4 +425,11 @@ test("an obsolete client keeps its queue and asks for a reload", async (t) => {
   await assert.rejects(Effect.runPromise(connection.flush()));
   assert.deepEqual(b.queued(), [JSON.stringify(change)]);
   assert.equal(b.host.posts.length, 1);
+  // Reload under the new protocol. Pre-history bodies replay byte-for-byte.
+  stop();
+  delete b.host.faults["POST /changes"];
+  await b.connect();
+  await until(() => !b.queued().length, "replayed after upgrade");
+  assert.equal(b.host.tree.blocks.a.text, "T1");
+  assert.equal(b.host.posts[1], JSON.stringify(change));
 });

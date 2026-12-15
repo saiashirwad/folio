@@ -3,12 +3,7 @@ import { Html, HtmlCommand } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { isStructured } from "../../../domain/markdown.ts";
-import type { Block } from "../../../domain/tree.ts";
 import { AttachTextField } from "./textField.ts";
-
-export const editorText = (block: Block) =>
-  block.title ??
-  (block.heading ? "#".repeat(block.heading) + " " : "") + block.text;
 
 export const EditorProps = Schema.Struct({
   id: Schema.String,
@@ -21,7 +16,7 @@ export type EditorProps = typeof EditorProps.Type;
 const Next = Schema.Literals(["sibling", "in", "out"]);
 
 export const EditorEvents = UiSchema.TaggedEnum({
-  // actions.edit(id, text), then actions.add(id, false) for "sibling" or
+  // actions.edit(id, text), then actions.add(id, "sibling") for "sibling" or
   // actions.move(id, next).
   RequestedCommit: {
     id: Schema.String,
@@ -146,7 +141,7 @@ export const Editor = Definition.make({
           if (e.key === "Escape") return EditorMessage.PressedEscape();
           if (e.key === "Enter" && !e.shift && !e.meta && !e.ctrl)
             return EditorMessage.PressedCommitKey({
-              next: title ? undefined : "sibling",
+              next: "sibling",
             });
           if (e.key === "Tab") {
             const next = e.shift ? "out" : "in";

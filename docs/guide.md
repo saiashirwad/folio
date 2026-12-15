@@ -12,20 +12,26 @@ Open **Settings** at the foot of the sidebar. Changes take effect immediately un
 
 ## Reading and editing
 
-Zoom into any block or open a session to give it a stable `/b/<id>` address. Use **Copy link** in the toolbar, or navigate with browser Back and Forward. Opening `/` resumes your last view. A link points into the current project and does not include any content or credentials. To move a local link to your phone, use the same path on the paired HTTPS address. A first-time pairing preserves the destination.
+Highlight text in a parent block or select its row to reveal the fold arrow. Point just left of the text for **↗** to zoom in. Zoom into any block or open a session to give it a stable `/b/<id>` address. Use **Copy link** in the toolbar, or navigate with browser Back and Forward. Opening `/` resumes your last view. A link points into the current project and does not include any content or credentials. To move a local link to your phone, use the same path on the paired HTTPS address. A first-time pairing preserves the destination.
 
 Open any sidebar **Example** to add an editable session. Try the queue simulator, a two-device editing conflict, or the service split discussion. The last example has 14 nested follow-ups under **When to split**. Search includes archived titles. Archiving keeps the full discussion and hides it from Active.
 
-Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
+Use the reply layout selector to compare **Steps** (indents adapt to the available width), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
 
-Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or double-click the title to rename it. Search matches both. Use system dictation in text fields.
+Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or click the title to rename it. Search matches both. Use system dictation in text fields.
 
-Drag in either direction across paragraphs, nested blocks or code, then choose **Ask** or **Start outline**. The new question or note attaches to the first selected block in reading order. A note makes no model call. Press Escape to clear a selection. To combine separate blocks as sources, Cmd-click each one and choose **Combine**.
+Click text to edit its Markdown. Select a passage and type or paste to replace it. If a partial selection cuts through Markdown syntax or rendered math, Folio opens the source for review. Drag across rows to select whole blocks. Type to replace them in the first row, or press Backspace or Delete to remove them together. Unselected children stay under the nearest surviving ancestor. Deleting a single block also removes its descendants immediately. Cmd/Ctrl+Z undoes an outline change. Cmd/Ctrl+Shift+Z or Ctrl+Y redoes it. Each tab remembers up to 100 local outline changes. When you reload, Folio restores as many recent changes as fit in the tab’s session storage. Closing the tab or restoring a workspace backup ends that history. A new edit clears redo.
 
-Open the arrow beside **Ask** on a block or highlighted passage. These actions run read-only and survive a reload.
+Click away to save, or press Escape to discard a draft. Use your usual undo shortcut while typing. Once the draft is back to its saved text, another undo steps back through the outline. Unsaved typing history stays in the current page. After saving, open **… → Version history** on a block to inspect and restore earlier versions. A restore also keeps the version it replaced. Folio keeps up to 20 earlier versions per block, fewer for large blocks. History syncs with your workspace. Removing sensitive text from a block can leave it in its history.
 
-- **Rewrite…** opens a custom prompt for a selected passage within one block, or for an entire answer or note. Try “Turn this into a Mermaid sequence diagram.” Use **Undo rewrite** to restore the previous version. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
-- **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open.
+Hover over **…** to see who wrote the current version and whether a human edited an agent response. For new agent responses, history can also show the provider and model. Older blocks use the block kind to estimate authorship. History and generation metadata stay out of prompts.
+
+Select a passage in either direction and choose **Ask** to attach a follow-up to its first block in reading order. Press Escape to clear a selection. To combine separate blocks as sources, Cmd-click each one and choose **Combine**.
+
+Open the arrow beside **Ask** on a selection or the **…** menu on a block. These agent actions run read-only and survive a reload.
+
+- **Rewrite…** on a parent includes every descendant, even inside folded branches. The agent can revise notes and answers in place. Questions, empty rows and busy blocks provide context only. **Undo rewrite** on the parent restores the rows changed by that run and leaves later edits alone. To change only part of a block, select the passage before choosing **Rewrite…**. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text. When you drag across rows, only highlighted blocks are included. Choose **Undo rewrite** on the first block to undo the group.
+- **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open. For multiple selected rows, it adds a short follow-up using only the highlighted text and leaves the originals intact.
 
 - **Make a playground** asks for an interactive example with controls you can change.
 - **Test me** asks for one prediction or application question. Choose **Answer** to get feedback on your reasoning.
@@ -48,6 +54,8 @@ In Steps and Flat, completed follow-ups show the answer inline. Click the speech
 | E / A               | Edit / ask                                        |
 | Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
 | Shift+Space         | Select or deselect for a combined request         |
+
+While editing prose, Enter creates a sibling after the current branch. Tab nests it under the preceding sibling. Shift+Tab moves it up one level, immediately after its former parent. Both keep the block in focus and move its children with it. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
 
 When a button or link has focus, Enter, Space and Tab belong to it.
 

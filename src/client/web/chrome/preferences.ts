@@ -32,6 +32,7 @@ function apply(preferences: Preferences, scheme: Scheme) {
   root.style.setProperty("--reading-size", preferences.size + "px");
   root.dataset.wrap = String(preferences.wrap);
   root.style.colorScheme = scheme;
+  root.dataset.scheme = scheme;
   for (const [role, value] of Object.entries(palette))
     root.style.setProperty("--" + role, value);
   document

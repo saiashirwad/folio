@@ -127,7 +127,7 @@ export function withoutSummary(was: Block, now: Block) {
   const writing =
     was.state === "running" &&
     was.runId === now.runId &&
-    was.rewrite?.mode === "summarize" &&
+    (was.rewrite?.mode === "summarize" || was.rewrite?.branch) &&
     !was.rewrite.passage;
   if (now.summary === undefined && !(writing && now.staleRun !== now.runId))
     return;

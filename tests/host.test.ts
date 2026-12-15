@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 
+import { protocol } from "../src/domain/workspace.ts";
 import { http } from "../src/server/http.ts";
 import { pairing } from "../src/server/pair.ts";
 import { workspace } from "../src/server/workspace.ts";
@@ -64,7 +65,7 @@ test("only a paired device can read or change a private workspace", async (t) =>
             host: new URL(origin).host,
             origin: from,
             cookie,
-            "X-Folio-Protocol": "2",
+            "X-Folio-Protocol": protocol,
             "content-type": "application/json",
           },
         },

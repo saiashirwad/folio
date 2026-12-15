@@ -173,7 +173,7 @@ export async function connectWorkspace(
   }
   // Rebuilds every block that may differ: what the host changed and what is still
   // queued. Unchanged blocks keep their references.
-  function rebase(dirty: Set<string>) {
+  function rebase(dirty: Set<string>, replaced = false) {
     for (const { change } of queue)
       for (const id of blockIds(change)) dirty.add(id);
     const before = new Map<string, Block | undefined>();
@@ -190,7 +190,8 @@ export async function connectWorkspace(
       if (!equal(old, view.blocks[id])) touched.add(id);
       else if (old) view.blocks[id] = old;
     const roots = equal(view.roots, next.roots) ? view.roots : next.roots;
-    if (!touched.size && roots === view.roots) return;
+    // Restoring even a byte-identical snapshot ends the old undo history.
+    if (!replaced && !touched.size && roots === view.roots) return;
     view = { roots, blocks: view.blocks };
     listener?.(view, touched);
   }
@@ -334,6 +335,7 @@ export async function connectWorkspace(
       return;
     }
     if (!res.ok && res.status !== 410) throw Error("Read failed");
+    const previousEpoch = epoch;
     let dirty = new Set<string>();
     const page =
       res.status === 200
@@ -366,7 +368,8 @@ export async function connectWorkspace(
       retired.push(key);
     }
     if (retired.length) queue.splice(0, retired.length);
-    if (res.status !== 204 || retired.length) rebase(dirty);
+    if (res.status !== 204 || retired.length)
+      rebase(dirty, epoch !== previousEpoch);
     // Acknowledged: failing to clean up must not stall the changes behind it.
     await Promise.all(retired.map((key) => dropItem(key)));
   }
@@ -595,6 +598,9 @@ export async function connectWorkspace(
     return view;
   }
   return {
+    get epoch() {
+      return epoch;
+    },
     // Confirmed state plus queued changes.
     get tree() {
       return view;

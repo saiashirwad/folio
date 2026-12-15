@@ -1,11 +1,19 @@
+import { Result, Schema } from "effect";
 import type { Heading, Nodes, RootContent } from "mdast";
 import gfm from "remark-gfm";
 import math from "remark-math";
 import remarkParse from "remark-parse";
 import { unified } from "unified";
 
+import { revise } from "./history.ts";
 import { mathMarkdown } from "./math.ts";
-import { insert, type Block, type Tree } from "./tree.ts";
+import {
+  branchEditable,
+  insert,
+  visible,
+  type Block,
+  type Tree,
+} from "./tree.ts";
 
 export const markdownPlugins = [gfm, math];
 const markdownParser = unified().use(remarkParse).use(markdownPlugins);
@@ -74,18 +82,67 @@ function singleHeading(markdown: string) {
   };
 }
 
-// Store new Markdown in a block. Text without heading markers keeps `level`,
+export const editorText = (block: Pick<Block, "text" | "title" | "heading">) =>
+  block.title ??
+  (block.heading ? "#".repeat(block.heading) + " " : "") + block.text;
+
+// Parse new Markdown for a block. Text without heading markers keeps `level`,
 // the block's current one, only while the whole block still reads as that heading.
-export function setText(block: Block, markdown: string, level?: number) {
+export function blockText(markdown: string, level?: number) {
   const own = singleHeading(markdown);
   const heading =
     own?.heading ??
     (level && singleHeading("#".repeat(level) + " " + markdown)
       ? level
       : undefined);
-  block.text = own?.text ?? markdown;
-  if (heading) block.heading = heading;
-  else delete block.heading;
+  return { text: own?.text ?? markdown, heading };
+}
+
+const decodeBranch = Schema.decodeUnknownResult(
+  Schema.fromJsonString(
+    Schema.Array(Schema.Struct({ index: Schema.Int, markdown: Schema.String }))
+  )
+);
+
+// Indexes follow prompt order, including read-only rows. Validate the entire
+// result before changing any row so a malformed reply cannot partly apply.
+function rewriteBranch(
+  tree: Tree,
+  id: string,
+  answer: string,
+  generation: Block["generation"]
+) {
+  const parsed = decodeBranch(
+    answer.replace(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i, "$1")
+  );
+  if (!generation || Result.isFailure(parsed)) return false;
+  const selection = tree.blocks[id].rewrite?.selection;
+  const ids = selection?.map((row) => row.id) ?? visible(tree, id, true);
+  const changes = new Map<Block, string>();
+  for (const { index, markdown } of parsed.success) {
+    if (index < 0 || index >= ids.length) return false;
+    const row = tree.blocks[ids[index]];
+    if (!branchEditable(row, id) || !markdown.trim() || changes.has(row))
+      return false;
+    changes.set(row, markdown.trim());
+  }
+  let changed = false;
+  for (const [row, markdown] of changes) {
+    if (
+      revise(row, {
+        ...blockText(markdown, row.heading),
+        title: row.title,
+        author: "agent",
+        generation,
+      })
+    )
+      changed = true;
+  }
+  if (changed) {
+    tree.blocks[id].branchUndo = generation.runId;
+    tree.blocks[id].undoRows = selection ? ids : undefined;
+  }
+  return true;
 }
 
 // The opening prompt stays intact for follow-ups, search and retries.
@@ -93,7 +150,8 @@ export function finishAnswer(
   tree: Tree,
   id: string,
   answer: string,
-  runId: string
+  runId: string,
+  generation?: Block["generation"]
 ) {
   const block = tree.blocks[id];
   const stale = block.staleRun === runId;
@@ -116,19 +174,53 @@ export function finishAnswer(
         : "Empty replacement.";
       return;
     }
+    if (
+      edit.selection?.some((row) => {
+        const current = tree.blocks[row.id];
+        return (
+          !current ||
+          current.text !== row.text ||
+          current.heading !== row.heading
+        );
+      })
+    ) {
+      block.state = "error";
+      block.error = "Selection changed. Dismiss and select again.";
+      return;
+    }
+    if ((edit.branch || edit.selection) && mode === "rewrite" && !passage) {
+      if (!rewriteBranch(tree, id, replacement, generation)) {
+        block.state = "error";
+        block.error =
+          "Invalid branch rewrite. No blocks were changed. Retry or dismiss.";
+        return;
+      }
+      delete block.rewrite;
+      return;
+    }
     delete block.rewrite;
     if (mode === "summarize" && !passage && block.children.length) {
       block.summary = replacement;
       block.collapsed = true;
       return;
     }
-    block.previous = { text: source, heading: block.heading };
+    const previous = { text: source, heading: block.heading };
     // A summary of a whole block is prose, not the old title.
-    setText(
-      block,
-      source.slice(0, start) + replacement + source.slice(end),
-      passage || mode === "rewrite" ? block.heading : undefined
-    );
+    if (
+      revise(block, {
+        ...blockText(
+          source.slice(0, start) + replacement + source.slice(end),
+          passage || mode === "rewrite" ? block.heading : undefined
+        ),
+        title: block.title,
+        author: "agent",
+        generation,
+      })
+    ) {
+      block.previous = previous;
+      delete block.branchUndo;
+      delete block.undoRows;
+    }
     delete block.summary;
     return;
   }
@@ -141,16 +233,25 @@ export function finishAnswer(
       title[1].trim() &&
       answer.trimStart().slice(title[0].length).trim()
     ) {
-      block.title ??= title[1].trim();
+      if (!block.title) {
+        block.title = title[1].trim();
+        block.author = "agent";
+        block.generation = generation;
+      }
       answer = answer.trimStart().slice(title[0].length);
     }
   }
-  importAnswer(tree, id, answer);
+  importAnswer(tree, id, answer, generation);
 }
 
 // Split at Markdown block boundaries. Soft-wrapped paragraphs, tables and code stay intact.
 // Blocks render and move alone, so each block's text has to parse without its neighbors.
-export function importAnswer(tree: Tree, parent: string, markdown: string) {
+export function importAnswer(
+  tree: Tree,
+  parent: string,
+  markdown: string,
+  generation?: Block["generation"]
+) {
   markdown = prepareMarkdown(markdown);
   const root = markdownParser.parse(markdown);
   const headings: { level: number; id: string }[] = [];
@@ -179,6 +280,14 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     if (node.type === "footnoteDefinition" && !notes.has(node.identifier))
       notes.set(node.identifier, node);
   });
+  function answer(owner: string, text: string) {
+    const b = insert(tree, "answer", text, owner);
+    if (generation) {
+      b.author = "agent";
+      b.generation = generation;
+    }
+    return b;
+  }
   function add(node: RootContent, owner: string, text = source(node)) {
     const used = new Set<RootContent>();
     function collect(child: Nodes) {
@@ -194,11 +303,9 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
     }
     each(node, collect);
     for (const definition of used) each(definition, collect);
-    return insert(
-      tree,
-      "answer",
-      used.size ? text + "\n\n" + [...used].map(source).join("\n\n") : text,
-      owner
+    return answer(
+      owner,
+      used.size ? text + "\n\n" + [...used].map(source).join("\n\n") : text
     );
   }
   function append(node: RootContent, owner: string) {
@@ -208,7 +315,7 @@ export function importAnswer(tree: Tree, parent: string, markdown: string) {
         const [first, ...rest] = item.children.filter(
           (child) => !isDefinition(child)
         );
-        const b = first ? add(first, owner) : insert(tree, "answer", "", owner);
+        const b = first ? add(first, owner) : answer(owner, "");
         b.marker = node.ordered ? String((node.start ?? 1) + i) + "." : "•";
         if (item.checked != null)
           b.text = (item.checked ? "☑ " : "☐ ") + b.text;

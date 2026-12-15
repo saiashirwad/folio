@@ -1,0 +1,72 @@
+// Re-typing the original words by hand is distinct from restoring their origin.
+type Version =
+    | Generated
+    | Retyped
+    | Changed
+
+struct State {
+    current: Version,
+    older: Seq<Version>,
+    agent: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { current: Generated, older: [], agent: true }
+    }
+
+    fn save(self, version: Version) -> State {
+        if self.current == version {
+            self
+        } else {
+            Self {
+                current: version,
+                older: [self.current] ++ self.older,
+                agent: version == Generated,
+            }
+        }
+    }
+
+    action edit(self) -> State {
+        require self.older.len() < 5;
+        self.save(Changed)
+    }
+
+    action retype(self) -> State {
+        require self.older.len() < 5;
+        if self.current == Generated { self } else { self.save(Retyped) }
+    }
+
+    action undo(self) -> State {
+        require self.older.len() > 0 && self.older.len() < 5;
+        self.save(self.older.head())
+    }
+
+    action earlier(self) -> State {
+        require self.older.len() > 1 && self.older.len() < 5;
+        self.save(self.older.tail().head())
+    }
+
+    action cancel(self) -> State {
+        self
+    }
+
+    action next(self) -> State {
+        any { self.cancel(), self.edit(), self.retype(), self.undo(), self.earlier() }
+    }
+
+    fn correct_author(self) -> Bool {
+        self.agent == (self.current == Generated)
+    }
+
+    fn preserves_before(self, after: State) -> Bool {
+        after == self || after.older == [self.current] ++ self.older
+    }
+}
+
+model history {
+    init = State::init;
+    next = State::next;
+    invariants = [State::correct_author];
+    step_properties = [State::preserves_before];
+}

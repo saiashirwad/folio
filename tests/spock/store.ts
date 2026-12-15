@@ -9,7 +9,13 @@ import {
   type Ports,
   type Store,
 } from "../../src/client/state/store.ts";
-import { insert, intact, visible, type Tree } from "../../src/domain/tree.ts";
+import {
+  authorOf,
+  insert,
+  intact,
+  visible,
+  type Tree,
+} from "../../src/domain/tree.ts";
 
 const cursors = { r: "Root", a: "Branch", a1: "Leaf", b: "Other" } as const;
 
@@ -30,6 +36,7 @@ const steps = {
   fold: ({ actions }) => actions.toggle("a"),
   select: ({ actions }) => actions.select("a1"),
   edit: ({ actions }) => actions.edit("a1"),
+  untouched_blur: ({ actions }, initial: string) => actions.edit("a1", initial),
   commit: ({ actions }) => actions.edit("a1", "Changed here"),
   ask: ({ actions }) => actions.ask("a1"),
   type_text: ({ actions }) => actions.setDraft(" Why? "),
@@ -54,7 +61,7 @@ const steps = {
       return ["a1"];
     }),
   refreshed: (store) => arrive(store, () => []),
-} satisfies Record<string, (store: Store) => void>;
+} satisfies Record<string, (store: Store, initial: string) => void>;
 type Action = keyof typeof steps;
 const remote = new Set<Action>([
   "folded_elsewhere",
@@ -63,7 +70,7 @@ const remote = new Set<Action>([
   "refreshed",
 ]);
 
-function observe(name: string, schedule: Action[]) {
+function project() {
   const tree: Tree = { blocks: {}, roots: [] };
   insert(tree, "root", "Topic", undefined, "r");
   insert(tree, "answer", "Branch", "r", "a");
@@ -77,11 +84,15 @@ function observe(name: string, schedule: Action[]) {
     scrollTop: () => 0,
     scrollTo() {},
   };
-  const store = createStore(
+  return createStore(
     "/project",
     { tree, focus: "r", active: "a", provider: "codex", models: defaultModels },
     ports
   );
+}
+
+function observe(name: string, schedule: Action[]) {
+  const store = project();
   let sent = 0;
   store.changes(() => sent++);
   // A survivor: no repair may drop it from the selection.
@@ -118,9 +129,16 @@ function observe(name: string, schedule: Action[]) {
   const events: { action?: Action; state: ReturnType<typeof state> }[] = [
     { state: state() },
   ];
+  let initial = "";
   for (const action of schedule) {
     const before = sent;
-    steps[action](store);
+    const leaf = store.view().blocks.a1;
+    if (action === "edit") initial = leaf.text;
+    steps[action](store, initial);
+    if (action === "untouched_blur") {
+      assert.equal(sent, before);
+      assert.equal(store.view().blocks.a1.text, leaf.text);
+    }
     // A tree from another device is never sent back to it.
     if (remote.has(action)) assert.equal(sent, before);
     events.push({ action, state: state() });
@@ -129,6 +147,12 @@ function observe(name: string, schedule: Action[]) {
 }
 
 export const store = Effect.sync(() => [
+  observe("leaving an untouched editor keeps a remote edit", [
+    "edit",
+    "edited_elsewhere",
+    "refreshed",
+    "untouched_blur",
+  ]),
   observe("a removal elsewhere repairs what pointed at the leaf", [
     "select",
     "walk_in",
@@ -194,5 +218,70 @@ export const store = Effect.sync(() => [
     "fold",
     "removed_elsewhere",
     "walk_out",
+  ]),
+]);
+
+function revisions(
+  name: string,
+  schedule: ("edit" | "retype" | "undo" | "earlier" | "cancel")[]
+) {
+  const workspace = project();
+  const { actions } = workspace;
+  const commands = {
+    edit: () => actions.edit("a", "My edit"),
+    retype: () => actions.edit("a", "Branch"),
+    undo: () => actions.restoreRevision("a", 0),
+    earlier: () => actions.restoreRevision("a", 1),
+    cancel: () => {
+      actions.edit("a");
+      actions.cancel();
+    },
+  };
+  const version = (text: string, author: string) => {
+    if (text === "Branch") return author === "agent" ? "Generated" : "Retyped";
+    assert.equal(text, "My edit");
+    assert.equal(author, "human");
+    return "Changed";
+  };
+  const state = () => {
+    const b = workspace.get().blocks.a;
+    assert.deepEqual(b.children, ["a1"]);
+    return {
+      current: version(b.text, authorOf(b)),
+      older: (b.history ?? []).map((entry) =>
+        version(entry.text, entry.author)
+      ),
+      agent: authorOf(b) === "agent",
+    };
+  };
+  return {
+    name,
+    events: [
+      { state: state() },
+      ...schedule.map((action) => {
+        commands[action]();
+        return { action, state: state() };
+      }),
+    ],
+  };
+}
+
+export const history = Effect.sync(() => [
+  revisions("restore credit when the same words were typed by hand", [
+    "retype",
+    "edit",
+    "retype",
+    "earlier",
+    "undo",
+    "cancel",
+    "undo",
+  ]),
+  revisions("restoration is itself reversible", [
+    "edit",
+    "edit",
+    "undo",
+    "undo",
+    "retype",
+    "earlier",
   ]),
 ]);

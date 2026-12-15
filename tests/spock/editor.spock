@@ -65,7 +65,7 @@ impl State {
                 saved: self.saved || last == Commit,
                 reports: self.reports + 1,
                 last: last,
-                next: if self.title { Stay } else { next },
+                next: if self.title && next != Sibling { Stay } else { next },
             }
         } else {
             self
@@ -178,7 +178,7 @@ impl State {
     fn consistent(self) -> Bool {
         (self.last == Nothing) == (self.reports == 0)
         && (self.saved ==> self.reports > 0)
-        && (self.next != Stay ==> self.last == Commit && !self.title)
+        && (self.next != Stay ==> self.last == Commit && (!self.title || self.next == Sibling))
     }
 
     // A hand-off that committed never swallows a later change to the draft.

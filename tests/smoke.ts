@@ -81,13 +81,15 @@ try {
   await press("Enter");
   await p.locator("textarea").first().fill("My own thought");
   await press("Tab");
-  await row("My own thought").waitFor();
+  await p.locator("textarea.edit:focus").waitFor();
   const state = await snapshot();
   const mine = Object.values(state.tree.blocks).find(
     (b) => b.text === "My own thought"
   )!;
   assert.ok(state.tree.blocks[first].children.includes(mine.id));
   await press("Shift+Tab");
+  await p.locator("textarea.edit:focus").blur();
+  await row("My own thought").waitFor();
   await p.reload();
   await row("My own thought").waitFor();
   assert.ok((await snapshot()).tree.blocks.demo.children.includes(mine.id));
@@ -98,6 +100,7 @@ try {
   ]) {
     const r = row(text);
     await r.hover();
+    await r.locator(".ask-options").click();
     await r.locator('[data-action="ask"]').click();
     const box = p.locator("textarea").last();
     await box.fill(q);
@@ -230,11 +233,10 @@ try {
     });
   }
   await highlight();
-  await p.getByRole("button", { name: "Start outline" }).click();
+  await p.keyboard.type("L");
   await p.getByLabel("Edit block").fill("Local flavors to try");
-  await p.getByLabel("Edit block").press("Enter");
   await p.getByLabel("Edit block").press("Escape");
-  await row("Local flavors to try").waitFor();
+  await row("Try a local flavor").waitFor();
   await highlight();
   await p.locator('[data-action="ask-quote"]').click();
   await p.locator(".composer textarea").fill("How do I test that?");
@@ -301,7 +303,7 @@ try {
   );
   const codeRow = row("console.log(a)");
   await codeRow.hover();
-  await codeRow.getByRole("button", { name: "Edit paragraph" }).click();
+  await codeRow.locator(".text pre").first().click();
   const editor = p.getByLabel("Edit block");
   await editor.press("ArrowUp");
   await editor.press("Enter");

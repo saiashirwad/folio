@@ -15,7 +15,7 @@ const chain = ["session", "branch", "leaf"];
 
 const steps = {
   // The shown block's only child is the first row.
-  zoom_in: (page: Page) => page.locator(".row .dot").first().click(),
+  zoom_in: (page: Page) => page.locator(".row .zoom-block").first().click(),
   zoom_out: (page: Page) => page.keyboard.press("Escape"),
   back: (page: Page) => page.goBack(),
   forward: (page: Page) => page.goForward(),

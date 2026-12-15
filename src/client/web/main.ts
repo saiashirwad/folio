@@ -11,7 +11,7 @@ import { bindKeys } from "./keys.ts";
 import { App } from "./Outline.ts";
 import { browserPorts } from "./ports.ts";
 import { bindRouter } from "./router.ts";
-import { readStored, saveNavigation } from "./storage.ts";
+import { bindHistory, readStored, saveNavigation } from "./storage.ts";
 import { connectWorkspace } from "./sync.ts";
 
 import "katex/dist/katex.min.css";
@@ -37,6 +37,7 @@ const connection = await connectWorkspace(project, saved.value);
 if (connection) Effect.runFork(Layer.launch(main(connection)));
 
 function main(sync: NonNullable<typeof connection>) {
+  let epoch = sync.epoch;
   const store = createStore(
     project,
     {
@@ -55,10 +56,17 @@ function main(sync: NonNullable<typeof connection>) {
   );
   // What follows the store for the life of the page: each returns its release.
   const bindings: (() => () => void)[] = [
+    () => bindHistory(project, () => epoch, store.history),
     () => bindRouter(store),
     () => store.changes((change) => sync.submit(change)),
     () =>
-      sync.listen((tree, touched) => store.actions.replaceTree(tree, touched)),
+      sync.listen((tree, touched) => {
+        if (epoch !== sync.epoch) {
+          store.history.clear();
+          epoch = sync.epoch;
+        }
+        store.actions.replaceTree(tree, touched);
+      }),
     () => bindKeys(store),
     () => {
       let previous: ReturnType<typeof store.get> | undefined;
