@@ -1,5 +1,5 @@
 // One selection spans a parent and its child. A second browser can replace the
-// child's text while the first is reviewing the two drafts. At most two writes.
+// child's text while the first is reviewing the two drafts. Up to four writes.
 type Text =
     | Parent
     | Child
@@ -19,7 +19,7 @@ struct State {
     child: Text,
     older_parent: Seq<Text>,
     older_child: Seq<Text>,
-    revision: 1..=3,
+    revision: 1..=5,
     linked: Bool,
 }
 
@@ -62,12 +62,28 @@ impl State {
     }
 
     action undo(self) -> State {
-        require self.parent == Missing;
+        require self.parent == Missing && self.revision < 5;
         Self {
             ..self,
             parent: Parent,
             child: Child,
-            revision: 3,
+            revision: self.revision + 1,
+        }
+    }
+
+    action redo(self) -> State {
+        require self.revision == 3
+        && self.parent == Parent
+        && self.child == Child
+        && !self.picked
+        && self.drafts.len() == 0
+        && self.older_parent.len() == 0
+        && self.older_child.len() == 0;
+        Self {
+            ..self,
+            parent: Missing,
+            child: Missing,
+            revision: 4,
         }
     }
 
@@ -175,6 +191,7 @@ impl State {
             self.select(),
             self.backspace(),
             self.undo(),
+            self.redo(),
             self.edit(),
             self.type_parent(),
             self.clear_parent(),
@@ -199,7 +216,8 @@ impl State {
     // Until a stale review closes it cannot alter either stored row.
     fn atomic(self, after: State) -> Bool {
         if (self.parent == Missing) != (after.parent == Missing) {
-            after.revision == self.revision + 1 && (self.picked || self.parent == Missing)
+            after.revision == self.revision + 1
+            && (self.picked || self.parent == Missing || self.revision == 3)
         } else {
             self.reviewed(after)
         }

@@ -5,6 +5,8 @@ import { addExample, type Example } from "../../domain/example.ts";
 import { revise, versions } from "../../domain/history.ts";
 import {
   applyDelta,
+  Conflict,
+  stage,
   indexTree,
   neighbor,
   visibleCursor,
@@ -73,7 +75,8 @@ export type Actions = {
   move(id: string, dir: Direction): void;
   remove(id: string): void;
   removeBlocks(ids: readonly string[]): void;
-  undoRemoval(): void;
+  undo(): void;
+  redo(): void;
   ask(id: string, quote?: string, playground?: Playground): void;
   rewrite(
     id: string,
@@ -164,7 +167,22 @@ export function createStore(
   let depth = 0;
   let dirty = false;
   let edited: Edited | undefined;
-  let removal: Edited | undefined;
+  // Entries are the actual published changes. Replaying always publishes
+  // a fresh change, including any summaries invalidated by that replay.
+  const past: Edited[] = [];
+  const future: Edited[] = [];
+  const record = new Set<keyof Actions>([
+    "edit",
+    "editMany",
+    "step",
+    "add",
+    "move",
+    "toggle",
+    "remove",
+    "removeBlocks",
+    "restore",
+    "restoreRevision",
+  ]);
   // The textarea keeps its own draft while sync may replace the block.
   let openedText: string | undefined;
   // Keep the original rows until the inline editor commits or cancels.
@@ -193,20 +211,60 @@ export function createStore(
     }
   }
   // One action notifies once, however many fields and blocks it touches.
-  function batch<Args extends unknown[]>(fn: (...args: Args) => void) {
+  function batch<Args extends unknown[]>(
+    name: keyof Actions,
+    fn: (...args: Args) => void
+  ) {
     return (...args: Args) => {
       depth++;
       try {
         return fn(...args);
       } finally {
-        if (--depth === 0) flush();
+        if (--depth === 0) flush(name);
       }
     };
   }
-  function flush() {
-    const sent = edited && toChange(edited);
+  function flush(name: keyof Actions) {
+    const entry = edited;
     edited = undefined;
-    if (sent) for (const sink of sinks) sink(sent);
+    const sent = entry && toChange(entry);
+    if (entry && sent) {
+      entry.blocks = entry.blocks.filter(([a, b]) => !equal(a, b));
+      if (name === "undo") future.push(entry);
+      else if (name === "redo") past.push(entry);
+      else if (
+        !sent.roots &&
+        !sent.blocks.some(
+          ([a, b]) => a?.state === "running" || b?.state === "running"
+        )
+      ) {
+        // Enter saves a placeholder before its first draft. Undo the two
+        // together. Cancelling that placeholder should leave no ghost row.
+        const previous = past.at(-1);
+        const fresh = previous?.blocks.find(
+          ([a, b]) => !a && b?.kind === "note" && !b.text
+        )?.[1];
+        if (
+          previous &&
+          fresh &&
+          entry.blocks.some(([a]) => equal(a, fresh)) &&
+          entry.blocks.every(
+            ([a]) => a && previous.blocks.some(([, b]) => equal(a, b))
+          )
+        ) {
+          past.pop();
+          const combined = merge(previous, entry);
+          combined.blocks = combined.blocks.filter(([a, b]) => !equal(a, b));
+          if (combined.blocks.length) past.push(combined);
+          future.length = 0;
+        } else if (record.has(name)) {
+          future.length = 0;
+          past.push(entry);
+          if (past.length > 100) past.shift();
+        }
+      }
+      for (const sink of sinks) sink(sent);
+    }
     if (!dirty) return;
     dirty = false;
     if (active !== fields.active || keyboard !== fields.keyboard) {
@@ -221,7 +279,6 @@ export function createStore(
   function change(fn: (t: Draft) => void) {
     const next = edit(tree, index, fn);
     if (!next) return;
-    removal = undefined;
     edited = merge(edited, next);
     revision++;
     touched(true);
@@ -286,6 +343,53 @@ export function createStore(
         ...(q.rewrite ? {} : { settings, collapsed: false }),
       })
     );
+  }
+  function replay(stack: Edited[]) {
+    const entry = stack.at(-1);
+    if (!entry) return;
+    const staged = stage(index);
+    try {
+      for (const [before, after] of entry.blocks) {
+        const id = (before ?? after)!.id;
+        if (!equal(tree.blocks[id] ?? null, after)) throw new Conflict();
+        if (before) staged.put(before);
+        else staged.remove(id);
+      }
+      // A new citation or a missing source can invalidate a restore even
+      // when every block in the original change still matches.
+      staged.seal();
+    } catch (error) {
+      if (!(error instanceof Conflict)) throw error;
+      stack.pop();
+      ports.alert(
+        "These blocks changed since this edit. Kept the newer changes."
+      );
+      return;
+    }
+    stack.pop();
+    const { put, del } = staged.delta();
+    const target = entry.blocks.find(([a, b]) => !a || !b) ?? entry.blocks[0];
+    const removed = new Set(del);
+    const destination =
+      target[0]?.id ??
+      path(target[1]!.id)
+        .reverse()
+        .find((id) => !removed.has(id)) ??
+      fields.focus;
+    change((t) => {
+      for (const b of put) t.put(b);
+      for (const id of del) t.remove(id);
+    });
+    const focus = tree.blocks[fields.focus]
+      ? fields.focus
+      : path(destination)[0];
+    set({
+      focus,
+      editing: null,
+      selected: fields.selected.filter((id) => !!tree.blocks[id]),
+    });
+    release((id) => !tree.blocks[id]);
+    cursor(visibleCursor(index, focus, destination, fields.layout === "Focus"));
   }
   const raw: Actions = {
     zoom,
@@ -414,8 +518,6 @@ export function createStore(
       actions.editMany([{ id, text }]);
       if (range) {
         actions.removeBlocks(range.slice(1).map((b) => b.id));
-        // One undo restores both the original first row and its neighbours.
-        removal = edited;
         activate(id);
       }
     },
@@ -452,7 +554,7 @@ export function createStore(
       const k = crypto.randomUUID();
       change((t) => {
         const parent = t.edit(p);
-        parent.collapsed = false;
+        if (parent.collapsed) parent.collapsed = false;
         t.insert("note", "", p, k);
         // The zoom title has no sibling in this view. Enter there starts
         // the first row, while Continue writing always appends.
@@ -480,11 +582,6 @@ export function createStore(
         ports.alert("Stop running requests in this branch before deleting it.");
         return;
       }
-      if (
-        (tree.blocks[id].text || tree.blocks[id].history?.length) &&
-        !ports.confirm("Delete this block and its descendants?")
-      )
-        return;
       actions.removeBlocks(removed);
     },
     removeBlocks(ids) {
@@ -502,7 +599,7 @@ export function createStore(
         const parent = index.parent.get(id)!;
         if (!gone.has(parent)) parents.add(parent);
       }
-      removal = change((t) => {
+      change((t) => {
         // Splice surviving descendants into the gap in reading order, even
         // when the selection includes both ancestors and descendants.
         for (const id of parents) {
@@ -532,25 +629,8 @@ export function createStore(
       activate(parents.values().next().value ?? fields.focus);
       release((k) => gone.has(k));
     },
-    undoRemoval() {
-      const last = removal;
-      if (!last) return;
-      // Never restore over a concurrent change to a parent or citation.
-      if (
-        last.blocks.some(
-          ([before, after]) => !equal(tree.blocks[before!.id] ?? null, after)
-        )
-      ) {
-        removal = undefined;
-        ports.alert(
-          "These blocks changed on another device. Deletion cannot be undone."
-        );
-        return;
-      }
-      change((t) => {
-        for (const [before] of last.blocks) t.put(before!);
-      });
-    },
+    undo: () => replay(past),
+    redo: () => replay(future),
     restore(id) {
       const b = tree.blocks[id];
       if (!b || b.state === "running") return;
@@ -853,7 +933,7 @@ export function createStore(
   const actions = Object.fromEntries(
     Object.entries(raw).map(([name, fn]) => [
       name,
-      batch(fn as (...args: unknown[]) => void),
+      batch(name as keyof Actions, fn as (...args: unknown[]) => void),
     ])
   ) as Actions;
 

@@ -34,6 +34,8 @@ const runs = {
     "select",
     "backspace",
     "undo",
+    "redo",
+    "undo",
     "reload",
   ],
   "save two drafts in one revision": [
@@ -151,6 +153,7 @@ async function record(
           await pick.waitFor();
           break;
         case "backspace":
+        case "redo":
         case "undo": {
           const sent = page.waitForResponse(
             (r) =>
@@ -159,7 +162,11 @@ async function record(
             { timeout: 5000 }
           );
           await page.keyboard.press(
-            action === "undo" ? "Control+z" : "Backspace"
+            action === "undo"
+              ? "Control+z"
+              : action === "redo"
+                ? "Control+Shift+z"
+                : "Backspace"
           );
           assert.ok((await sent).ok());
           await pick.waitFor({ state: "hidden" });

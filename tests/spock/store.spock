@@ -148,7 +148,7 @@ impl State {
         }
     }
 
-    // The reader confirmed the deletion, so the follow-up goes with it.
+    // Local deletion also closes the follow-up.
     action remove(self) -> State {
         require self.there;
         Self {

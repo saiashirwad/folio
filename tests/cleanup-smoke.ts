@@ -76,6 +76,66 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "menu deletion restores a nested branch with one undo and no confirmation"() {
+    const { page, tree, errors } = await open(sample());
+    const dialogs: string[] = [];
+    page.on("dialog", (dialog) => {
+      dialogs.push(dialog.message());
+      void dialog.dismiss();
+    });
+    const branch = row(page, "second");
+    await branch.hover();
+    await branch.locator(".ask-options").click();
+    await page.getByRole("button", { name: "Delete block" }).click();
+    await branch.waitFor({ state: "detached" });
+    await until(() => !tree().blocks.reply, "delete full branch");
+    await page.keyboard.press("ControlOrMeta+z");
+    await branch.waitFor();
+    await until(() => !!tree().blocks.reply, "restore grandchildren");
+    assert.deepEqual(tree().blocks.second.children, ["nested", "question"]);
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await until(() => !tree().blocks.second, "redo menu deletion");
+    assert.deepEqual(dialogs, []);
+    assert.deepEqual(errors, []);
+  },
+  async "outline undo and redo work immediately after Enter and leave typing to the textarea"() {
+    const { page, tree, errors } = await open(sample());
+    await row(page, "last").locator(".text").click();
+    const field = page.locator("textarea.edit:focus");
+    await field.press("Enter");
+    await row(page, "last").locator(".text").waitFor();
+    await field.press("ControlOrMeta+z");
+    await field.waitFor({ state: "detached" });
+    await until(
+      () => tree().blocks.root.children.at(-1) === "last",
+      "undo Enter"
+    );
+    await page.keyboard.press("Control+Shift+z");
+    await until(
+      () => tree().blocks.root.children.at(-1) !== "last",
+      "redo Enter"
+    );
+    const note = tree().blocks.root.children.at(-1)!;
+    await row(page, note).locator(".text").click();
+    await field.pressSequentially("Typed");
+    await field.press("ControlOrMeta+z");
+    assert.equal(await field.inputValue(), "");
+    await field.press("ControlOrMeta+Shift+z");
+    assert.equal(await field.inputValue(), "Typed");
+    await field.blur();
+    await until(
+      () => tree().blocks[note]?.text === "Typed",
+      "save typed draft"
+    );
+    await page.keyboard.press("Control+z");
+    await until(() => !tree().blocks[note], "undo insertion and text together");
+    await page.keyboard.press("Control+Shift+z");
+    await until(
+      () => tree().blocks[note]?.text === "Typed",
+      "redo insertion and text together"
+    );
+    assert.deepEqual(errors, []);
+  },
   async "note indentation and keyboard order agree across mixed children"() {
     const fixture = sample();
     insert(fixture, "note", "nice", "second", "parent");
@@ -608,7 +668,15 @@ const checks: Record<string, () => Promise<void>> = {
     assert.equal(asked, false);
     assert.equal(count(tree()), before);
     await page.keyboard.press("Delete");
-    await until(() => asked, "a visible prompt can be deleted");
+    await until(() => !tree().blocks.question, "immediate branch deletion");
+    assert.equal(asked, false);
+    assert.ok(!tree().blocks.reply);
+    await page.keyboard.press("Meta+z");
+    await until(() => !!tree().blocks.reply, "undo branch deletion");
+    assert.deepEqual(tree().blocks.question.children, ["reply"]);
+    await page.keyboard.press("Control+y");
+    await until(() => !tree().blocks.reply, "redo branch deletion");
+    assert.ok(!tree().blocks.question);
   },
 
   async "Back drops a new blank note and keeps typed text"() {

@@ -15,18 +15,6 @@ const type = (text: string) => async (page: Page) => {
   await page.keyboard.type(text);
 };
 
-const deletion = (accept: boolean) => async (page: Page) => {
-  let prompted = false;
-  page.once("dialog", async (dialog) => {
-    prompted = dialog.type() === "confirm";
-    if (accept) await dialog.accept();
-    else await dialog.dismiss();
-  });
-  await page.keyboard.press("Backspace");
-  await paint(page);
-  assert.ok(prompted, "Missing deletion confirmation");
-};
-
 const steps = {
   click_first: (page: Page) =>
     page.locator('[data-block="seed"] .text').click(),
@@ -42,8 +30,6 @@ const steps = {
   shift_tab: press("Shift+Tab"),
   escape: press("Escape"),
   backspace: press("Backspace"),
-  decline: deletion(false),
-  confirm: deletion(true),
   blur: (page: Page) => field(page).blur(),
   reload: (page: Page) => page.reload(),
 };
@@ -126,23 +112,19 @@ const runs: Record<string, Action[]> = {
     "reload",
     "click_second",
     "escape",
-    "click_second",
-    "decline",
-    "escape",
     "reload",
   ],
-  "declining deletion keeps the editor usable until removal is confirmed": [
+  "Backspace on a cleared saved note deletes it immediately": [
     "click_first",
     "enter",
     "write",
     "blur",
     "click_second",
     "clear",
-    "decline",
     "edit",
     "tab",
     "clear",
-    "confirm",
+    "backspace",
     "reload",
   ],
 };

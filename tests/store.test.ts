@@ -369,7 +369,7 @@ test("block deletion promotes surviving children, prunes citations and undoes in
   assert.deepEqual(store.view().blocks.e.sources, ["c"]);
   assert.deepEqual(store.view().selected, []);
   server.check();
-  actions.undoRemoval();
+  actions.undo();
   server.check();
   assert.equal(server.sent.length, 2);
   assert.deepEqual(store.view().blocks.e.sources, ["b", "c"]);
@@ -388,7 +388,7 @@ test("a running row prevents partial deletion and undo preserves concurrent edit
   const { blocks, next } = liveView(store.get());
   blocks.root = { ...blocks.root, text: "Remote" };
   actions.replaceTree(next, new Set(["root"]));
-  actions.undoRemoval();
+  actions.undo();
   assert.equal(store.view().blocks.root.text, "Remote");
   assert.deepEqual(store.view().blocks.root.children, ["q"]);
 });
@@ -771,4 +771,64 @@ test("a remote edit prevents replacing the range and advancing the editor", () =
   assert.equal(store.get().blocks.b.text, "Changed elsewhere");
   actions.cancel();
   assert.equal(store.get().editing, null);
+});
+
+test("multiple outline undos and redos sync as new changes and a fresh edit forks history", () => {
+  const store = setup();
+  const { actions } = store;
+  const server = mirror(store);
+  actions.edit("a", "Revised");
+  actions.add("a", "sibling");
+  const note = store.get().active;
+  actions.edit(note, "Child");
+  actions.move(note, "in");
+  actions.remove("a");
+  server.check();
+  actions.undo();
+  assert.deepEqual(store.get().blocks.a.children, [note]);
+  actions.undo();
+  assert.deepEqual(store.get().blocks.root.children, ["a", note]);
+  actions.undo();
+  assert.ok(!store.get().blocks[note]);
+  actions.undo();
+  assert.equal(store.get().blocks.a.text, "First");
+  server.check();
+  actions.redo();
+  actions.redo();
+  assert.equal(store.get().blocks[note].text, "Child");
+  actions.redo();
+  actions.redo();
+  assert.deepEqual(store.get().blocks.root.children, []);
+  actions.undo();
+  actions.edit("a", "Different");
+  actions.redo();
+  assert.equal(store.get().blocks.a.text, "Different");
+  assert.deepEqual(store.get().blocks.a.children, [note]);
+  server.check();
+  assert.equal(new Set(server.sent.map((c) => c.id)).size, server.sent.length);
+});
+
+test("cancelling a new note leaves undo on the previous edit", () => {
+  const store = setup();
+  store.actions.edit("a", "Revised");
+  store.actions.add("a", "sibling");
+  store.actions.cancel();
+  store.actions.undo();
+  assert.equal(store.get().blocks.a.text, "First");
+  store.actions.redo();
+  assert.deepEqual(store.get().blocks.root.children, ["a"]);
+});
+
+test("redo cannot delete a branch cited by another device after undo", () => {
+  const tree = sample();
+  insert(tree, "note", "Outside", "root", "b");
+  const store = setup(tree);
+  store.actions.remove("a");
+  store.actions.undo();
+  const { blocks, next } = liveView(store.get());
+  blocks.b = { ...blocks.b, sources: ["a"] };
+  store.actions.replaceTree(next, new Set(["b"]));
+  store.actions.redo();
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.deepEqual(store.get().blocks.b.sources, ["a"]);
 });

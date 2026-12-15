@@ -166,18 +166,7 @@ impl State {
     }
 
     action backspace(self) -> State {
-        require self.editor == Second && self.fresh() && self.draft == Blank;
-        self.remove()
-    }
-
-    // An emptied draft of a saved note needs confirmation before removal.
-    action decline(self) -> State {
-        require self.editor == Second && !self.fresh() && self.draft == Blank;
-        self
-    }
-
-    action confirm(self) -> State {
-        require self.editor == Second && !self.fresh() && self.draft == Blank;
+        require self.editor == Second && self.draft == Blank;
         self.remove()
     }
 
@@ -201,8 +190,6 @@ impl State {
             self.blur(),
             self.escape(),
             self.backspace(),
-            self.decline(),
-            self.confirm(),
             self.reload(),
         }
     }

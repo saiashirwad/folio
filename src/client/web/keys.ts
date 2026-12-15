@@ -1,3 +1,4 @@
+import { editorText } from "../../domain/markdown.ts";
 import type { Store } from "../state/store.ts";
 import { blockRow } from "./helpers.ts";
 
@@ -19,6 +20,12 @@ const commands = new Set([
 // Outline shortcuts. Returns the unsubscribe.
 export function bindKeys(store: Store) {
   const { actions } = store;
+  // Leave native typing history alone, including redo after typing back
+  // to the initial value. A freshly mounted editor has no native undo yet.
+  const typed = new WeakSet<EventTarget>();
+  function input(e: Event) {
+    if (e.target) typed.add(e.target);
+  }
   function keys(e: KeyboardEvent) {
     if (e.defaultPrevented || e.isComposing || !(e.target instanceof Element))
       return;
@@ -65,6 +72,28 @@ export function bindKeys(store: Store) {
       )
     )
       return;
+    const key = e.key.toLowerCase();
+    if (mod && !e.altKey && (key === "z" || (key === "y" && !e.shiftKey))) {
+      if (
+        tree.composer ||
+        e.target.closest("input,select,[contenteditable=true]")
+      )
+        return;
+      if (tree.editing || e.target instanceof HTMLTextAreaElement) {
+        if (
+          !tree.editing ||
+          !(e.target instanceof HTMLTextAreaElement) ||
+          !e.target.matches(".edit") ||
+          typed.has(e.target) ||
+          e.target.value !== editorText(tree.blocks[tree.editing])
+        )
+          return;
+      }
+      e.preventDefault();
+      if (e.shiftKey || key === "y") actions.redo();
+      else actions.undo();
+      return;
+    }
     // A text selection owns navigation and editing keys until dismissed.
     if (!busy && !control) {
       const selection = document.getSelection();
@@ -91,11 +120,6 @@ export function bindKeys(store: Store) {
       e.target.closest("textarea,input,select,[contenteditable=true]")
     )
       return;
-    if (mod && !e.shiftKey && !e.altKey && e.key === "z") {
-      e.preventDefault();
-      actions.undoRemoval();
-      return;
-    }
     if (mod && e.key !== "Enter" && e.key !== " ") return;
     const single = tree.layout === "Focus";
     const b = tree.blocks[active];
@@ -170,5 +194,9 @@ export function bindKeys(store: Store) {
     e.preventDefault();
   }
   window.addEventListener("keydown", keys);
-  return () => window.removeEventListener("keydown", keys);
+  window.addEventListener("input", input, true);
+  return () => {
+    window.removeEventListener("keydown", keys);
+    window.removeEventListener("input", input, true);
+  };
 }
