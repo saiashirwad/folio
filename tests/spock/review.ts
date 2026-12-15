@@ -33,7 +33,9 @@ const runs = {
   "delete two rows, promote the leaf and undo atomically": [
     "select",
     "backspace",
+    "reload",
     "undo",
+    "reload",
     "redo",
     "undo",
     "reload",

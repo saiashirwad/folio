@@ -6,9 +6,9 @@ import { revise, versions } from "../../domain/history.ts";
 import {
   applyDelta,
   Conflict,
-  stage,
   indexTree,
   neighbor,
+  stage,
   visibleCursor,
 } from "../../domain/indexed.ts";
 import { blockText, editorText } from "../../domain/markdown.ts";
@@ -41,6 +41,7 @@ import {
   type View,
 } from "./model.ts";
 import { settle, type Provider, type Session } from "./session.ts";
+import { OutlineHistory } from "./undo.ts";
 
 // What the store needs from its host. The browser adapter lives in web/ports.ts.
 export type Ports = {
@@ -105,6 +106,7 @@ export type Actions = {
   replaceTree(tree: Tree, touched?: ReadonlySet<string>): void;
 };
 export type Store = {
+  readonly history: OutlineHistory;
   project: string;
   actions: Actions;
   // The same snapshot until something changes.
@@ -167,22 +169,7 @@ export function createStore(
   let depth = 0;
   let dirty = false;
   let edited: Edited | undefined;
-  // Entries are the actual published changes. Replaying always publishes
-  // a fresh change, including any summaries invalidated by that replay.
-  const past: Edited[] = [];
-  const future: Edited[] = [];
-  const record = new Set<keyof Actions>([
-    "edit",
-    "editMany",
-    "step",
-    "add",
-    "move",
-    "toggle",
-    "remove",
-    "removeBlocks",
-    "restore",
-    "restoreRevision",
-  ]);
+  const history = new OutlineHistory();
   // The textarea keeps its own draft while sync may replace the block.
   let openedText: string | undefined;
   // Keep the original rows until the inline editor commits or cancels.
@@ -229,40 +216,7 @@ export function createStore(
     edited = undefined;
     const sent = entry && toChange(entry);
     if (entry && sent) {
-      entry.blocks = entry.blocks.filter(([a, b]) => !equal(a, b));
-      if (name === "undo") future.push(entry);
-      else if (name === "redo") past.push(entry);
-      else if (
-        !sent.roots &&
-        !sent.blocks.some(
-          ([a, b]) => a?.state === "running" || b?.state === "running"
-        )
-      ) {
-        // Enter saves a placeholder before its first draft. Undo the two
-        // together. Cancelling that placeholder should leave no ghost row.
-        const previous = past.at(-1);
-        const fresh = previous?.blocks.find(
-          ([a, b]) => !a && b?.kind === "note" && !b.text
-        )?.[1];
-        if (
-          previous &&
-          fresh &&
-          entry.blocks.some(([a]) => equal(a, fresh)) &&
-          entry.blocks.every(
-            ([a]) => a && previous.blocks.some(([, b]) => equal(a, b))
-          )
-        ) {
-          past.pop();
-          const combined = merge(previous, entry);
-          combined.blocks = combined.blocks.filter(([a, b]) => !equal(a, b));
-          if (combined.blocks.length) past.push(combined);
-          future.length = 0;
-        } else if (record.has(name)) {
-          future.length = 0;
-          past.push(entry);
-          if (past.length > 100) past.shift();
-        }
-      }
+      history.record(name, entry);
       for (const sink of sinks) sink(sent);
     }
     if (!dirty) return;
@@ -629,8 +583,8 @@ export function createStore(
       activate(parents.values().next().value ?? fields.focus);
       release((k) => gone.has(k));
     },
-    undo: () => replay(past),
-    redo: () => replay(future),
+    undo: () => replay(history.past),
+    redo: () => replay(history.future),
     restore(id) {
       const b = tree.blocks[id];
       if (!b || b.state === "running") return;
@@ -954,6 +908,7 @@ export function createStore(
     });
   return {
     project,
+    history,
     actions,
     view: readView,
     get: () => (state ??= { ...fields, ...readView() }),

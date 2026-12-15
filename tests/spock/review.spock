@@ -182,7 +182,7 @@ impl State {
     }
 
     action reload(self) -> State {
-        require !self.picked && self.drafts.len() == 0 && self.parent != Missing;
+        require !self.picked && self.drafts.len() == 0;
         self
     }
 

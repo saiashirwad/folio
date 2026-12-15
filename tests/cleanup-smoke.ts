@@ -98,6 +98,31 @@ const checks: Record<string, () => Promise<void>> = {
     assert.deepEqual(dialogs, []);
     assert.deepEqual(errors, []);
   },
+  async "undo crosses from typing into structure and redo recovers the unsaved draft"() {
+    const { page, tree, errors } = await open(sample());
+    await row(page, "last").locator(".text").click();
+    const field = page.locator("textarea.edit:focus");
+    await field.press("Enter");
+    await row(page, "last").locator(".text").waitFor();
+    await field.pressSequentially("Draft");
+    await field.press("ControlOrMeta+z");
+    assert.equal(await field.inputValue(), "");
+    await field.press("ControlOrMeta+z");
+    await field.waitFor({ state: "detached" });
+    await until(
+      () => tree().blocks.root.children.at(-1) === "last",
+      "undo Enter"
+    );
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await until(
+      () => tree().blocks.root.children.at(-1) !== "last",
+      "redo Enter"
+    );
+    await page.keyboard.press("ControlOrMeta+Shift+z");
+    await field.waitFor();
+    assert.equal(await field.inputValue(), "Draft");
+    assert.deepEqual(errors, []);
+  },
   async "outline undo and redo work immediately after Enter and leave typing to the textarea"() {
     const { page, tree, errors } = await open(sample());
     await row(page, "last").locator(".text").click();
