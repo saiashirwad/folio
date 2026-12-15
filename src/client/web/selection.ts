@@ -100,23 +100,40 @@ function readPick(page: HTMLElement): Pick | null {
     before.setEnd(range.startContainer, range.startOffset);
     offset = before.toString().length + (raw.length - raw.trimStart().length);
   }
-  // Keep the menu by the moving end even for selections taller than the screen.
-  const caret = range.cloneRange();
-  caret.collapse(
-    s.focusNode === range.startContainer && s.focusOffset === range.startOffset
-  );
-  const r = caret.getBoundingClientRect();
-  const edge = r.height ? r : range.getBoundingClientRect();
+  let x: number;
+  let y: number;
+  if (multiple) {
+    // Snap to the outer edge so the menu leaves short neighbouring notes
+    // readable. Prefer above, then below, even for a backwards drag.
+    const firstRow = first.closest(".row") ?? first;
+    const lastRow = last.closest(".row") ?? last;
+    const top = firstRow.getBoundingClientRect();
+    const bottom = lastRow.getBoundingClientRect();
+    x = top.right - 79;
+    y =
+      top.top >= 50
+        ? top.top
+        : bottom.bottom < innerHeight - 48
+          ? bottom.bottom + 45
+          : 50;
+  } else {
+    const caret = range.cloneRange();
+    caret.collapse(
+      s.focusNode === range.startContainer &&
+        s.focusOffset === range.startOffset
+    );
+    const r = caret.getBoundingClientRect();
+    const edge = r.height ? r : range.getBoundingClientRect();
+    x = edge.left + edge.width / 2;
+    y = edge.top < 48 ? edge.bottom + 42 : edge.top;
+  }
   return {
     id,
     quote,
     multiple,
     offset,
-    x: Math.min(Math.max(edge.left + edge.width / 2, 122), innerWidth - 122),
-    y: Math.min(
-      innerHeight,
-      Math.max(46, edge.top < 48 ? edge.bottom + 42 : edge.top)
-    ),
+    x: Math.min(Math.max(x, 86), innerWidth - 86),
+    y: Math.min(innerHeight, Math.max(46, y)),
   };
 }
 
@@ -216,8 +233,37 @@ export const TrackReader = Mount.makeStream(
         yield* listen(document, "pointerdown", cancel, true);
         yield* listen(window, "popstate", cancel);
         yield* listen(document, "click", edit.click, true);
+        const surface = node.querySelector<HTMLElement>(".block-range")!;
         let highlighted = new Set<HTMLElement>();
+        const paint = (rows: HTMLElement[]) => {
+          if (!rows.length) {
+            surface.removeAttribute("style");
+            return;
+          }
+          const page = node.getBoundingClientRect();
+          const first = rows[0].getBoundingClientRect();
+          const last = rows[rows.length - 1].getBoundingClientRect();
+          let left = first.left;
+          for (const row of rows)
+            left = Math.min(left, row.getBoundingClientRect().left);
+          Object.assign(surface.style, {
+            left: left - page.left + "px",
+            top: first.top - page.top + "px",
+            width: first.right - left + "px",
+            height: last.bottom - first.top + "px",
+          });
+        };
+        const resize = new ResizeObserver(() => {
+          if (highlighted.size) paint([...highlighted]);
+        });
+        resize.observe(node);
         const mark = (rows: HTMLElement[]) => {
+          if (
+            rows.length === highlighted.size &&
+            rows.every((row) => highlighted.has(row))
+          )
+            return;
+          paint(rows);
           const next = new Set(rows);
           for (const row of highlighted)
             if (!next.has(row)) row.removeAttribute("data-range");
@@ -242,6 +288,8 @@ export const TrackReader = Mount.makeStream(
         // restyling every row of a long answer.
         let hovered: HTMLElement | null = null;
         let quiet: (HTMLElement | null)[] = [];
+        // Suppress the native zoom tooltip without disabling the button.
+        let tooltip: { dot: HTMLElement; title: string } | undefined;
         const settle = () => {
           const next =
             selecting || shown ? [hovered, blockRow(store.view().active)] : [];
@@ -250,6 +298,18 @@ export const TrackReader = Mount.makeStream(
           for (const el of next)
             if (!quiet.includes(el)) el?.setAttribute("data-quiet", "");
           quiet = next;
+          const dot =
+            selecting || shown
+              ? hovered?.querySelector<HTMLElement>(":scope > .dot")
+              : null;
+          if (tooltip && tooltip.dot !== dot) {
+            if (!tooltip.dot.title) tooltip.dot.title = tooltip.title;
+            tooltip = undefined;
+          }
+          if (dot?.title) {
+            tooltip = { dot, title: dot.title };
+            dot.removeAttribute("title");
+          }
         };
         const pick = (next: Pick | null) => {
           const was = shown;
@@ -282,6 +342,7 @@ export const TrackReader = Mount.makeStream(
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             cancel();
+            resize.disconnect();
             mark([]);
             cancelAnimationFrame(frame);
             selecting = false;

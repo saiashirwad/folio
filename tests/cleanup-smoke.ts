@@ -224,8 +224,20 @@ const checks: Record<string, () => Promise<void>> = {
           .evaluateAll((els) => els.map((el) => el.getAttribute("data-block"))),
         ["nice", "blank", "testing"]
       );
+      const menu = (await page.locator(".pick").boundingBox())!;
+      const surface = (await page.locator(".block-range").boundingBox())!;
+      const first = (await row(page, "nice").boundingBox())!;
+      const last = (await row(page, "testing").boundingBox())!;
+      assert.ok(last.x > first.x);
+      assert.equal(surface.x, first.x);
+      assert.equal(surface.y, first.y);
+      assert.equal(surface.width, first.width);
+      assert.equal(surface.y + surface.height, last.y + last.height);
+      assert.ok(menu.y + menu.height < surface.y);
+      assert.ok(Math.abs(menu.x + menu.width - surface.x - surface.width) < 3);
       await page.keyboard.press(key);
       await row(page, "nice").waitFor({ state: "detached" });
+      await page.locator(".block-range").waitFor({ state: "hidden" });
       assert.equal(await page.getByRole("dialog").count(), 0);
       await until(
         () => tree().blocks.last.children[0] === "keep",

@@ -515,6 +515,7 @@ main {
 
 /* Page */
 .page {
+  position: relative;
   max-width: var(--reading-width);
   margin: 0 auto;
   padding: 36px 28px 45vh 20px;
@@ -622,7 +623,24 @@ li.running > .kids > .guide::before {
 .row[data-range] ::selection {
   background: transparent;
 }
-.row[data-range],
+/* One continuous surface behind the range, including the indent gutters. */
+.block-range {
+  position: absolute;
+  pointer-events: none;
+  border-radius: 7px;
+  background: color-mix(in oklab, var(--accent) 16%, var(--bg));
+  box-shadow: inset 0 0 0 1px
+    color-mix(in oklab, var(--accent) 14%, transparent);
+}
+.row[data-range] {
+  background: transparent;
+}
+.row[data-range][data-kind="note"] > .dot i {
+  background: color-mix(in oklab, var(--accent) 75%, var(--ink));
+}
+.row.active[data-quiet]:not(.selected) {
+  --row: var(--bg);
+}
 .row.selected {
   --row: var(--sel);
 }
@@ -1142,17 +1160,19 @@ li.running > .kids > .guide::before {
 .pick {
   position: fixed;
   z-index: 5;
-  translate: -50% calc(-100% - 7px);
+  translate: -50% calc(-100% - 6px);
   display: flex;
   align-items: center;
-  border-radius: 7px;
+  border-radius: 9px;
   padding: 3px;
   font-size: 13px;
-  font-weight: 600;
   white-space: nowrap;
-  background: var(--ink);
-  color: var(--bg);
-  box-shadow: 0 6px 18px -6px color-mix(in srgb, #000 40%, transparent);
+  background: #26262a;
+  color: #f7f7f8;
+  box-shadow:
+    inset 0 0 0 1px #ffffff24,
+    0 2px 5px #0002,
+    0 6px 18px #0002;
 }
 
 @keyframes pulse {
@@ -1344,18 +1364,40 @@ li[data-kind="question"] > .kids {
 li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   margin-top: 6px;
 }
-.pick button {
+.pick > button,
+.pick .ask-root > .ask-options {
   color: inherit;
-  padding: 4px 8px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 6px;
   gap: 5px;
   font-weight: 550;
 }
-.pick button:hover {
-  background: color-mix(in srgb, currentColor 18%, transparent);
+.pick .ask-root > .ask-options {
+  padding: 0 5px;
+  color: #c9c9ce;
 }
-.pick button + button {
-  border-left: 1px solid var(--dim);
-  border-radius: 0 5px 5px 0;
+.pick > button svg,
+.pick .ask-options svg {
+  width: 14px;
+  height: 14px;
+}
+.pick > button:hover,
+.pick .ask-root > .ask-options:is(:hover, [aria-expanded="true"]) {
+  background: #ffffff1f;
+  color: white;
+}
+.pick .ask-root + button {
+  position: relative;
+  margin-left: 5px;
+}
+.pick .ask-root + button::before {
+  content: "";
+  position: absolute;
+  left: -3px;
+  width: 1px;
+  height: 15px;
+  background: #ffffff38;
 }
 @media (max-width: 759px) {
   li[data-heading] > .row .text h2 {

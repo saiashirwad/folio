@@ -379,6 +379,7 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
       )
     )
     .children(
+      h.div.key("range").class("block-range").attr("aria-hidden", "true"),
       back &&
         h.button
           .class("back-level")

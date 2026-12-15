@@ -14,9 +14,3 @@
   border: 0;
   border-radius: 5px;
 }
-/* .pick divides its buttons; the wrapper breaks their sibling selector. */
-.pick .ask-root > button.ask-options,
-.pick .ask-root + button {
-  border-left: 1px solid var(--dim);
-  border-radius: 0 5px 5px 0;
-}
