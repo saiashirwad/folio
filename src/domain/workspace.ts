@@ -18,14 +18,53 @@ export const Rewrite = Schema.Struct({
   start: Schema.Int,
   end: Schema.Int,
   passage: Schema.Boolean,
+  branch: Schema.optional(Schema.Boolean),
+  selection: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        text: Schema.String,
+        heading: Schema.optional(Schema.Int),
+      })
+    )
+  ),
   provider: Ask.input.fields.provider,
   model: Schema.String,
 });
 export type Rewrite = typeof Rewrite.Type;
+const Author = Schema.Literals(["human", "agent"]);
+const Generation = Schema.Struct({
+  runId: RunId,
+  provider: Ask.input.fields.provider,
+  model: Schema.String,
+});
+const heading = Schema.optional(
+  Schema.Number.check(
+    Schema.isInt(),
+    Schema.isBetween({ minimum: 1, maximum: 6 })
+  )
+);
+const Revision = Schema.Struct({
+  text: Schema.String,
+  heading,
+  title: Schema.optional(Schema.String),
+  author: Author,
+  generation: Schema.optional(Generation),
+});
+export type Revision = typeof Revision.Type;
+export const historyLimit = 20;
 export const BlockSchema = Schema.Struct({
+  origin: Schema.optional(Author),
+  author: Schema.optional(Author),
+  generation: Schema.optional(Generation),
+  history: Schema.optional(
+    Schema.Array(Revision).check(Schema.isMaxLength(historyLimit))
+  ),
   id: Schema.String,
   text: Schema.String,
   rewrite: Schema.optional(Rewrite),
+  branchUndo: Schema.optional(RunId),
+  undoRows: Schema.optional(Schema.Array(Schema.String)),
   previous: Schema.optional(
     Schema.Struct({ text: Schema.String, heading: Schema.optional(Schema.Int) })
   ),
@@ -33,12 +72,7 @@ export const BlockSchema = Schema.Struct({
   title: Schema.optional(Schema.String),
   kind: Schema.Literals(["root", "note", "question", "answer"]),
   children: Schema.mutable(Schema.Array(Schema.String)),
-  heading: Schema.optional(
-    Schema.Number.check(
-      Schema.isInt(),
-      Schema.isBetween({ minimum: 1, maximum: 6 })
-    )
-  ),
+  heading,
   marker: Schema.optional(Schema.String),
   indented: Schema.optional(Schema.Boolean),
   archived: Schema.optional(Schema.Boolean),
@@ -69,7 +103,8 @@ export const TreeSchema = Schema.Struct({
   blocks: Schema.Record(Schema.String, BlockSchema),
 });
 // Sent as X-Folio-Protocol with every request that changes the workspace.
-export const protocol = "2";
+// Older clients and servers cannot preserve branch rewrite scope and undo.
+export const protocol = "5";
 export const ReceiptSchema = Schema.Struct({
   epoch: Schema.String,
   revision: Schema.Int,

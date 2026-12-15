@@ -15,6 +15,8 @@ The design borrows the shared Effect contracts and separate handlers from [RAT S
 
 ## Checks
 
+Run `pnpm spock` for model checking and execution traces before building. Run `pnpm spock:browser` after building and installing Chromium. See [Verifying Folio with Spock](spock.md) for the models, their bounds and how to investigate failures.
+
 GitHub Actions runs `pnpm check`, `pnpm test`, `pnpm build` and the end-to-end browser workflows on each push and pull request, on Linux with the Node and pnpm versions pinned in `.github/workflows/ci.yml`. It has read-only repository access, uses no secrets and deploys nothing.
 
 `pnpm check` verifies the frozen lockfile, TypeScript, strict Effect diagnostics, type-aware Oxlint and Oxfmt. Lefthook runs this before committing. Use `pnpm fix` for automatic fixes or `pnpm format` for formatting alone. Effect UI and AI use experimental and unstable APIs, so those two diagnostics are disabled.
@@ -40,6 +42,8 @@ The CLI and server entry points share a scoped Effect service. The local and Tai
 Run `pnpm build:binary` with Bun 1.4.5, then `pnpm smoke:binary`. The smoke copies the executable into a temporary folder and gives it only fake agent and Tailscale commands on PATH. To verify launchd on macOS, run `FOLIO_TEST_LAUNCHD=1 FOLIO_TEST_BINARY="$PWD/release/folio" node --test --test-name-pattern="service installs" tests/cli.test.ts`. This uses a temporary label and project.
 
 For an optional short comparison, `pnpm bench:binary` runs three fresh processes per runtime against identical disposable workspaces. Memory samples cover the server process only. OS file caches are shared across launches.
+
+To measure passage selection, run `pnpm bench:selection` after building. It drags a real pointer across a 600-block answer in a disposable workspace and reports how the page kept up during each drag and how soon the passage menu was drawn after release. Set `BLOCKS` for a longer answer, `CPU=4` for a computer four times slower and `RUNS` for the repeats per drag. Compare two builds on the same computer, since the times depend on it.
 
 ## Folio Connect
 

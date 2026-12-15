@@ -1,0 +1,246 @@
+// One zoomed topic with a branch, its leaf and a sibling. The branch can be
+// removed here or on another device while this device points into it.
+type Cursor =
+    | Root
+    | Branch
+    | Leaf
+    | Other
+
+type Composer =
+    | Closed
+    | Ask
+    | Recovered
+
+struct State {
+    // The branch and its leaf exist.
+    there: Bool,
+    folded: Bool,
+    cursor: Cursor,
+    // The leaf is selected, is being edited, or has a follow-up open.
+    picked: Bool,
+    editing: Bool,
+    composer: Composer,
+    draft: Bool,
+    write: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            there: true,
+            folded: false,
+            cursor: Branch,
+            picked: false,
+            editing: false,
+            composer: Closed,
+            draft: false,
+            write: false,
+        }
+    }
+
+    action walk_in(self) -> State {
+        require self.there && !self.folded;
+        Self {
+            ..self,
+            cursor: Leaf,
+        }
+    }
+
+    action walk_out(self) -> State {
+        Self {
+            ..self,
+            cursor: Root,
+        }
+    }
+
+    // Folding the branch must not leave the cursor inside it.
+    action fold(self) -> State {
+        require self.there;
+        if self.editing && !self.folded {
+            self
+        } else {
+            Self {
+                ..self,
+                folded: !self.folded,
+                cursor: if self.cursor == Leaf { Branch } else { self.cursor },
+            }
+        }
+    }
+
+    action folded_elsewhere(self) -> State {
+        require self.there;
+        Self {
+            ..self,
+            folded: true,
+            cursor: if self.cursor == Leaf { Branch } else { self.cursor },
+        }
+    }
+
+    action select(self) -> State {
+        require self.there;
+        Self {
+            ..self,
+            picked: !self.picked,
+        }
+    }
+
+    action edit(self) -> State {
+        require self.there && !self.folded;
+        Self {
+            ..self,
+            cursor: Leaf,
+            editing: true,
+        }
+    }
+
+    action commit(self) -> State {
+        require self.editing;
+        Self {
+            ..self,
+            editing: false,
+        }
+    }
+
+    action untouched_blur(self) -> State {
+        require self.editing;
+        Self {
+            ..self,
+            editing: false,
+        }
+    }
+
+    // A new follow-up replaces the editor and any earlier composer.
+    action ask(self) -> State {
+        require self.there && !self.folded;
+        Self {
+            ..self,
+            cursor: Leaf,
+            editing: false,
+            composer: Ask,
+            draft: false,
+            write: false,
+        }
+    }
+
+    action type_text(self) -> State {
+        require self.composer != Closed;
+        Self {
+            ..self,
+            draft: true,
+        }
+    }
+
+    action allow_write(self) -> State {
+        require self.composer != Closed;
+        Self {
+            ..self,
+            write: true,
+        }
+    }
+
+    action cancel(self) -> State {
+        Self {
+            ..self,
+            editing: false,
+            composer: Closed,
+            draft: false,
+            write: false,
+        }
+    }
+
+    // Local deletion also closes the follow-up.
+    action remove(self) -> State {
+        require self.there;
+        Self {
+            there: false,
+            folded: false,
+            cursor: Root,
+            picked: false,
+            editing: false,
+            composer: Closed,
+            draft: false,
+            write: false,
+        }
+    }
+
+    // Nobody here agreed to lose the words: they move to a new topic,
+    // without the write access granted for the old one.
+    action removed_elsewhere(self) -> State {
+        require self.there;
+        let kept = self.composer == Ask && self.draft;
+        Self {
+            there: false,
+            folded: false,
+            cursor: if self.cursor == Root { Root } else { Other },
+            picked: false,
+            editing: false,
+            composer: if kept { Recovered } else { Closed },
+            draft: kept,
+            write: false,
+        }
+    }
+
+    // Another device changes the leaf's text.
+    action edited_elsewhere(self) -> State {
+        require self.there;
+        self
+    }
+
+    // The whole tree arrives again with nothing new in it.
+    action refreshed(self) -> State {
+        self
+    }
+
+    action next(self) -> State {
+        any {
+            self.walk_in(),
+            self.walk_out(),
+            self.fold(),
+            self.folded_elsewhere(),
+            self.select(),
+            self.edit(),
+            self.commit(),
+            self.untouched_blur(),
+            self.ask(),
+            self.type_text(),
+            self.allow_write(),
+            self.cancel(),
+            self.remove(),
+            self.removed_elsewhere(),
+            self.edited_elsewhere(),
+            self.refreshed(),
+        }
+    }
+
+    // The cursor is on a block the reader can see.
+    fn placed(self) -> Bool {
+        (self.cursor == Branch || self.cursor == Leaf ==> self.there)
+        && (self.cursor == Leaf ==> !self.folded)
+        && (self.cursor == Other ==> !self.there)
+    }
+
+    // Nothing points at a block that is gone.
+    fn attached(self) -> Bool {
+        (self.picked || self.editing || self.composer == Ask || self.folded ==> self.there)
+        && (self.composer == Recovered ==> !self.there && self.draft)
+        && (self.composer == Closed ==> !self.draft && !self.write)
+    }
+
+    // Losing the target never carries write access along, and typed words
+    // disappear only with the reader's own cancel, new follow-up or deletion.
+    fn careful(self, after: State) -> Bool {
+        (after.there ==> self.there)
+        && (self.there && !after.there ==> !after.write)
+        && (self.draft && !after.draft ==> after.composer == Closed || self.there && after.there)
+    }
+}
+
+model store {
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::placed,
+        State::attached,
+    ];
+    step_properties = [State::careful];
+}

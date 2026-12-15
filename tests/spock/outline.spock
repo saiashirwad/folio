@@ -1,0 +1,88 @@
+// Move B (with its child) relative to A. A has no summary, so zooming
+// into it reveals its children even if the outer view is folded.
+struct State {
+    first: Bool,
+    nested: Bool,
+    folded: Bool,
+    shown: Bool,
+    zoomedShown: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State { first: false, nested: false, folded: false, shown: true, zoomedShown: false }
+    }
+
+    action up(self) -> State {
+        Self {
+            ..self,
+            first: !self.nested,
+        }
+    }
+
+    action down(self) -> State {
+        Self {
+            ..self,
+            first: false,
+        }
+    }
+
+    action indent(self) -> State {
+        if self.first || self.nested {
+            self
+        } else {
+            Self {
+                ..self,
+                nested: true,
+                folded: false,
+                zoomedShown: true,
+            }
+        }
+    }
+
+    action outdent(self) -> State {
+        Self {
+            ..self,
+            nested: false,
+            shown: true,
+            zoomedShown: false,
+        }
+    }
+
+    // A branch cannot leave the focused subtree.
+    action outdentWhileZoomed(self) -> State {
+        require self.nested;
+        self
+    }
+
+    action toggle(self) -> State {
+        Self {
+            ..self,
+            folded: !self.folded,
+            shown: !self.nested || self.folded,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.up(),
+            self.down(),
+            self.indent(),
+            self.outdent(),
+            self.outdentWhileZoomed(),
+            self.toggle(),
+        }
+    }
+
+    fn layout(self) -> Bool {
+        !(self.first && self.nested)
+        && self.shown == !(self.folded && self.nested)
+        && self.zoomedShown == self.nested
+    }
+}
+
+model outline {
+    init = State::init;
+    next = State::next;
+    invariants = [State::layout];
+}

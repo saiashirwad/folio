@@ -3,12 +3,7 @@ import { Html, HtmlCommand } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { isStructured } from "../../../domain/markdown.ts";
-import type { Block } from "../../../domain/tree.ts";
 import { AttachTextField } from "./textField.ts";
-
-export const editorText = (block: Block) =>
-  block.title ??
-  (block.heading ? "#".repeat(block.heading) + " " : "") + block.text;
 
 export const EditorProps = Schema.Struct({
   id: Schema.String,
@@ -21,7 +16,7 @@ export type EditorProps = typeof EditorProps.Type;
 const Next = Schema.Literals(["sibling", "in", "out"]);
 
 export const EditorEvents = UiSchema.TaggedEnum({
-  // actions.edit(id, text), then actions.add(id, false) for "sibling" or
+  // actions.edit(id, text), then actions.add(id, "sibling") for "sibling" or
   // actions.move(id, next).
   RequestedCommit: {
     id: Schema.String,
@@ -41,7 +36,7 @@ export const EditorMessage = UiSchema.TaggedEnum({
   PressedEscape: {},
   PressedBackspace: {},
   BlurredField: { retained: Schema.Boolean },
-  CompletedHandOff: {},
+  CompletedHandOff: { seq: Schema.Int },
 });
 export type EditorMessage = typeof EditorMessage.Type;
 
@@ -53,6 +48,7 @@ const Definition = Html.component({
     // Set while a commit, cancel or removal is in flight, so the blur and key
     // repeats it causes do not settle the draft twice.
     settled: Schema.Boolean,
+    handOffSeq: Schema.Int,
     caret: Schema.NullOr(Schema.Struct({ at: Schema.Int, seq: Schema.Int })),
   }),
   message: EditorMessage,
@@ -61,17 +57,28 @@ const Definition = Html.component({
 
 // The parent may keep the Editor, as when the reader declines a removal. It
 // takes input again once the render that answered the event has painted.
-const rearm = () =>
-  HtmlCommand.waitForPaint(() => EditorMessage.CompletedHandOff());
+const rearm = (seq: number) =>
+  HtmlCommand.waitForPaint(() => EditorMessage.CompletedHandOff({ seq }));
 
 export const Editor = Definition.make({
-  init: ($) => ({ draft: $.props.initialText, settled: false, caret: null }),
+  init: ($) => ({
+    draft: $.props.initialText,
+    settled: false,
+    handOffSeq: 0,
+    caret: null,
+  }),
   update: ($, message) => {
     const { id } = $.props;
     const { draft, settled, caret } = $.model;
     // Every way of ending the edit reports once.
-    const handOff = (event: EditorEvents) =>
-      settled ? $.model : $.evolve({ settled: true }).emit(event).run(rearm());
+    const handOff = (event: EditorEvents) => {
+      if (settled) return $.model;
+      // A new draft can be committed before the previous paint finishes.
+      const seq = $.model.handOffSeq + 1;
+      return $.evolve({ settled: true, handOffSeq: seq })
+        .emit(event)
+        .run(rearm(seq));
+    };
     return EditorMessage.match(message, {
       UpdatedDraft: ({ value }) =>
         $.evolve({ draft: value, settled: false }).emit(
@@ -81,6 +88,7 @@ export const Editor = Definition.make({
         const next = draft.slice(0, start) + "  " + draft.slice(end);
         return $.evolve({
           draft: next,
+          settled: false,
           caret: { at: start + 2, seq: (caret?.seq ?? 0) + 1 },
         }).emit(EditorEvents.UpdatedDraft({ id, draft: next }));
       },
@@ -94,7 +102,8 @@ export const Editor = Definition.make({
         retained && !draft.trim()
           ? $.model
           : handOff(EditorEvents.RequestedCommit({ id, text: draft })),
-      CompletedHandOff: () => $.evolve({ settled: false }),
+      CompletedHandOff: ({ seq }) =>
+        seq === $.model.handOffSeq ? $.evolve({ settled: false }) : $.model,
     });
   },
   view: (h, model) => {
@@ -132,7 +141,7 @@ export const Editor = Definition.make({
           if (e.key === "Escape") return EditorMessage.PressedEscape();
           if (e.key === "Enter" && !e.shift && !e.meta && !e.ctrl)
             return EditorMessage.PressedCommitKey({
-              next: title ? undefined : "sibling",
+              next: "sibling",
             });
           if (e.key === "Tab") {
             const next = e.shift ? "out" : "in";

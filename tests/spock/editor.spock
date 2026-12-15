@@ -1,0 +1,215 @@
+// The Editor component alone. It reports a commit, cancel or removal once per
+// hand-off; its parent acts on the report and usually unmounts it.
+type Draft =
+    | Empty
+    | Blank
+    | Text
+    // Markdown where Enter and Tab edit the text, such as a code fence.
+    | Code
+
+type Last =
+    | Nothing
+    | Commit
+    | Cancel
+    | Remove
+
+type Next =
+    | Stay
+    | Sibling
+    | In
+    | Out
+
+struct State {
+    title: Bool,
+    draft: Draft,
+    // Accepts a key or blur as a new report.
+    armed: Bool,
+    // The last commit carried the current draft and nothing changed it since.
+    saved: Bool,
+    reports: 0..=3,
+    last: Last,
+    // Where the last report asked the parent to go.
+    next: Next,
+}
+
+impl State {
+    action init() -> State {
+        let title = one_of({false, true});
+        let draft = one_of({Empty, Text});
+        State {
+            title: title,
+            draft: draft,
+            armed: true,
+            saved: false,
+            reports: 0,
+            last: Nothing,
+            next: Stay,
+        }
+    }
+
+    // A changed draft can always be reported, even during a hand-off.
+    fn changed(self, draft: Draft) -> State {
+        Self {
+            ..self,
+            draft: draft,
+            armed: true,
+            saved: false,
+        }
+    }
+
+    fn report(self, last: Last, next: Next) -> State {
+        if self.armed {
+            Self {
+                ..self,
+                armed: false,
+                saved: self.saved || last == Commit,
+                reports: self.reports + 1,
+                last: last,
+                next: if self.title && next != Sibling { Stay } else { next },
+            }
+        } else {
+            self
+        }
+    }
+
+    fn bounded(self) -> Bool {
+        !self.armed || self.reports < 3
+    }
+
+    action type_empty(self) -> State {
+        self.changed(Empty)
+    }
+
+    action type_blank(self) -> State {
+        self.changed(Blank)
+    }
+
+    action type_text(self) -> State {
+        self.changed(Text)
+    }
+
+    action type_code(self) -> State {
+        self.changed(Code)
+    }
+
+    action enter(self) -> State {
+        require self.bounded();
+        if self.draft == Code { self } else { self.report(Commit, Sibling) }
+    }
+
+    // Ctrl+Enter or Meta+Enter. Only structured text needs it to commit.
+    action mod_enter(self) -> State {
+        require self.bounded();
+        if self.draft == Code { self.report(Commit, Stay) } else { self }
+    }
+
+    action tab(self) -> State {
+        require self.bounded();
+        if self.draft == Code { self.changed(Code) } else { self.report(Commit, In) }
+    }
+
+    action shift_tab(self) -> State {
+        require self.bounded();
+        self.report(Commit, Out)
+    }
+
+    action escape(self) -> State {
+        require self.bounded();
+        self.report(Cancel, Stay)
+    }
+
+    action backspace(self) -> State {
+        require self.bounded();
+        if self.draft == Empty && !self.title { self.report(Remove, Stay) } else { self }
+    }
+
+    // Any key during text composition.
+    action composing_key(self) -> State {
+        self
+    }
+
+    // Focus moved to another element.
+    action blur_away(self) -> State {
+        require self.bounded();
+        self.report(Commit, Stay)
+    }
+
+    // Only the window lost focus. An empty field stays open.
+    action blur_window(self) -> State {
+        require self.bounded();
+        if self.draft == Empty || self.draft == Blank { self } else { self.report(Commit, Stay) }
+    }
+
+    // The first animation frame of this hand-off is still before paint,
+    // even if another hand-off has completed its own two frames.
+    action before_paint(self) -> State {
+        require !self.armed;
+        self
+    }
+
+    // The parent answered the report, kept the Editor and painted.
+    action paint(self) -> State {
+        Self {
+            ..self,
+            armed: true,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.type_empty(),
+            self.type_blank(),
+            self.type_text(),
+            self.type_code(),
+            self.enter(),
+            self.mod_enter(),
+            self.tab(),
+            self.shift_tab(),
+            self.escape(),
+            self.backspace(),
+            self.composing_key(),
+            self.blur_away(),
+            self.blur_window(),
+            self.before_paint(),
+            self.paint(),
+        }
+    }
+
+    fn consistent(self) -> Bool {
+        (self.last == Nothing) == (self.reports == 0)
+        && (self.saved ==> self.reports > 0)
+        && (self.next != Stay ==> self.last == Commit && (!self.title || self.next == Sibling))
+    }
+
+    // A hand-off that committed never swallows a later change to the draft.
+    fn no_lost_draft(self) -> Bool {
+        self.last == Commit && !self.armed ==> self.saved
+    }
+
+    // Each hand-off reports once, keeps the draft, and commits what is shown.
+    fn once(self, after: State) -> Bool {
+        after.title == self.title
+        && after.reports >= self.reports
+        && after.reports <= self.reports + 1
+        && (after.reports == self.reports ==> after.last == self.last && after.next == self.next)
+        && (
+            after.reports > self.reports
+            ==> self.armed && !after.armed && after.draft == self.draft
+        )
+        && (after.reports > self.reports && after.last == Commit ==> after.saved)
+        && (
+            after.reports > self.reports && after.last == Remove
+            ==> self.draft == Empty && !self.title
+        )
+    }
+}
+
+model editor {
+    init = State::init;
+    next = State::next;
+    invariants = [
+        State::consistent,
+        State::no_lost_draft,
+    ];
+    step_properties = [State::once];
+}

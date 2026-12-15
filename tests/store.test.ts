@@ -216,6 +216,100 @@ test("session titles stay separate from the prompt, including after rename", (t)
   actions.edit(root.id, "Gradients");
   assert.equal(store.get().blocks[root.id].text, "Teach me about derivatives");
   assert.equal(store.get().blocks[root.id].title, "Gradients");
+  actions.restoreRevision(root.id, 0);
+  assert.equal(store.get().blocks[root.id].title, "Learning through gradients");
+  assert.equal(store.get().blocks[root.id].author, "agent");
+  assert.equal(store.get().blocks[root.id].text, "Teach me about derivatives");
+});
+
+test("a branch rewrite includes folded descendants, keeps siblings out and undoes only its own versions", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "b").collapsed = true;
+  insert(tree, "note", "Hidden", "b", "c");
+  insert(tree, "note", "Outside", "root", "other");
+  const store = setup(tree);
+  const answer = host(t, store);
+  const { actions } = store;
+  actions.rewrite("a", "rewrite");
+  actions.setDraft("Improve every note");
+  const preview = promptPreview(store.get());
+  actions.submit();
+  const job = answer(
+    JSON.stringify([
+      { index: 0, markdown: "New parent" },
+      { index: 1, markdown: "New child" },
+      { index: 2, markdown: "New leaf" },
+    ])
+  );
+  assert.equal(job.prompt, preview);
+  assert.match(job.prompt, /Hidden/);
+  assert.doesNotMatch(job.prompt, /Outside/);
+  assert.equal(job.write, false);
+  const { blocks } = store.get();
+  assert.equal(blocks.a.text, "New parent");
+  assert.equal(blocks.b.text, "New child");
+  assert.equal(blocks.c.text, "New leaf");
+  assert.equal(blocks.c.generation?.runId, job.runId);
+  assert.equal(blocks.b.collapsed, true);
+  assert.equal(blocks.c.history?.[0].text, "Hidden");
+  actions.edit("b", "Later human change");
+  actions.restore("a");
+  assert.equal(blocks.a.text, "First");
+  assert.equal(blocks.b.text, "Later human change");
+  assert.equal(blocks.c.text, "Hidden");
+  assert.equal(blocks.c.author, "human");
+  assert.deepEqual(blocks.b.children, ["c"]);
+  actions.rewrite("a", "rewrite", "First", 0);
+  assert.doesNotMatch(promptPreview(store.get()), /Hidden|Later human change/);
+});
+
+test("AI selection edits only the highlighted rows, undo includes siblings and a summary keeps the originals", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Private child", "a", "hidden");
+  tree.blocks.a.collapsed = true;
+  insert(tree, "note", "Second", "root", "b");
+  insert(tree, "note", "Last", "root", "c");
+  const store = setup(tree);
+  const { actions } = store;
+  const answer = host(t, store);
+  const quote = "First\n\nSecond";
+  actions.rewrite("a", "rewrite", quote, undefined, ["a", "b"]);
+  actions.setDraft("Simplify");
+  const preview = promptPreview(store.get());
+  actions.submit();
+  const job = answer(
+    '[{"index":0,"markdown":"Edited A"},{"index":1,"markdown":"Edited B"}]'
+  );
+  assert.equal(job.prompt, preview);
+  assert.match(job.prompt, /Second/);
+  assert.doesNotMatch(job.prompt, /Private child|Last/);
+  assert.equal(store.get().blocks.a.text, "Edited A");
+  assert.equal(store.get().blocks.b.text, "Edited B");
+  assert.equal(store.get().blocks.hidden.text, "Private child");
+  actions.restore("a");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Second");
+  actions.rewrite("a", "summarize", quote, undefined, ["a", "b"]);
+  const summary = answer("A short summary");
+  assert.match(summary.prompt, /Selected passage:\nFirst\n\nSecond/);
+  assert.doesNotMatch(summary.prompt, /Private child|Last/);
+  assert.equal(summary.write, false);
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Second");
+});
+
+test("a bad branch response cannot partially overwrite the parent", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Child", "a", "b");
+  const store = setup(tree);
+  const answer = host(t, store);
+  store.actions.rewrite("a", "rewrite");
+  store.actions.setDraft("Shorter");
+  store.actions.submit();
+  answer('[{"index":0,"markdown":"Partial"},{"index":2,"markdown":"Unknown"}]');
+  assert.equal(store.get().blocks.a.state, "error");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Child");
 });
 
 test("rewrite is scoped to the selected occurrence and undo restores the whole block", (t) => {
@@ -228,10 +322,14 @@ test("rewrite is scoped to the selected occurrence and undo restores the whole b
   actions.rewrite("a", "rewrite", "one", 4);
   actions.setDraft("Use two");
   actions.submit();
-  answer("two");
+  const job = answer("two");
   assert.equal(store.get().blocks.a.text, "one two one");
+  assert.equal(store.get().blocks.a.generation?.runId, job.runId);
+  assert.equal(store.get().blocks.a.history?.[0].author, "human");
   actions.restore("a");
   assert.equal(store.get().blocks.a.text, "one one one");
+  assert.equal(store.get().blocks.a.author, "human");
+  assert.equal(store.get().blocks.a.history?.[0].generation?.runId, job.runId);
 });
 
 // A second copy of the tree that only ever sees the store's changes, as the
@@ -254,6 +352,46 @@ function mirror(store: Store) {
     },
   };
 }
+
+test("block deletion promotes surviving children, prunes citations and undoes in one change", () => {
+  const tree = sample();
+  insert(tree, "note", "Inside", "a", "b");
+  insert(tree, "note", "Keep", "b", "c");
+  insert(tree, "note", "Also keep", "a", "d");
+  insert(tree, "note", "Outside", "root", "e").sources = ["b", "c"];
+  const store = setup(tree);
+  const { actions } = store;
+  const server = mirror(store);
+  actions.select("b");
+  actions.select("a");
+  actions.removeBlocks(store.view().selected);
+  assert.deepEqual(store.view().blocks.root.children, ["c", "d", "e"]);
+  assert.deepEqual(store.view().blocks.e.sources, ["c"]);
+  assert.deepEqual(store.view().selected, []);
+  server.check();
+  actions.undo();
+  server.check();
+  assert.equal(server.sent.length, 2);
+  assert.deepEqual(store.view().blocks.e.sources, ["b", "c"]);
+  assert.deepEqual(store.view().blocks.a.children, ["b", "d"]);
+  assert.equal(store.view().parent.get("c"), "b");
+});
+
+test("a running row prevents partial deletion and undo preserves concurrent edits", () => {
+  const tree = sample();
+  insert(tree, "question", "Busy", "root", "q").state = "running";
+  const store = setup(tree);
+  const { actions } = store;
+  actions.removeBlocks(["a", "q"]);
+  assert.deepEqual(store.view().blocks.root.children, ["a", "q"]);
+  actions.removeBlocks(["a"]);
+  const { blocks, next } = liveView(store.get());
+  blocks.root = { ...blocks.root, text: "Remote" };
+  actions.replaceTree(next, new Set(["root"]));
+  actions.undo();
+  assert.equal(store.view().blocks.root.text, "Remote");
+  assert.deepEqual(store.view().blocks.root.children, ["q"]);
+});
 
 test("an edit replaces only the blocks it touches and sends them as one change", () => {
   const tree = sample();
@@ -286,22 +424,21 @@ test("an edit replaces only the blocks it touches and sends them as one change",
   check();
 });
 
-test("quoted siblings keep their neighbours and invalid add targets are ignored", () => {
+test("new siblings keep their neighbours and invalid add targets are ignored", () => {
   const tree = sample();
   insert(tree, "answer", "Second", "root", "b");
   insert(tree, "root", "Other", undefined, "other");
   const store = setup(tree);
   const { actions } = store;
   const server = mirror(store);
-  actions.add("a", false, "Fir");
+  actions.add("a", "sibling");
   const state = store.get();
   assert.deepEqual(state.blocks.root.children, ["a", state.editing, "b"]);
-  assert.equal(state.blocks[state.editing!].quote, "Fir");
   server.check();
-  actions.add("missing", false);
-  actions.add("missing", true);
-  actions.add("other", false);
-  actions.add("other", true);
+  actions.add("missing", "sibling");
+  actions.add("missing", "append");
+  actions.add("other", "sibling");
+  actions.add("other", "append");
   assert.equal(store.get(), state);
 });
 
@@ -330,13 +467,12 @@ test("structural edits match the server's merge of the changes they send", () =>
   actions.move("b", "up");
   actions.move("c", "down");
   assert.deepEqual(children("root"), ["b", "a", "c"]);
-  actions.add("a", false);
+  actions.add("a", "sibling");
   const [, , note] = children("root");
   assert.equal(store.get().editing, note);
   actions.cancel();
   assert.deepEqual(children("root"), ["b", "a", "c"]);
-  actions.add("a", true, "Fir");
-  assert.equal(store.get().blocks[children("a")[0]].quote, "Fir");
+  actions.add("a", "append");
   actions.edit(children("a")[0], "Kept");
   actions.toggle("b");
   actions.archive("root");
@@ -370,6 +506,31 @@ function liveView(tree: Tree) {
   };
   return { blocks, next };
 }
+
+test("moving the active block out of the zoom restores the cursor to the focus", () => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "a1");
+  insert(tree, "note", "Other", "root", "b");
+  const store = setup(tree);
+  store.actions.zoom("a");
+  store.actions.cursor("a1");
+  const { blocks, next } = liveView(tree);
+  blocks.a = { ...blocks.a, children: [] };
+  blocks.b = { ...blocks.b, children: ["a1"] };
+  store.actions.replaceTree(next, new Set(["a", "b"]));
+  assert.equal(store.view().active, "a");
+  assert.equal(store.view().focus, "a");
+});
+
+test("a removal cannot delete an ancestor of the zoom", () => {
+  const tree = sample();
+  insert(tree, "note", "Nested", "a", "a1");
+  const store = setup(tree);
+  store.actions.zoom("a1");
+  const before = store.view();
+  store.actions.remove("a");
+  assert.equal(store.view(), before);
+});
 
 test("a remote update reads the touched blocks and keeps the index current", () => {
   const tree = sample();
@@ -459,4 +620,215 @@ test("unfolding a block leaves a summary completed elsewhere until its branch ch
   assert.equal(server.blocks.a.summary, undefined);
   assert.equal(server.blocks.a.collapsed, false);
   assert.equal(server.blocks.a.children.length, 1);
+});
+
+test("a multi-block edit, including clearing a parent, syncs atomically and preserves children", () => {
+  const tree = sample();
+  tree.blocks.a.heading = 2;
+  insert(tree, "answer", "Body", "a", "b");
+  const store = setup(tree);
+  const { actions } = store;
+  const { sent, check } = mirror(store);
+  actions.editMany([
+    { id: "a", text: "" },
+    { id: "missing", text: "gone" },
+  ]);
+  assert.equal(sent.length, 0);
+  actions.editMany([
+    { id: "a", text: "" },
+    { id: "b", text: "**Revised**" },
+  ]);
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].blocks.length, 2);
+  const { blocks } = store.get();
+  assert.deepEqual(blocks.a.children, ["b"]);
+  assert.equal(blocks.a.text, "");
+  assert.equal(blocks.a.heading, undefined);
+  assert.equal(blocks.b.author, "human");
+  assert.equal(blocks.b.origin, "agent");
+  assert.equal(blocks.b.history?.[0].text, "Body");
+  actions.edit("b", "");
+  actions.edit("b");
+  actions.cancel();
+  assert.equal(blocks.b.text, "");
+  actions.restoreRevision("a", 0);
+  actions.restoreRevision("b", 1);
+  assert.equal(blocks.a.heading, 2);
+  assert.equal(blocks.b.text, "Body");
+  assert.equal(blocks.b.author, "agent");
+  assert.equal(blocks.b.history?.[0].text, "");
+  actions.restoreRevision("b", 100);
+  check();
+});
+
+test("an agent's resolved run and a human edit survive SQLite and stay out of the prompt", (t) => {
+  const store = setup();
+  const { actions } = store;
+  const answer = host(t, store);
+  actions.ask("a");
+  actions.setModel("");
+  actions.setDraft("Explain");
+  actions.submit();
+  const job = answer("## Heading\n\nReplace this secret");
+  const { blocks } = store.get();
+  const [q] = blocks.a.children;
+  const [heading] = blocks[q].children;
+  const [id] = blocks[heading].children;
+  const generation = {
+    runId: job.runId,
+    provider: job.provider,
+    model: job.model,
+  };
+  assert.equal(job.model, defaultModels.codex);
+  assert.deepEqual(blocks[heading].generation, generation);
+  assert.deepEqual(blocks[id].generation, generation);
+  actions.edit(id, "My own words");
+  actions.ask(id);
+  actions.setDraft("Next?");
+  actions.submit();
+  const followup = answer("Done");
+  assert.match(followup.prompt, /My own words/);
+  assert.doesNotMatch(
+    followup.prompt,
+    /Replace this secret|generation|history/
+  );
+  const edited = store.get().blocks[id];
+  assert.equal(edited.author, "human");
+  assert.equal(edited.generation, undefined);
+  assert.deepEqual(edited.history?.[0].generation, generation);
+  actions.restoreRevision(id, 0);
+  const restored = store.get().blocks[id];
+  assert.equal(restored.author, "agent");
+  assert.deepEqual(restored.generation, generation);
+  assert.deepEqual(restored.children, edited.children);
+  assert.equal(restored.history?.[0].text, "My own words");
+});
+
+test("history is bounded, restores a version without erasing later work and preserves origin", () => {
+  const store = setup();
+  const { actions } = store;
+  const { blocks } = store.get();
+  for (let i = 1; i <= 25; i++) actions.edit("a", String(i));
+  assert.equal(blocks.a.history?.length, 20);
+  assert.equal(blocks.a.history?.at(-1)?.text, "5");
+  assert.equal(blocks.a.origin, "agent");
+  actions.restoreRevision("a", 1);
+  assert.equal(blocks.a.text, "23");
+  assert.equal(blocks.a.history?.[0].text, "25");
+  actions.edit("a", "x".repeat(130_000));
+  actions.edit("a", "short");
+  assert.equal(blocks.a.history?.length, 1);
+  assert.equal(blocks.a.history?.[0].text.length, 130_000);
+});
+
+test("a legacy rewrite can still be undone, including after a manual edit", () => {
+  const tree = sample();
+  const b = insert(tree, "note", "Rewrite", "a", "n");
+  b.previous = { text: "Original", heading: 1 };
+  const store = setup(tree);
+  const { actions } = store;
+  const { blocks } = store.get();
+  actions.edit("n", "Rewrite");
+  assert.equal(blocks.n.previous?.text, "Original");
+  actions.edit("n", "Again");
+  assert.equal(blocks.n.history?.[0].author, "agent");
+  assert.equal(blocks.n.history?.[1].author, "human");
+  actions.restoreRevision("n", 1);
+  assert.equal(blocks.n.heading, 1);
+  assert.equal(blocks.n.text, "Original");
+  const old = setup(tree);
+  old.actions.restore("n");
+  assert.equal(old.get().blocks.n.text, "Original");
+  assert.equal(old.get().blocks.n.history?.[0].text, "Rewrite");
+});
+
+test("opening and leaving unchanged Markdown never reinterprets it or assigns an author", () => {
+  const tree = sample();
+  tree.blocks.a.text = "## Literal markers";
+  tree.blocks.root.settings = { provider: "codex", model: "", write: false };
+  const store = setup(tree);
+  const { sent } = mirror(store);
+  for (const id of ["a", "root"]) {
+    store.actions.edit(id);
+    store.actions.edit(id, tree.blocks[id].text);
+    assert.equal(store.view().editing, null);
+  }
+  assert.equal(sent.length, 0);
+});
+
+test("a remote edit prevents replacing the range and advancing the editor", () => {
+  const tree = sample();
+  insert(tree, "note", "Second", "root", "b");
+  const store = setup(tree);
+  const { actions } = store;
+  actions.replaceSelection(["a", "b"]);
+  const remote = structuredClone(tree);
+  remote.blocks.b.text = "Changed elsewhere";
+  actions.replaceTree(remote, new Set(["b"]));
+  actions.step(false, "New text");
+  assert.equal(store.get().editing, "a");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Changed elsewhere");
+  actions.cancel();
+  assert.equal(store.get().editing, null);
+});
+
+test("multiple outline undos and redos sync as new changes and a fresh edit forks history", () => {
+  const store = setup();
+  const { actions } = store;
+  const server = mirror(store);
+  actions.edit("a", "Revised");
+  actions.add("a", "sibling");
+  const note = store.get().active;
+  actions.edit(note, "Child");
+  actions.move(note, "in");
+  actions.remove("a");
+  server.check();
+  actions.undo();
+  assert.deepEqual(store.get().blocks.a.children, [note]);
+  actions.undo();
+  assert.deepEqual(store.get().blocks.root.children, ["a", note]);
+  actions.undo();
+  assert.ok(!store.get().blocks[note]);
+  actions.undo();
+  assert.equal(store.get().blocks.a.text, "First");
+  server.check();
+  actions.redo();
+  actions.redo();
+  assert.equal(store.get().blocks[note].text, "Child");
+  actions.redo();
+  actions.redo();
+  assert.deepEqual(store.get().blocks.root.children, []);
+  actions.undo();
+  actions.edit("a", "Different");
+  actions.redo();
+  assert.equal(store.get().blocks.a.text, "Different");
+  assert.deepEqual(store.get().blocks.a.children, [note]);
+  server.check();
+  assert.equal(new Set(server.sent.map((c) => c.id)).size, server.sent.length);
+});
+
+test("cancelling a new note leaves undo on the previous edit", () => {
+  const store = setup();
+  store.actions.edit("a", "Revised");
+  store.actions.add("a", "sibling");
+  store.actions.cancel();
+  store.actions.undo();
+  assert.equal(store.get().blocks.a.text, "First");
+  store.actions.redo();
+  assert.deepEqual(store.get().blocks.root.children, ["a"]);
+});
+
+test("redo cannot delete a branch cited by another device after undo", () => {
+  const tree = sample();
+  insert(tree, "note", "Outside", "root", "b");
+  const store = setup(tree);
+  store.actions.remove("a");
+  store.actions.undo();
+  const { blocks, next } = liveView(store.get());
+  blocks.b = { ...blocks.b, sources: ["a"] };
+  store.actions.replaceTree(next, new Set(["b"]));
+  store.actions.redo();
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.deepEqual(store.get().blocks.b.sources, ["a"]);
 });

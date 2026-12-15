@@ -1,0 +1,149 @@
+// The Composer component alone. It reports intents; its parent acts on them.
+type Draft =
+    | Empty
+    | Blank
+    | Text
+
+struct State {
+    draft: Draft,
+    // Combine still has blocks to combine. Other modes need none.
+    sourced: Bool,
+    sendable: Bool,
+    options: Bool,
+    preview: Bool,
+    // The last preview state the parent was told.
+    announced: Bool,
+    submits: 0..=2,
+    cancels: 0..=2,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            draft: Empty,
+            sourced: true,
+            sendable: false,
+            options: false,
+            preview: false,
+            announced: false,
+            submits: 0,
+            cancels: 0,
+        }
+    }
+
+    action type_blank(self) -> State {
+        Self {
+            ..self,
+            draft: Blank,
+            sendable: false,
+        }
+    }
+
+    action type_text(self) -> State {
+        Self {
+            ..self,
+            draft: Text,
+            sendable: self.sourced,
+        }
+    }
+
+    action lose_sources(self) -> State {
+        require self.sourced;
+        Self {
+            ..self,
+            sourced: false,
+            sendable: false,
+        }
+    }
+
+    action submit(self) -> State {
+        require !self.sendable || self.submits < 2;
+        if self.sendable {
+            Self {
+                ..self,
+                submits: self.submits + 1,
+            }
+        } else {
+            self
+        }
+    }
+
+    // Enter or Escape during text composition.
+    action composing_key(self) -> State {
+        self
+    }
+
+    action cancel(self) -> State {
+        require self.cancels < 2;
+        Self {
+            ..self,
+            cancels: self.cancels + 1,
+        }
+    }
+
+    action toggle_options(self) -> State {
+        Self {
+            ..self,
+            options: !self.options,
+            preview: false,
+            announced: false,
+        }
+    }
+
+    action open_preview(self) -> State {
+        require self.options && !self.preview;
+        Self {
+            ..self,
+            preview: true,
+            announced: true,
+        }
+    }
+
+    action close_preview(self) -> State {
+        require self.preview;
+        Self {
+            ..self,
+            preview: false,
+            announced: false,
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.type_blank(),
+            self.type_text(),
+            self.lose_sources(),
+            self.submit(),
+            self.composing_key(),
+            self.cancel(),
+            self.toggle_options(),
+            self.open_preview(),
+            self.close_preview(),
+        }
+    }
+
+    fn consistent(self) -> Bool {
+        self.sendable == (self.draft == Text && self.sourced)
+        && self.announced == self.preview
+        && (self.preview ==> self.options)
+    }
+
+    // A submit needs a sendable draft. No intent changes the draft or restores sources.
+    fn intents(self, after: State) -> Bool {
+        after.submits >= self.submits
+        && after.cancels >= self.cancels
+        && (after.submits > self.submits ==> self.sendable && after.submits == self.submits + 1)
+        && (
+            after.submits > self.submits || after.cancels > self.cancels
+            ==> after.draft == self.draft
+        )
+        && (after.sourced ==> self.sourced)
+    }
+}
+
+model composer {
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent];
+    step_properties = [State::intents];
+}

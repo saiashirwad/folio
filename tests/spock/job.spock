@@ -1,0 +1,96 @@
+// One read-only question immediately after enqueue. Its owner stays in the tree.
+struct State {
+    claims: Int,
+    owned: Bool,
+    failed: Bool,
+    answers: Int,
+    revision: Int,
+}
+
+impl State {
+    action init() -> State {
+        State { claims: 0, owned: true, failed: false, answers: 0, revision: 2 }
+    }
+
+    action claim(self) -> State {
+        if self.owned {
+            Self {
+                ..self,
+                claims: 1,
+            }
+        } else {
+            self
+        }
+    }
+
+    action cancel(self) -> State {
+        if self.owned && self.claims == 0 {
+            Self {
+                ..self,
+                owned: false,
+                failed: true,
+                revision: self.revision + 1,
+            }
+        } else {
+            self
+        }
+    }
+
+    action recover(self) -> State {
+        if self.owned && self.claims == 1 {
+            Self {
+                ..self,
+                owned: false,
+                failed: true,
+                revision: self.revision + 1,
+            }
+        } else {
+            self
+        }
+    }
+
+    action finish(self) -> State {
+        if self.owned && self.claims == 1 {
+            Self {
+                ..self,
+                owned: false,
+                answers: self.answers + 1,
+                revision: self.revision + 1,
+            }
+        } else {
+            self
+        }
+    }
+
+    action replay(self) -> State {
+        self
+    }
+
+    action next(self) -> State {
+        any { self.claim(), self.cancel(), self.recover(), self.finish(), self.replay() }
+    }
+
+    fn consistent(self) -> Bool {
+        self.claims <= 1
+        && self.answers <= self.claims
+        && (
+            if self.owned {
+                self.revision == 2 && !self.failed && self.answers == 0
+            } else {
+                self.revision == 3
+                && (if self.failed { self.answers == 0 } else { self.answers == 1 })
+            }
+        )
+    }
+
+    fn settled(self, after: State) -> Bool {
+        self.owned || self == after
+    }
+}
+
+model one_question {
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent];
+    step_properties = [State::settled];
+}

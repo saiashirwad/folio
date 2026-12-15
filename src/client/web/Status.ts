@@ -27,6 +27,7 @@ export function Status<M>(
   const s = b.kind === "root" ? undefined : b.settings;
   if (
     !b.previous &&
+    !b.branchUndo &&
     !b.summary &&
     !b.state &&
     !b.worktree &&
@@ -48,7 +49,7 @@ export function Status<M>(
               : "working"
         ),
     !b.state &&
-      (b.previous || b.summary) &&
+      (b.previous || b.branchUndo || b.summary) &&
       act(Intent.Restore({ id: b.id })).children(
         b.summary ? "Remove summary" : "Undo rewrite"
       ),

@@ -93,6 +93,9 @@ importers:
       playwright:
         specifier: 1.66.0
         version: 1.66.0
+      spock-cli:
+        specifier: 0.17.0
+        version: 0.17.0
       typescript:
         specifier: 7.0.2
         version: 7.0.2
@@ -2058,6 +2061,11 @@ packages:
 
   space-separated-tokens@2.0.2:
     resolution: {integrity: sha512-PEGlAwrG8yXGXRjW32fGbg66JAlOAwbObuqVoJpv/mRgoWDQfgH1wDPvtzWyUSNAXBGSk8h755YDbbcEy3SH2Q==}
+
+  spock-cli@0.17.0:
+    resolution: {integrity: sha512-qAKApvrx4WZPaaNOWGI6d7JKUSEqm/0evMUNRlnPp5a7N3X0uABJyNTSL6TOiHrtqaWFbxzYY1YNvWhlmegf0Q==}
+    engines: {node: '>=18'}
+    hasBin: true
 
   string-width@7.2.0:
     resolution: {integrity: sha512-tsaTIkKW9b4N+AEj+SVA+WhJzV7/zMhcSu78mLKWSk7cXMOSHsBKFWUs0fWwq8QyK3MgJBQRX6Gbi4kYbdvGkQ==}
@@ -4068,6 +4076,8 @@ snapshots:
   source-map-js@1.3.0: {}
 
   space-separated-tokens@2.0.2: {}
+
+  spock-cli@0.17.0: {}
 
   string-width@7.2.0:
     dependencies:

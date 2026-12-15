@@ -1,0 +1,71 @@
+// Folio's address, the block its page shows and the browser history across zooms.
+// The blocks are one chain, so a block is its depth below the session.
+
+const DEPTH: Nat;
+const LIMIT: Nat;
+
+type Block = 0..DEPTH;
+
+struct State {
+    // The block the address names.
+    route: Block,
+    // The block the page shows.
+    focus: Block,
+    // History entries behind and ahead of the current one, nearest first.
+    back: Seq<Block>,
+    forward: Seq<Block>,
+}
+
+impl State {
+    action init() -> State {
+        State { route: 0, focus: 0, back: [], forward: [] }
+    }
+
+    // A zoom adds an entry and drops the ones ahead.
+    fn visit(self, to: Block) -> State {
+        Self { route: to, focus: to, back: [self.focus] ++ self.back, forward: [] }
+    }
+
+    // Bounds the model, not the browser.
+    fn room(self) -> Bool {
+        self.back.len() < LIMIT
+    }
+
+    action zoom_in(self) -> State {
+        require self.room() && self.focus + 1 < DEPTH;
+        self.visit(self.focus + 1)
+    }
+
+    action zoom_out(self) -> State {
+        require self.room() && self.focus > 0;
+        self.visit(self.focus - 1)
+    }
+
+    action back(self) -> State {
+        require self.back.len() > 0;
+        let to = self.back.head();
+        Self { route: to, focus: to, back: self.back.tail(), forward: [self.focus] ++ self.forward }
+    }
+
+    action forward(self) -> State {
+        require self.forward.len() > 0;
+        let to = self.forward.head();
+        Self { route: to, focus: to, back: [self.focus] ++ self.back, forward: self.forward.tail() }
+    }
+
+    action next(self) -> State {
+        any { self.zoom_in(), self.zoom_out(), self.back(), self.forward() }
+    }
+
+    fn address_names_shown_block(self) -> Bool {
+        self.route == self.focus
+    }
+}
+
+model navigation {
+    const DEPTH = 3;
+    const LIMIT = 3;
+    init = State::init;
+    next = State::next;
+    invariants = [State::address_names_shown_block];
+}

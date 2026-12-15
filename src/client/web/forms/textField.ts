@@ -1,6 +1,8 @@
 import { Mount } from "@effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
 
+import { placeInput } from "./selectionInput.ts";
+
 function grow(node: HTMLTextAreaElement) {
   node.style.height = "0";
   node.style.height = node.scrollHeight + "px";
@@ -35,7 +37,8 @@ export const AttachTextField = Mount.makeStream(
         );
         grow(node);
         node.focus();
-        node.setSelectionRange(node.value.length, node.value.length);
+        if (node.matches(".edit")) placeInput(node, initial.focusKey);
+        else node.setSelectionRange(node.value.length, node.value.length);
         let previous = initial;
         yield* Stream.runForEach(changes, (next) =>
           Effect.sync(() => {

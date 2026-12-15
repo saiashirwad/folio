@@ -21,6 +21,7 @@ import { Effect } from "effect";
 
 import { diff } from "../src/domain/changes.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { protocol } from "../src/domain/workspace.ts";
 import { http } from "../src/server/http.ts";
 import { createRuns } from "../src/server/runs.ts";
 import { workspace } from "../src/server/workspace.ts";
@@ -332,7 +333,7 @@ test("POST /stop answers 200 for queued and finished jobs", async (t) => {
           headers: {
             host: "folio.test",
             origin,
-            "X-Folio-Protocol": "2",
+            "X-Folio-Protocol": protocol,
             "content-type": "application/json",
           },
         },
