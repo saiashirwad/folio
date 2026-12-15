@@ -19,7 +19,6 @@ const choices = [
 export const AskOptionsProps = Schema.Struct({
   block: BlockSchema,
   focused: Schema.optional(Schema.Boolean),
-  selected: Schema.optional(Schema.Boolean),
   rows: Schema.optional(Schema.Array(Schema.String)),
   quote: Schema.optional(Schema.String),
   offset: Schema.optional(Schema.Int),
@@ -111,7 +110,7 @@ export const AskOptions = Html.component({
       $.evolve({ open: false, history: false }).emit(intent),
   },
   view: (h, model) => {
-    const { block, quote, offset, selected, focused } = h.props;
+    const { block, quote, offset, focused } = h.props;
     const { id } = block;
     const { rows } = h.props;
     const editable = block.kind === "answer" || block.kind === "note";
@@ -206,15 +205,9 @@ export const AskOptions = Html.component({
                   : undefined
               ),
             !quote && [
-              h.div.class("credit").children(provenance(block)),
+              (!focused || !!block.history?.length) && h.hr,
               !!block.history?.length &&
                 item("history", "Version history", Menu.OpenedHistory()),
-              !focused &&
-                item(
-                  "check",
-                  selected ? "Deselect" : "Select for combine",
-                  choose(Intent.Select({ id }))
-                ),
               !focused &&
                 item("trash", "Delete block", choose(Intent.Remove({ id }))),
             ]

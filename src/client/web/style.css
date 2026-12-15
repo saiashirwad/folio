@@ -1470,13 +1470,6 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   font-size: 1.1em;
 }
 
-.credit {
-  padding: 9px;
-  border-top: 1px solid var(--line);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-  color: var(--dim);
-}
 .history {
   width: min(560px, 100vw - 24px);
   max-height: 80dvh;
@@ -1582,10 +1575,13 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .pick .ask-menu svg {
   color: #c9c9ce;
 }
-.pick .ask-menu hr {
+.ask-menu hr {
   margin: 4px 8px;
   border: none;
-  border-top: 1px solid #ffffff24;
+  border-top: 1px solid var(--line);
+}
+.pick .ask-menu hr {
+  border-color: #ffffff24;
 }
 .pick .ask-menu button:is(:hover, :focus-visible) {
   background: #ffffff1f;

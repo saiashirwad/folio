@@ -24,7 +24,7 @@ Click text to edit its Markdown. Select a passage and type or paste to replace i
 
 Click away to save, or press Escape to discard a draft. Use your usual undo shortcut while typing. Once the draft is back to its saved text, another undo steps back through the outline. Unsaved typing history stays in the current page. After saving, open **… → Version history** on a block to inspect and restore earlier versions. A restore also keeps the version it replaced. Folio keeps up to 20 earlier versions per block, fewer for large blocks. History syncs with your workspace. Removing sensitive text from a block can leave it in its history.
 
-The block menu shows who wrote the current version and whether a human edited an agent response. For new agent responses, history can also show the provider and model. Older blocks use the block kind to estimate authorship. History and generation metadata stay out of prompts.
+Hover over **…** to see who wrote the current version and whether a human edited an agent response. For new agent responses, history can also show the provider and model. Older blocks use the block kind to estimate authorship. History and generation metadata stay out of prompts.
 
 Select a passage in either direction and choose **Ask** to attach a follow-up to its first block in reading order. Press Escape to clear a selection. To combine separate blocks as sources, Cmd-click each one and choose **Combine**.
 

@@ -227,7 +227,7 @@ export const Row = Html.component({
         h.div.class("tools").children(
           !p.editing &&
             AskOptions(h, {
-              props: { block: b, selected: p.selected },
+              props: { block: b },
               onEmit: ask,
             })
         )

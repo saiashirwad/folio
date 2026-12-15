@@ -857,6 +857,11 @@ const checks: Record<string, () => Promise<void>> = {
     const menu = page.locator(".ask-menu");
     await button.click();
     await menu.waitFor();
+    assert.doesNotMatch(
+      await menu.innerText(),
+      /Human|Agent|Add child|Select for combine|Deselect/
+    );
+    assert.match((await button.getAttribute("title"))!, /Agent/);
     await button.click();
     await settle(page);
     assert.equal(await menu.count(), 0, "second click left the menu open");
