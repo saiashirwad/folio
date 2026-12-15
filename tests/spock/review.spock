@@ -1,0 +1,196 @@
+// One selection spans a parent and its child. A second browser can replace the
+// child's text while the first is reviewing the two drafts. At most two writes.
+type Text =
+    | Parent
+    | Child
+    | Revised
+    | Updated
+    | Blank
+    | Remote
+
+struct State {
+    picked: Bool,
+    drafts: Seq<Text>,
+    warning: Bool,
+    enabled: Bool,
+    parent: Text,
+    child: Text,
+    older_parent: Seq<Text>,
+    older_child: Seq<Text>,
+    revision: 1..=3,
+    linked: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            picked: false,
+            drafts: [],
+            warning: false,
+            enabled: false,
+            parent: Parent,
+            child: Child,
+            older_parent: [],
+            older_child: [],
+            revision: 1,
+            linked: true,
+        }
+    }
+
+    action select(self) -> State {
+        require !self.picked && self.drafts.len() == 0 && self.parent != Blank;
+        Self {
+            ..self,
+            picked: true,
+        }
+    }
+
+    action edit(self) -> State {
+        require self.picked;
+        Self {
+            ..self,
+            picked: false,
+            drafts: [self.parent, self.child],
+            enabled: true,
+        }
+    }
+
+    action type_parent(self) -> State {
+        require self.drafts.len() == 2;
+        Self {
+            ..self,
+            drafts: [Revised, self.drafts[1]],
+        }
+    }
+
+    action clear_parent(self) -> State {
+        require self.drafts.len() == 2;
+        Self {
+            ..self,
+            drafts: [Blank, self.drafts[1]],
+        }
+    }
+
+    action type_child(self) -> State {
+        require self.drafts.len() == 2;
+        Self {
+            ..self,
+            drafts: [self.drafts[0], Updated],
+        }
+    }
+
+    action elsewhere(self) -> State {
+        require self.drafts.len() == 2 && self.revision == 1;
+        Self {
+            ..self,
+            child: Remote,
+            older_child: [self.child],
+            revision: self.revision + 1,
+            warning: true,
+            enabled: false,
+        }
+    }
+
+    fn close(self) -> State {
+        Self {
+            ..self,
+            drafts: [],
+            enabled: false,
+            warning: false,
+        }
+    }
+
+    action cancel(self) -> State {
+        require self.drafts.len() == 2;
+        self.close()
+    }
+
+    action save(self) -> State {
+        require self.drafts.len() == 2 && self.revision < 3;
+        if !self.enabled {
+            self
+        } else {
+            let p = self.drafts[0];
+            let c = self.drafts[1];
+            let closed = self.close();
+            Self {
+                ..closed,
+                parent: p,
+                child: c,
+                older_parent:
+                    if p != self.parent {
+                        [self.parent] ++ self.older_parent
+                    } else {
+                        self.older_parent
+                    },
+                older_child:
+                    if c != self.child {
+                        [self.child] ++ self.older_child
+                    } else {
+                        self.older_child
+                    },
+                revision:
+                    if p != self.parent || c != self.child {
+                        self.revision + 1
+                    } else {
+                        self.revision
+                    },
+            }
+        }
+    }
+
+    action reload(self) -> State {
+        require !self.picked && self.drafts.len() == 0;
+        self
+    }
+
+    action next(self) -> State {
+        any {
+            self.select(),
+            self.edit(),
+            self.type_parent(),
+            self.clear_parent(),
+            self.type_child(),
+            self.elsewhere(),
+            self.cancel(),
+            self.save(),
+            self.reload(),
+        }
+    }
+
+    fn consistent(self) -> Bool {
+        self.linked
+        && self.enabled == (self.drafts.len() == 2 && !self.warning)
+        && (self.warning ==> self.child == Remote && self.drafts.len() == 2)
+        && (self.picked ==> self.drafts.len() == 0)
+    }
+
+    // Saving either field publishes both drafts in a single host revision.
+    // Until a stale review closes it cannot alter either stored row.
+    fn atomic(self, after: State) -> Bool {
+        (
+            self.warning
+            ==> after.parent == self.parent
+            && after.child == self.child
+            && after.revision == self.revision
+        )
+        && (
+            after.revision > self.revision && after.child != Remote || after.parent != self.parent
+            ==> self.enabled
+            && after.revision == self.revision + 1
+            && self.drafts == [after.parent, after.child]
+        )
+        && (
+            after.parent != self.parent
+            ==> after.older_parent == [self.parent] ++ self.older_parent
+        )
+        && (after.child != self.child ==> after.older_child == [self.child] ++ self.older_child)
+    }
+}
+
+model review {
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent];
+    step_properties = [State::atomic];
+}

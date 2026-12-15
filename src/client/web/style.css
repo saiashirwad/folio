@@ -520,10 +520,7 @@ main {
 }
 .head {
   position: relative;
-  padding: 0 104px 10px var(--rail);
-}
-.head[data-kind="root"] {
-  padding-right: 40px;
+  padding: 0 40px 10px var(--rail);
 }
 .head [role="heading"] {
   margin: 0;
@@ -680,14 +677,13 @@ li.running > .kids > .guide::before {
   background: none !important;
   border: 2px solid var(--you);
 }
-.dot[data-kind="answer"] i {
+.row[data-author="agent"] > .dot i {
   border-radius: 1px;
   rotate: 45deg;
   background: color-mix(in srgb, var(--agent) 72%, var(--bg));
 }
-.row:hover > .dot[data-kind="answer"] i,
-.row.active > .dot[data-kind="answer"] i,
-.dot[data-kind="answer"]:hover i {
+.row[data-author="agent"]:is(:hover, .active) > .dot i,
+.row[data-author="agent"] > .dot:hover i {
   background: var(--agent) !important;
 }
 .row.folded > .dot i {
@@ -902,36 +898,30 @@ li.running > .kids > .guide::before {
   user-select: none;
   -webkit-user-select: none;
 }
-.page[data-selecting] .row:is(:hover, :focus-within, .active) > .tools {
-  visibility: hidden;
-  pointer-events: none;
-}
-
-/* Row tools: overlay the row's right edge, never reserve width */
+/* Keep the trigger in the gutter so it never covers the end of a line. */
 .tools {
-  position: absolute;
-  right: 2px;
-  top: 2px;
-  display: flex;
-  gap: 1px;
-  padding-left: 6px;
+  flex: none;
+  width: 26px;
   color: var(--dim);
-  background: var(--row);
-  box-shadow: -10px 0 8px -2px var(--row);
-  border-radius: 5px;
+}
+.tools .ask-options,
+.headtools .ask-options {
+  width: 26px;
+  height: 30px;
+}
+.tools .ask-options {
   opacity: 0;
   pointer-events: none;
 }
-.row:hover > .tools,
-.row:focus-within > .tools,
-.tools:has([aria-expanded="true"]) {
+.row:is(:hover, :focus-within, .active) .ask-options,
+.tools .ask-options[aria-expanded="true"] {
   opacity: 1;
   pointer-events: auto;
 }
-.tools button,
-.headtools button {
-  min-width: 25px;
-  height: 25px;
+main:has(+ .pick) .row:is(:hover, .active) .ask-options,
+.page[data-selecting] .row:is(:hover, .active) .ask-options {
+  opacity: 0;
+  pointer-events: none;
 }
 .word {
   padding: 0 8px;
@@ -939,24 +929,6 @@ li.running > .kids > .guide::before {
   font-weight: 600;
   color: var(--you);
 }
-.tools .word:hover,
-.headtools .word:hover {
-  background: var(--you-wash);
-  color: var(--you);
-}
-.check[aria-pressed="true"] {
-  background: var(--agent);
-  color: var(--bg);
-}
-.row.selected > .tools {
-  opacity: 1;
-}
-.row.selected:not(:hover):not(:focus-within)
-  > .tools:not(:has([aria-expanded="true"]))
-  > :not(.check) {
-  display: none;
-}
-
 /* Inline composer */
 .composer {
   margin: 6px 0 10px var(--fold);
@@ -1194,26 +1166,21 @@ li.running > .kids > .guide::before {
   }
 }
 
-/* Touch: no hover, so the active row carries its tools on a line below */
+/* A touch user can open the menu without entering the editor first. */
 @media (hover: none) {
   .fold {
     opacity: 1;
   }
-  .row.active {
-    flex-wrap: wrap;
-  }
-  .row.active > .tools {
-    position: static;
-    width: 100%;
+  .tools,
+  .tools .ask-options,
+  .headtools .ask-options {
+    width: 34px;
+    height: 36px;
     opacity: 1;
     pointer-events: auto;
-    box-shadow: none;
-    padding: 0 0 4px var(--rail);
   }
-  .tools button,
-  .headtools button {
-    min-width: 34px;
-    height: 32px;
+  .ask-root div.ask-menu button {
+    min-height: 44px;
   }
 }
 @media (max-width: 759px) {
@@ -1251,9 +1218,6 @@ li.running > .kids > .guide::before {
   }
   .page {
     padding: 10px 10px 45vh 4px;
-  }
-  .head {
-    padding-right: 110px;
   }
   .head [role="heading"],
   .head .edit {
@@ -1355,32 +1319,13 @@ li[data-list]:has(+ li:not([data-list])) {
   --row: var(--bg);
 }
 .row[data-kind="answer"] > :is(.fold, .dot) {
-  opacity: 0;
   margin-top: 5px;
 }
-.row[data-kind="answer"]:is(:hover, :focus-within, .folded) > :is(.fold, .dot),
-.row[data-kind="answer"].active > .dot:focus-visible {
-  opacity: 1;
+.row[data-kind="answer"]:not(:hover, :focus-within, .folded) > .fold {
+  opacity: 0;
 }
-.row[data-kind="answer"].active > .dot i {
-  height: 16px;
-  width: 2px;
-  rotate: none;
-  background: var(--agent);
-}
-main:has(.row.active) .row[data-kind="answer"].active > .dot {
-  opacity: 0.55;
-}
-.row .tools {
-  top: -22px;
-  z-index: 2;
-  box-shadow: 0 1px 4px #0001;
-}
-@media (hover: hover) {
-  .row[data-kind="answer"]:not(:hover, :focus-within, .selected)
-    .tools:not(:has([aria-expanded="true"])) {
-    visibility: hidden;
-  }
+.row[data-author="agent"]:not(:hover, :focus-within, .active) > .dot i {
+  opacity: 0.5;
 }
 .row[data-kind="question"] {
   margin-top: 7px;
@@ -1403,12 +1348,6 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .pick button + button {
   border-left: 1px solid var(--dim);
   border-radius: 0 5px 5px 0;
-}
-@media (hover: none) {
-  .row.active .tools {
-    flex-wrap: wrap;
-    box-shadow: none;
-  }
 }
 @media (max-width: 759px) {
   li[data-heading] > .row .text h2 {
@@ -1530,10 +1469,61 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   font-size: 1.1em;
 }
 
-.tools .ask-options,
-.headtools .ask-options {
-  color: var(--you);
-  margin-left: -5px;
+.credit {
+  padding: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--dim);
+}
+.history {
+  width: min(560px, 100vw - 24px);
+  max-height: 80dvh;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  overscroll-behavior: contain;
+  font:
+    15px/1.5 DM,
+    sans-serif;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.history::backdrop {
+  background: #0005;
+}
+.history header {
+  position: sticky;
+  top: 0;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 10px 14px 10px 20px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+.history section {
+  padding: 16px 20px;
+  overflow-wrap: anywhere;
+}
+.history section + section {
+  border-top: 1px solid var(--line);
+}
+.history pre {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  font: inherit;
+}
+.history small {
+  color: var(--dim);
+}
+.history button {
+  padding: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--wash);
 }
 .ask-menu {
   margin: 0;
@@ -1749,4 +1739,37 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
 .footnotes li,
 [data-footnote-ref] {
   scroll-margin-top: 60px;
+}
+
+.review-edits {
+  width: min(42rem, 94vw);
+  max-height: 85dvh;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 20px;
+  background: var(--surface);
+  color: var(--ink);
+}
+.review-edits::backdrop {
+  background: #0005;
+}
+.review-edits p {
+  color: var(--dim);
+  margin: 6px 0 12px;
+}
+.review-edits textarea {
+  width: 100%;
+  resize: vertical;
+  field-sizing: content;
+  min-height: 3em;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--bg);
+}
+.review-edits footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 16px;
+  margin-top: 10px;
 }

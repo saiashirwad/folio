@@ -10,7 +10,7 @@ import { Schema } from "effect";
 import { Conflict, diff, type Change } from "../src/domain/changes.ts";
 import { applyDelta, indexTree } from "../src/domain/indexed.ts";
 import { insert, type Block, type Tree } from "../src/domain/tree.ts";
-import { Workspace } from "../src/domain/workspace.ts";
+import { protocol, Workspace } from "../src/domain/workspace.ts";
 import { http } from "../src/server/http.ts";
 import {
   backupDatabase,
@@ -571,7 +571,14 @@ test("the old server fails closed on migrated data and reopens a legacy copy wit
     // replays to its receipt, the finished job stays finished and only the
     // one still queued runs.
     const reopened = old(back, later.change);
-    assert.deepEqual(reopened.tree, current.tree);
+    // The baseline decoder has no authorship fields. Verify the legacy view
+    // here and the complete metadata in the copy with today's decoder below.
+    const legacy = structuredClone(current.tree!);
+    for (const b of Object.values(legacy.blocks)) {
+      delete b.author;
+      delete b.generation;
+    }
+    assert.deepEqual(reopened.tree, legacy);
     assert.equal(reopened.revision, current.revision);
     assert.equal(reopened.receipt, current.revision);
     assert.equal(reopened.claimed, 1);
@@ -686,7 +693,7 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   const edit = change(first.tree!, (next) => {
     next.blocks.a.text = "Over HTTP";
   });
-  for (const version of [undefined, "1", "3"]) {
+  for (const version of [undefined, "1", "2", "4"]) {
     const refused = await post("/changes", edit, version);
     assert.equal(refused.status, 426);
     assert.equal(
@@ -701,7 +708,7 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   }
   assert.equal(store.head().revision, 1);
   // A repeated request returns its original receipt.
-  for (const version of ["2", "2"])
+  for (const version of [protocol, protocol])
     assert.deepEqual(await (await post("/changes", edit, version)).json(), {
       epoch: first.epoch,
       revision: 2,
@@ -730,18 +737,18 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   const replaced = await post(
     "/workspace",
     { revision: 2, tree: outline() },
-    "2"
+    protocol
   );
   const receipt = await replaced.json();
   assert.equal(receipt.revision, 3);
   assert.notEqual(receipt.epoch, first.epoch);
   assert.equal((await changes(2)).status, 410);
   assert.equal((await changes(3, receipt.epoch)).status, 204);
-  assert.equal((await post("/changes", edit, "2")).status, 409);
+  assert.equal((await post("/changes", edit, protocol)).status, 409);
   assert.equal(store.read().tree!.blocks.a.text, "a");
   const fresh = { ...edit, id: crypto.randomUUID() };
   for (const request of [fresh, fresh])
-    assert.deepEqual(await (await post("/changes", request, "2")).json(), {
+    assert.deepEqual(await (await post("/changes", request, protocol)).json(), {
       epoch: receipt.epoch,
       revision: 4,
     });

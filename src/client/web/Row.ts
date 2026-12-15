@@ -3,14 +3,15 @@ import { Html } from "@effect/ui/html";
 import { Context, Schema } from "effect";
 
 import { Preferences } from "../../domain/preferences.ts";
-import { isPlayground } from "../../domain/tree.ts";
+import { authorOf } from "../../domain/tree.ts";
 import { Intent } from "../state/intent.ts";
 import { line } from "./chrome/index.ts";
 import { Folio } from "./folio.ts";
+import { AskOptions } from "./forms/index.ts";
 import { flag } from "./helpers.ts";
 import { icon } from "./icons.ts";
 import { PlaygroundLinks, Theme } from "./rich/contract.ts";
-import { AskOptions, BlockRef, Editor, Prose } from "./slots.ts";
+import { BlockRef, Editor, Prose } from "./slots.ts";
 import { Status } from "./Status.ts";
 
 // Everything one row shows. The reader derives the flags, so a row is drawn
@@ -145,6 +146,7 @@ export const Row = Html.component({
         id: `folio-row-${id}`,
         "data-marker": b.marker,
         "data-block": id,
+        "data-author": authorOf(b),
         "data-kind": b.kind,
       })
       .children(
@@ -178,7 +180,9 @@ export const Row = Html.component({
               .attrs({
                 "data-kind": b.kind,
                 "aria-label": "Zoom into " + line(b, 40),
-                title: "Zoom in (⌘↵)",
+                title:
+                  (authorOf(b) === "agent" ? "Agent" : "Human") +
+                  " · Zoom in (⌘↵)",
               })
               .on("click", ask(Intent.Zoom({ id })))
               .children(h.i),
@@ -222,39 +226,11 @@ export const Row = Html.component({
             .attr("title", b.children.length + " hidden")
             .children(String(b.children.length)),
         h.div.class("tools").children(
-          h.button
-            .class("word")
-            .attrs({ "data-action": "ask", title: "Ask a follow-up (A)" })
-            .on("click", ask(Intent.Ask({ id })))
-            .children("Ask"),
-          !p.editing && AskOptions(h, ask, "row", { block: b }),
-          b.kind === "answer" &&
-            !isPlayground(b) &&
-            h.button
-              .attrs({ title: "Edit (E)", "aria-label": "Edit paragraph" })
-              .on("click", ask(Intent.Edit({ id })))
-              .children(icon(h, "pencil")),
-          h.button
-            .attrs({ "aria-label": "Add child", title: "Add child (⌘⇧↵)" })
-            .on("click", ask(Intent.Add({ id, child: true })))
-            .children(icon(h, "list-plus")),
-          h.button
-            .attrs({ "aria-label": "Add sibling", title: "Add sibling (↵)" })
-            .on("click", ask(Intent.Add({ id, child: false })))
-            .children(icon(h, "plus")),
-          h.button
-            .class("check")
-            .attrs({
-              "aria-label": "Select for combine",
-              "aria-pressed": flag(p.selected),
-              title: "Select (⌘-click)",
+          !p.editing &&
+            AskOptions(h, {
+              props: { block: b, selected: p.selected },
+              onEmit: ask,
             })
-            .on("click", ask(Intent.Select({ id })))
-            .children(icon(h, "check")),
-          h.button
-            .attrs({ "aria-label": "Delete block", title: "Delete" })
-            .on("click", ask(Intent.Remove({ id })))
-            .children(icon(h, "x"))
         )
       );
   },

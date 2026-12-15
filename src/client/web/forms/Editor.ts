@@ -3,12 +3,7 @@ import { Html, HtmlCommand } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import { isStructured } from "../../../domain/markdown.ts";
-import type { Block } from "../../../domain/tree.ts";
 import { AttachTextField } from "./textField.ts";
-
-export const editorText = (block: Block) =>
-  block.title ??
-  (block.heading ? "#".repeat(block.heading) + " " : "") + block.text;
 
 export const EditorProps = Schema.Struct({
   id: Schema.String,

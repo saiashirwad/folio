@@ -187,12 +187,7 @@ try {
     .waitFor({ timeout: 6000 });
   assert.equal(readFileSync(join(tmp, "unattended"), "utf8").trim(), "started");
   fresh.setDefaultTimeout(6500);
-  assert.equal(
-    await fresh
-      .locator(".headtools .ask-options, .headtools [data-action=ask]")
-      .count(),
-    0
-  );
+  assert.equal(await fresh.locator(".headtools [data-action=ask]").count(), 0);
   const firstAnswer = fresh.locator(".row[data-kind=answer]").first();
   const options = firstAnswer.locator(".ask-options");
   await firstAnswer.hover();
@@ -272,6 +267,7 @@ try {
   const bounds = await fresh.locator(".ask-menu").boundingBox();
   assert.ok(bounds && bounds.x >= 0 && bounds.x + bounds.width <= 360);
   await fresh.keyboard.press("ArrowDown");
+  await fresh.keyboard.press("ArrowDown");
   await fresh.keyboard.press("Enter");
   await fresh.getByText("What would change if the input doubled?").waitFor();
   await fresh.getByRole("button", { name: "Answer", exact: true }).click();
@@ -295,7 +291,7 @@ try {
   phone.setDefaultTimeout(5000);
   await phone.goto(addressBeforeClose);
   const row = phone.locator(".row[data-kind=answer]").first();
-  await row.locator(".text").tap();
+  // Touch users can ask without first opening the editor.
   await row.locator(".ask-options").tap();
   await phone.touchscreen.tap(2, 2);
   await phone.locator(".ask-menu").waitFor({ state: "hidden" });

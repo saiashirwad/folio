@@ -12,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 
 import { diff } from "../src/domain/changes.ts";
 import { insert, type Tree } from "../src/domain/tree.ts";
+import { protocol } from "../src/domain/workspace.ts";
 import { ProjectInUse, workspace } from "../src/server/workspace.ts";
 
 const interrupted = /Host restarted\. Retry to run again\./;
@@ -197,7 +198,7 @@ echo '{"type":"item.completed","item":{"type":"agent_message","phase":"final_ans
           method: "POST",
           headers: {
             origin,
-            "X-Folio-Protocol": "2",
+            "X-Folio-Protocol": protocol,
             "content-type": "application/json",
           },
           body: JSON.stringify(body),

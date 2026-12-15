@@ -286,7 +286,7 @@ test("Ask options forward the selected activity and close", () =>
       yield* play.expect(Locator.className("ask-menu")).toBeAbsent();
       assert.deepEqual(play.root.emitted, [
         {
-          _tag: "RequestedExplore",
+          _tag: "Explore",
           id: "a",
           quote: "this passage",
           activity: "brainstorm",
@@ -307,7 +307,7 @@ test("Ask options preserve the exact passage and its offset for a rewrite", () =
       yield* play.click(button(/^Rewrite/));
       assert.deepEqual(play.root.emitted, [
         {
-          _tag: "RequestedRewrite",
+          _tag: "Rewrite",
           id: "a",
           mode: "rewrite",
           quote: "this passage",
@@ -321,7 +321,7 @@ test("Ask options offer only edits valid for the selected block or passage", () 
   run(
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(AskOptions, { block });
-      yield* play.click(button("Ask options"));
+      yield* play.click(button("Block actions"));
       const check = (rewrite: boolean, summarize: boolean) =>
         Effect.gen(function* () {
           yield* play.expect(button(/^Rewrite/)).toHaveCount(Number(rewrite));

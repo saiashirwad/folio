@@ -1,6 +1,7 @@
 import { Mount } from "@effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
 
+import { directEdit, type Drafts } from "./directEdit.ts";
 import { Folio } from "./folio.ts";
 import { control } from "./helpers.ts";
 
@@ -127,7 +128,7 @@ export const TrackReader = Mount.makeStream(
   "TrackReader",
   {},
   (node: HTMLElement) =>
-    Stream.callback<Pick | null, never, Folio>(
+    Stream.callback<Pick | null | { drafts: Drafts }, never, Folio>(
       Effect.fnUntraced(function* (queue) {
         const store = yield* Folio;
         const { actions } = store;
@@ -156,23 +157,18 @@ export const TrackReader = Mount.makeStream(
                 )
               )
           );
+        const edit = directEdit(node, store, (drafts) =>
+          Queue.offerUnsafe(queue, { drafts })
+        );
+        yield* listen(document, "click", edit.click, true);
+        yield* listen(document, "keydown", edit.key);
+        yield* listen(document, "paste", edit.paste);
         yield* listen(node, "click", (e) => {
           const id = row(e)?.dataset.block;
           if (!id || control(e.target)) return;
           if (!modified(e) && getSelection()?.isCollapsed === false) return;
           if (modified(e)) actions.select(id);
           else if (store.view().active !== id) actions.activate(id);
-        });
-        yield* listen(node, "dblclick", (e) => {
-          const target = e.target;
-          if (!(target instanceof Element) || control(target)) return;
-          const head = target.closest<HTMLElement>(".head[data-focus]");
-          const id =
-            head?.dataset.focus ??
-            (row(e)?.dataset.kind === "answer"
-              ? undefined
-              : row(e)?.dataset.block);
-          if (id) actions.edit(id);
         });
         let shown = false;
         const pick = (next: Pick | null) => {

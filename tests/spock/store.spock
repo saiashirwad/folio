@@ -101,6 +101,14 @@ impl State {
         }
     }
 
+    action untouched_blur(self) -> State {
+        require self.editing;
+        Self {
+            ..self,
+            editing: false,
+        }
+    }
+
     // A new follow-up replaces the editor and any earlier composer.
     action ask(self) -> State {
         require self.there && !self.folded;
@@ -192,6 +200,7 @@ impl State {
             self.select(),
             self.edit(),
             self.commit(),
+            self.untouched_blur(),
             self.ask(),
             self.type_text(),
             self.allow_write(),

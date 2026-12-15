@@ -98,6 +98,7 @@ try {
   ]) {
     const r = row(text);
     await r.hover();
+    await r.locator(".ask-options").click();
     await r.locator('[data-action="ask"]').click();
     const box = p.locator("textarea").last();
     await box.fill(q);
@@ -230,11 +231,10 @@ try {
     });
   }
   await highlight();
-  await p.getByRole("button", { name: "Start outline" }).click();
+  await p.locator('[data-action="edit-quote"]').click();
   await p.getByLabel("Edit block").fill("Local flavors to try");
-  await p.getByLabel("Edit block").press("Enter");
   await p.getByLabel("Edit block").press("Escape");
-  await row("Local flavors to try").waitFor();
+  await row("Try a local flavor").waitFor();
   await highlight();
   await p.locator('[data-action="ask-quote"]').click();
   await p.locator(".composer textarea").fill("How do I test that?");
@@ -301,7 +301,7 @@ try {
   );
   const codeRow = row("console.log(a)");
   await codeRow.hover();
-  await codeRow.getByRole("button", { name: "Edit paragraph" }).click();
+  await codeRow.locator(".text pre").first().click();
   const editor = p.getByLabel("Edit block");
   await editor.press("ArrowUp");
   await editor.press("Enter");

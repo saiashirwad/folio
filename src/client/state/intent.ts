@@ -26,18 +26,15 @@ export const Intent = UiSchema.TaggedEnum({
   },
   Toggle: { id },
   Activate: { id },
-  Cursor: { id },
   Select: { id },
-  ClearSelection: {},
-  Edit: { id },
+  EditMany: { edits: Schema.Array(Schema.Struct({ id, text: Schema.String })) },
   // Commits an edit, then optionally adds a sibling or moves the block.
   Commit: {
     id,
     text: Schema.String,
     next: Schema.optional(Schema.Literals(["sibling", "in", "out"])),
   },
-  Add: { id, child: Schema.Boolean, quote },
-  Move: { id, dir: Schema.Literals(["up", "down", "in", "out"]) },
+  Add: { id, child: Schema.Boolean },
   Remove: { id },
   Ask: { id, quote, playground: Schema.optional(Playground) },
   Rewrite: {
@@ -47,6 +44,7 @@ export const Intent = UiSchema.TaggedEnum({
     offset: Schema.optional(Schema.Finite),
   },
   Restore: { id },
+  RestoreRevision: { id, index: Schema.Int },
   OmitSnapshot: {},
   Explore: { id, activity: Activity, quote },
   // `draft` is the composer's own text, set before it is sent.
@@ -80,21 +78,19 @@ export const perform = (actions: Actions, intent: Intent) =>
     },
     Toggle: ({ id: k }) => actions.toggle(k),
     Activate: ({ id: k }) => actions.activate(k),
-    Cursor: ({ id: k }) => actions.cursor(k),
     Select: ({ id: k }) => actions.select(k),
-    ClearSelection: () => actions.clearSelection(),
-    Edit: ({ id: k }) => actions.edit(k),
+    EditMany: ({ edits }) => actions.editMany(edits),
     Commit: ({ id: k, text, next }) => {
       actions.edit(k, text);
       if (next === "sibling") actions.add(k, false);
       else if (next) actions.move(k, next);
     },
-    Add: (a) => actions.add(a.id, a.child, a.quote),
-    Move: (a) => actions.move(a.id, a.dir),
+    Add: (a) => actions.add(a.id, a.child),
     Remove: ({ id: k }) => actions.remove(k),
     Ask: (a) => actions.ask(a.id, a.quote, a.playground),
     Rewrite: (a) => actions.rewrite(a.id, a.mode, a.quote, a.offset),
     Restore: ({ id: k }) => actions.restore(k),
+    RestoreRevision: (a) => actions.restoreRevision(a.id, a.index),
     OmitSnapshot: () => actions.omitSnapshot(),
     Explore: (a) => actions.explore(a.id, a.activity, a.quote),
     Submit: ({ activity, draft }) => {

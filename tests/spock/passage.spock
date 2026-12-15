@@ -1,0 +1,190 @@
+// A rendered answer repeats a bold word. Only its second occurrence changes.
+// Value represents the entire Markdown string, not just the replacement.
+type Value =
+    | Original
+    | Typed
+    | Pasted
+
+type Mode =
+    | Reading
+    | Picked
+    | Editing
+    | Inspecting
+
+struct State {
+    mode: Mode,
+    shown: Value,
+    // The browser selected exactly the second word in the source editor.
+    targeted: Bool,
+    agent: Bool,
+    // The actual host, independent of the optimistic view.
+    saved: Value,
+    older: Seq<Value>,
+    // Current first, then prior versions as displayed by the history dialog.
+    versions: Seq<Value>,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            mode: Reading,
+            shown: Original,
+            targeted: false,
+            agent: true,
+            saved: Original,
+            older: [],
+            versions: [],
+        }
+    }
+
+    action select_word(self) -> State {
+        require self.mode == Reading;
+        Self {
+            ..self,
+            mode: Picked,
+        }
+    }
+
+    action edit(self) -> State {
+        require self.mode == Picked;
+        Self {
+            ..self,
+            mode: Editing,
+            targeted: true,
+        }
+    }
+
+    action click(self) -> State {
+        require self.mode == Reading;
+        Self {
+            ..self,
+            mode: Editing,
+        }
+    }
+
+    fn can_replace(self) -> Bool {
+        self.mode == Picked || (self.mode == Editing && self.targeted)
+    }
+
+    action type_over(self) -> State {
+        require self.can_replace() && self.saved != Typed;
+        Self {
+            ..self,
+            mode: Editing,
+            shown: Typed,
+            targeted: false,
+        }
+    }
+
+    action paste(self) -> State {
+        require self.mode == Picked && self.saved != Pasted;
+        Self {
+            ..self,
+            mode: Editing,
+            shown: Pasted,
+            targeted: false,
+        }
+    }
+
+    action native_undo(self) -> State {
+        require self.mode == Editing && self.shown != self.saved;
+        Self {
+            ..self,
+            shown: self.saved,
+            targeted: true,
+        }
+    }
+
+    action cancel(self) -> State {
+        require self.mode == Editing;
+        Self {
+            ..self,
+            mode: Reading,
+            shown: self.saved,
+            targeted: false,
+        }
+    }
+
+    fn save(self, value: Value) -> State {
+        Self {
+            mode: Reading,
+            shown: value,
+            targeted: false,
+            agent: value == Original,
+            saved: value,
+            older: if value == self.saved { self.older } else { [self.saved] ++ self.older },
+            versions: [],
+        }
+    }
+
+    action blur(self) -> State {
+        require self.mode == Editing && self.older.len() < 3;
+        self.save(self.shown)
+    }
+
+    action inspect(self) -> State {
+        require self.mode == Reading && self.older.len() > 0;
+        Self {
+            ..self,
+            mode: Inspecting,
+            versions: [self.saved] ++ self.older,
+        }
+    }
+
+    action restore(self) -> State {
+        require self.mode == Inspecting && self.older.len() < 3;
+        self.save(self.older.head())
+    }
+
+    action reload(self) -> State {
+        require self.mode == Reading || self.mode == Inspecting;
+        Self {
+            ..self,
+            mode: Reading,
+            versions: [],
+        }
+    }
+
+    action next(self) -> State {
+        any {
+            self.select_word(),
+            self.edit(),
+            self.click(),
+            self.type_over(),
+            self.paste(),
+            self.native_undo(),
+            self.cancel(),
+            self.blur(),
+            self.inspect(),
+            self.restore(),
+            self.reload(),
+        }
+    }
+
+    fn consistent(self) -> Bool {
+        (self.mode == Editing || self.shown == self.saved)
+        && (self.targeted ==> self.mode == Editing && self.shown == self.saved)
+        && self.agent == (self.saved == Original)
+        && (self.mode == Inspecting ==> self.versions == [self.saved] ++ self.older)
+    }
+
+    fn retains_source(self, after: State) -> Bool {
+        if self.saved == after.saved {
+            self.older == after.older
+        } else {
+            after.mode == Reading
+            && after.older == [self.saved] ++ self.older
+            && (
+                self.mode == Editing && after.saved == self.shown
+                || self.mode == Inspecting && after.saved == self.older.head()
+            )
+        }
+    }
+}
+
+model passage {
+    init = State::init;
+    next = State::next;
+    invariants = [State::consistent];
+    step_properties = [State::retains_source];
+}

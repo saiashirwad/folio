@@ -2,13 +2,14 @@ import { Effect } from "effect";
 
 import type { Change } from "../../domain/changes.ts";
 import { addExample, type Example } from "../../domain/example.ts";
+import { revise, versions } from "../../domain/history.ts";
 import {
   applyDelta,
   indexTree,
   neighbor,
   visibleCursor,
 } from "../../domain/indexed.ts";
-import { setText } from "../../domain/markdown.ts";
+import { blockText, editorText } from "../../domain/markdown.ts";
 import { defaults, type Preferences } from "../../domain/preferences.ts";
 import { activities, type Activity } from "../../domain/prompt.ts";
 import {
@@ -66,7 +67,8 @@ export type Actions = {
   clearSelection(): void;
   // edit(id) starts editing, edit(id, text) commits.
   edit(id: string, text?: string): void;
-  add(id: string, child: boolean, quote?: string): void;
+  editMany(edits: readonly { id: string; text: string }[]): void;
+  add(id: string, child: boolean): void;
   move(id: string, dir: Direction): void;
   remove(id: string): void;
   ask(id: string, quote?: string, playground?: Playground): void;
@@ -77,6 +79,7 @@ export type Actions = {
     offset?: number
   ): void;
   restore(id: string): void;
+  restoreRevision(id: string, index: number): void;
   omitSnapshot(): void;
   explore(id: string, activity: Activity, quote?: string): void;
   submit(activity?: Activity): void;
@@ -157,6 +160,8 @@ export function createStore(
   let depth = 0;
   let dirty = false;
   let edited: Edited | undefined;
+  // The textarea keeps its own draft while sync may replace the block.
+  let openedText: string | undefined;
   const listeners = new Set<() => void>();
   // A cursor move changes at most two mounted rows.
   const cursors = new Map<string, () => void>();
@@ -171,6 +176,10 @@ export function createStore(
   function set(patch: Partial<Fields>) {
     for (const key of Object.keys(patch) as (keyof Fields)[]) {
       if (fields[key] === patch[key]) continue;
+      if (key === "editing") {
+        const block = patch.editing && tree.blocks[patch.editing];
+        openedText = block ? editorText(block) : undefined;
+      }
       Object.assign(fields, { [key]: patch[key] });
       touched(inView.has(key));
     }
@@ -230,7 +239,8 @@ export function createStore(
   function cancel() {
     const { editing } = fields;
     const b = editing ? tree.blocks[editing] : undefined;
-    if (editing && !b?.text && !b?.children.length) actions.remove(editing);
+    if (editing && !b?.text && !b?.children.length && !b?.history?.length)
+      actions.remove(editing);
     set({ editing: null });
     closeComposer();
   }
@@ -348,19 +358,40 @@ export function createStore(
         set({ editing: id });
         return;
       }
-      if (tree.blocks[id])
-        change((t) => {
+      // Leaving an untouched editor must not write an old version over a
+      // concurrent edit, even when the two devices never went offline.
+      if (fields.editing === id && openedText === text) {
+        set({ editing: null });
+        return;
+      }
+      actions.editMany([{ id, text }]);
+    },
+    editMany(edits) {
+      // Do not partially replace a selection if a remote deletion got here first.
+      if (edits.some(({ id }) => !Object.hasOwn(tree.blocks, id))) {
+        ports.alert("The selection has changed. Select the text again.");
+        return;
+      }
+      change((t) => {
+        for (const { id, text } of edits) {
+          // A click followed by blur leaves even legacy Markdown untouched.
+          if (editorText(t.get(id)!) === text) continue;
           const b = t.edit(id);
           if (b.kind === "root" && (b.settings || b.title)) {
-            if (text.trim()) b.title = text.trim().replace(/\s+/g, " ");
-            return;
-          }
-          delete b.previous;
-          if (text.trim()) setText(b, text.trim());
-        });
+            const title = text.trim().replace(/\s+/g, " ");
+            if (title)
+              revise(b, {
+                text: b.text,
+                heading: b.heading,
+                title,
+                author: "human",
+              });
+          } else revise(b, { ...blockText(text), author: "human" });
+        }
+      });
       set({ editing: null });
     },
-    add(id, child, quote) {
+    add(id, child) {
       if (!Object.hasOwn(tree.blocks, id)) return;
       const siblingParent = id === fields.focus ? id : index.parent.get(id);
       if (!siblingParent) return;
@@ -369,16 +400,10 @@ export function createStore(
       change((t) => {
         const parent = t.edit(p);
         parent.collapsed = false;
-        const note = t.insert("note", "", p, k);
-        if (quote) note.quote = quote;
-        // insert appends. A quoted child goes first, a sibling follows its target.
-        if (p !== id || quote) {
+        t.insert("note", "", p, k);
+        if (p !== id) {
           parent.children.pop();
-          parent.children.splice(
-            p === id ? 0 : parent.children.indexOf(id) + 1,
-            0,
-            k
-          );
+          parent.children.splice(parent.children.indexOf(id) + 1, 0, k);
         }
       });
       cursor(k);
@@ -397,7 +422,7 @@ export function createStore(
         return;
       }
       if (
-        tree.blocks[id].text &&
+        (tree.blocks[id].text || tree.blocks[id].history?.length) &&
         !ports.confirm("Delete this block and its descendants?")
       )
         return;
@@ -431,10 +456,17 @@ export function createStore(
           delete current.summary;
           current.collapsed = false;
         } else if (current.previous) {
-          current.text = current.previous.text;
-          current.heading = current.previous.heading;
+          revise(current, versions(current)[0], true);
           delete current.previous;
         }
+      });
+    },
+    restoreRevision(id, at) {
+      const b = tree.blocks[id];
+      const version = b?.history?.[at];
+      if (!version || b.state === "running" || fields.editing === id) return;
+      change((t) => {
+        revise(t.edit(id), version, true);
       });
     },
     rewrite(id, mode, quote, offset) {

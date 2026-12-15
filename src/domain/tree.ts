@@ -4,6 +4,10 @@ export type Block = Mutable<typeof BlockSchema.Type>;
 export type Tree = Mutable<Omit<typeof TreeSchema.Type, "blocks">> & {
   blocks: Record<string, Block>;
 };
+// A pre-history answer came from a run, as did a rewrite awaiting undo.
+export function authorOf(b: Block) {
+  return b.author ?? (b.kind === "answer" || b.previous ? "agent" : "human");
+}
 export function runSettings(b: Block) {
   return b.rewrite
     ? { provider: b.rewrite.provider, model: b.rewrite.model, write: false }

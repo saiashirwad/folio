@@ -187,9 +187,7 @@ test("the reader follows the store and draws only the rows that changed", () => 
       yield* play.click(Locator.inside(row("a"), Locator.className("fold")));
       assert.equal(store.get().blocks.a.collapsed, true);
       yield* play.expect(row("a1")).toBeAbsent();
-      yield* play.click(
-        Locator.inside(row("b"), Locator.attr("title", "Zoom in (⌘↵)"))
-      );
+      yield* play.click(Locator.inside(row("b"), Locator.className("dot")));
       assert.equal(store.get().focus, "b");
       yield* play.expect(Locator.className("head")).toHaveText(/Second/);
       yield* play.expect(row("c")).toBeAbsent();
@@ -339,14 +337,26 @@ test("the frame, the forms and the theme are wired to the store", () => {
       yield* play.expect(layout).toHaveAttribute("disabled", false);
 
       // Ask options: a rewrite opens the composer on its block.
-      yield* play.click(Locator.inside(row("b"), button("Ask options")));
+      yield* play.click(Locator.inside(row("b"), button("Block actions")));
       yield* play.click(Locator.inside(row("b"), button(/^Rewrite…/)));
       assert.equal(state().composer?.rewrite?.source, "Second, revised");
       yield* play.expect(field("Rewrite block")).toExist();
       yield* play.click(button("Cancel"));
       assert.equal(state().composer, null);
 
+      // Restore a previous version, then inspect the revision created by restoring it.
+      yield* play.click(Locator.inside(row("b"), button("Block actions")));
+      yield* play.click(button("Version history"));
+      yield* play
+        .expect(Locator.className("history"))
+        .toHaveText(/Second, revised/);
+      yield* play.click(button("Restore version"));
+      assert.equal(state().blocks.b.text, "Second");
+      assert.equal(state().blocks.b.history?.[0].text, "Second, revised");
+      yield* play.expect(Locator.className("history")).toBeAbsent();
+
       // Composer: draft, request options and submit.
+      yield* play.click(Locator.inside(row("a"), button("Block actions")));
       yield* play.click(
         Locator.inside(row("a"), Locator.attr("data-action", "ask"))
       );

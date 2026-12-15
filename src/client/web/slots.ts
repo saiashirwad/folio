@@ -2,15 +2,11 @@ import type { Html } from "@effect/ui/html";
 import { Schema } from "effect";
 
 import type { Example } from "../../domain/example.ts";
+import { editorText } from "../../domain/markdown.ts";
 import type { Block } from "../../domain/tree.ts";
 import { Intent } from "../state/intent.ts";
 import type { State, View } from "../state/model.ts";
-import {
-  AskOptions as AskOptionsForm,
-  Editor as EditorForm,
-  editorText,
-  type AskOptionsProps,
-} from "./forms/index.ts";
+import { Editor as EditorForm } from "./forms/index.ts";
 import type { RichProps } from "./rich/contract.ts";
 import { Rich } from "./rich/rich.ts";
 
@@ -65,23 +61,5 @@ export const Editor = <M>(
       RequestedRemove: ({ id }) => on(Intent.Remove({ id })),
       // The draft stays in the editor until it is committed.
       UpdatedDraft: () => undefined,
-    },
-  });
-
-// The quick requests for one block, or for a passage of it.
-export const AskOptions = <M>(
-  h: Html.H<M>,
-  on: (intent: Intent) => M,
-  key: string,
-  props: AskOptionsProps
-) =>
-  AskOptionsForm(h, {
-    key,
-    props,
-    onEmit: {
-      RequestedExplore: ({ id, activity, quote }) =>
-        on(Intent.Explore({ id, activity, quote })),
-      RequestedRewrite: ({ id, mode, quote, offset }) =>
-        on(Intent.Rewrite({ id, mode, quote, offset })),
     },
   });

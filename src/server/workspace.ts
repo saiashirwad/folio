@@ -314,17 +314,17 @@ export function workspace(
     { staged }: Tx,
     id: string,
     status: "queued" | "running",
-    change: (b: Block, branch: Tree) => void
+    change: (b: Block, branch: Tree, request: unknown) => void
   ) {
     const job = db
-      .prepare("SELECT block FROM jobs WHERE id=? AND status=?")
+      .prepare("SELECT block,request FROM jobs WHERE id=? AND status=?")
       .get(id, status);
     if (!job) return false;
     const owner = staged?.get(String(job.block));
     if (staged && owner?.runId === id) {
       const b = structuredClone(owner);
       const branch: Tree = { roots: [], blocks: { [b.id]: b } };
-      change(b, branch);
+      change(b, branch, job.request);
       for (const block of Object.values(branch.blocks)) staged.put(block);
       staged.seal();
     }
@@ -336,7 +336,7 @@ export function workspace(
     status: "queued" | "running",
     result: Answer | { error: string; worktree?: string }
   ) {
-    const found = update(tx, id, status, (b, branch) => {
+    const found = update(tx, id, status, (b, branch, request) => {
       delete b.runId;
       if ("error" in result) {
         b.state = "error";
@@ -355,7 +355,21 @@ export function workspace(
         delete b.state;
         delete b.error;
         if (!b.rewrite) b.worktree = result.worktree;
-        finishAnswer(branch, b.id, result.text, id);
+        // Keep the resolved model that actually ran, without retaining the prompt.
+        const job = decodeJob(request);
+        finishAnswer(
+          branch,
+          b.id,
+          result.text,
+          id,
+          Result.isSuccess(job)
+            ? {
+                runId: id,
+                provider: job.success.provider,
+                model: job.success.model,
+              }
+            : undefined
+        );
       }
     });
     if (found)

@@ -8,7 +8,7 @@ import { editor } from "./editor.ts";
 import { follower } from "./follower.ts";
 import { job } from "./job.ts";
 import { outline } from "./outline.ts";
-import { store } from "./store.ts";
+import { history, store } from "./store.ts";
 import { sync } from "./sync.ts";
 import { live, type Spock, type Trace, verify } from "./verify.ts";
 
@@ -18,6 +18,9 @@ function run(program: Effect.Effect<void, unknown, Spock>) {
 
 await test("project store repairs references after branch removal", () =>
   run(verify("tests/spock/store.spock", store)));
+
+await test("edit history distinguishes restored and retyped content", () =>
+  run(verify("tests/spock/history.spock", history)));
 
 await test("Editor commit, cancellation and blur", () =>
   run(verify("tests/spock/editor.spock", editor)));

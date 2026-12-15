@@ -149,7 +149,7 @@ const indexed = (page: Page, key: string) =>
 async function edit(page: Page, from: string, to: string) {
   const block = page.locator("[data-block]").filter({ hasText: from }).first();
   await block.hover();
-  await block.getByRole("button", { name: "Edit paragraph" }).click();
+  await block.locator(".text").click();
   const box = page.getByLabel("Edit block");
   await box.fill(to);
   await box.blur();
@@ -357,7 +357,7 @@ await test("a remote fold waits for the open editor to finish", async (t) => {
   await f.open();
   const block = f.page.locator('[data-block="leaf"]');
   await block.hover();
-  await block.getByRole("button", { name: "Edit paragraph" }).click();
+  await block.locator(".text").click();
   const field = f.page.getByLabel("Edit block");
   await field.fill("Local draft");
   const next = structuredClone(start);

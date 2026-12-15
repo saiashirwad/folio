@@ -18,11 +18,17 @@ Open any sidebar **Example** to add an editable session. Try the queue simulator
 
 Use the reply layout selector to compare **Steps** (up to three indents), **Flat** (full width with depth labels) and **Focus** (one exchange with links to the parent and follow-ups).
 
-Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or double-click the title to rename it. Search matches both. Use system dictation in text fields.
+Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or click the title to rename it. Search matches both. Use system dictation in text fields.
 
-Drag in either direction across paragraphs, nested blocks or code, then choose **Ask** or **Start outline**. The new question or note attaches to the first selected block in reading order. A note makes no model call. Press Escape to clear a selection. To combine separate blocks as sources, Cmd-click each one and choose **Combine**.
+Click text to edit its Markdown. Drag across a passage and type or paste to replace it, or choose **Edit** to inspect the selected source first. If the selection cuts through Markdown syntax or rendered math, edit the source manually. Across blocks, review each field and choose **Save changes**. Blocks keep their children even when you clear their text.
 
-Open the arrow beside **Ask** on a block or highlighted passage. These actions run read-only and survive a reload.
+Click away to save, or press Escape to discard a draft. Use your usual undo shortcut while typing. After saving, open **… → Version history** on a block to inspect and restore earlier versions. A restore also keeps the version it replaced. Folio keeps up to 20 earlier versions per block, fewer for large blocks. History syncs with your workspace. Removing sensitive text from a block can leave it in its history.
+
+The block menu shows who wrote the current version and whether a human edited an agent response. For new agent responses, history can also show the provider and model. Older blocks use the block kind to estimate authorship. History and generation metadata stay out of prompts.
+
+Select a passage in either direction and choose **Ask** to attach a follow-up to its first block in reading order. Press Escape to clear a selection. To combine separate blocks as sources, Cmd-click each one and choose **Combine**.
+
+Open the arrow beside **Ask** on a selection or the **…** menu on a block. These agent actions run read-only and survive a reload.
 
 - **Rewrite…** opens a custom prompt for a selected passage within one block, or for an entire answer or note. Try “Turn this into a Mermaid sequence diagram.” Use **Undo rewrite** to restore the previous version. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
 - **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open.

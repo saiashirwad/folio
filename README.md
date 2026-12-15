@@ -77,7 +77,7 @@ By default, agents work in the Folio checkout. To use another project, run `bun 
 ## Try it in a minute
 
 1. Open **When will the queue drain?** under **Examples**. Move the worker slider and watch the estimate change.
-2. Select a sentence and choose **Start outline** to add a thought. With an agent connected, choose **Ask** to explore the passage.
+2. Click a paragraph to edit it, or select a sentence and type to replace it. Choose **Ask** on the selection to explore it with an agent.
 3. Click a block’s dot to zoom in. **Copy link** saves its address. Use Back to return to the surrounding discussion.
 
 For a deeper example, open **Should we split the service?** and compare **Steps**, **Flat** and **Focus** under **When to split**.

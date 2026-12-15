@@ -10,6 +10,7 @@ import {
   type EditorProps,
 } from "../../src/client/web/forms/index.ts";
 import { AttachTextField } from "../../src/client/web/forms/textField.ts";
+import { Spock } from "./verify.ts";
 
 const input = Locator.tag("textarea");
 const fence = "```\nx";
@@ -209,4 +210,47 @@ const trace = ([name, props, steps]: Case) =>
     Effect.provide(Layer.merge(TestHost.layer(), TestAnimationFrames.layer))
   );
 
-export const editor = Effect.forEach(cases, trace);
+// Replay only the generated inputs. In particular the component decides
+// whether each key is handled and what the next draft and report contain.
+const gestures = {
+  type_empty: type(""),
+  type_text: type("Another paragraph"),
+  type_code: type(fence),
+  type_blank: type("   "),
+  enter: (play) =>
+    (observe(play).draft === "Code" ? unhandled : key)("Enter")(play),
+  mod_enter: (play) =>
+    (observe(play).draft === "Code" ? key : unhandled)("Enter", { meta: true })(
+      play
+    ),
+  tab: key("Tab", { selectionStart: 0, selectionEnd: 0 }),
+  shift_tab: key("Tab", { shift: true }),
+  escape: key("Escape"),
+  backspace: (play) =>
+    (observe(play).draft === "Empty" ? key : unhandled)("Backspace")(play),
+  composing_key: unhandled("Enter", { composing: true }),
+  blur_away: blur(false),
+  blur_window: blur(true),
+  before_paint: frame,
+  paint,
+} satisfies Record<string, Step[1]>;
+
+export const editor = Effect.gen(function* () {
+  const spock = yield* Spock;
+  const schedules = yield* spock.generate(
+    "tests/spock/editor.spock",
+    Object.keys(gestures) as (keyof typeof gestures)[]
+  );
+  const samples = yield* Effect.forEach(cases, trace);
+  for (const [name, actions] of schedules) {
+    // The shortest witnesses begin with a blank, untitled block.
+    samples.push(
+      yield* trace([
+        "generated " + name,
+        empty,
+        actions.map((action) => [action, gestures[action]]),
+      ])
+    );
+  }
+  return samples;
+});

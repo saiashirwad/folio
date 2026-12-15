@@ -238,15 +238,15 @@ try {
   await p.getByRole("button", { name: "Link copied" }).waitFor();
   assert.equal(await p.evaluate(() => navigator.clipboard.readText()), p.url());
 
-  // Editing a real note by double-click, then leaving the field.
+  // Editing a real note by click, then leaving the field.
   const paragraph = p.locator('[data-block="s8p4"] .text');
-  await paragraph.dblclick();
+  await paragraph.click();
   const editor = p.getByLabel("Edit block");
   await editor.fill("Discarded");
   await editor.press("Escape");
   await paragraph.waitFor();
   assert.match(await paragraph.innerText(), /Paragraph 4 of section 8/);
-  await paragraph.dblclick();
+  await paragraph.click();
   await editor.fill("Committed on blur");
   await p.locator("main").click({ position: { x: 5, y: 400 } });
   await paragraph.getByText("Committed on blur").waitFor();

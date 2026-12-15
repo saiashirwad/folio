@@ -1,0 +1,217 @@
+// One existing paragraph and a note created with Enter. The stored text and
+// placement come from SQLite. Only the focused textarea holds the draft.
+type Text =
+    | Missing
+    | Blank
+    | Seed
+    | Note
+    | Edited
+
+type Editor =
+    | Closed
+    | First
+    | Second
+
+struct State {
+    first: Text,
+    second: Text,
+    nested: Bool,
+    history: Bool,
+    editor: Editor,
+    draft: Text,
+    focused: Bool,
+}
+
+impl State {
+    action init() -> State {
+        State {
+            first: Seed,
+            second: Missing,
+            nested: false,
+            history: false,
+            editor: Closed,
+            draft: Missing,
+            focused: false,
+        }
+    }
+
+    fn open(self, row: Editor, draft: Text) -> State {
+        Self {
+            ..self,
+            editor: row,
+            draft: draft,
+            focused: true,
+        }
+    }
+
+    fn close(self) -> State {
+        Self {
+            ..self,
+            editor: Closed,
+            draft: Missing,
+            focused: false,
+        }
+    }
+
+    fn commit(self) -> State {
+        Self {
+            ..self.close(),
+            first: if self.editor == First { self.draft } else { self.first },
+            second: if self.editor == Second { self.draft } else { self.second },
+            history:
+                self.history
+                || (self.editor == Second && self.second != Blank && self.second != self.draft),
+        }
+    }
+
+    fn remove(self) -> State {
+        Self {
+            ..self.close(),
+            second: Missing,
+            nested: false,
+            history: false,
+        }
+    }
+
+    action click_first(self) -> State {
+        require self.editor != First && self.draft != Blank;
+        self.commit().open(First, self.first)
+    }
+
+    action click_second(self) -> State {
+        require self.editor != Second && self.second != Missing;
+        self.commit().open(Second, self.second)
+    }
+
+    action edit(self) -> State {
+        require self.editor != Closed;
+        Self {
+            ..self,
+            draft: Edited,
+        }
+    }
+
+    action write(self) -> State {
+        require self.editor == Second;
+        Self {
+            ..self,
+            draft: Note,
+        }
+    }
+
+    action clear(self) -> State {
+        require self.editor == Second;
+        Self {
+            ..self,
+            draft: Blank,
+        }
+    }
+
+    action enter(self) -> State {
+        require self.editor == First && self.second == Missing;
+        Self {
+            ..self.open(Second, Blank),
+            first: self.draft,
+            second: Blank,
+        }
+    }
+
+    action tab(self) -> State {
+        require self.editor == Second && self.draft != Blank;
+        Self {
+            ..self.commit(),
+            nested: true,
+        }
+    }
+
+    action shift_tab(self) -> State {
+        require self.editor == Second && self.draft != Blank;
+        Self {
+            ..self.commit(),
+            nested: false,
+        }
+    }
+
+    action blur(self) -> State {
+        require self.editor == First
+        || (self.editor == Second && (self.draft != Blank || !self.fresh()));
+        self.commit()
+    }
+
+    fn fresh(self) -> Bool {
+        self.second == Blank && !self.history
+    }
+
+    // Dismissing the new editor removes its placeholder, even if text was typed.
+    action escape(self) -> State {
+        require self.editor != Closed;
+        if self.editor == Second && self.fresh() { self.remove() } else { self.close() }
+    }
+
+    action backspace(self) -> State {
+        require self.editor == Second && self.fresh() && self.draft == Blank;
+        self.remove()
+    }
+
+    // An emptied draft of a saved note needs confirmation before removal.
+    action decline(self) -> State {
+        require self.editor == Second && !self.fresh() && self.draft == Blank;
+        self
+    }
+
+    action confirm(self) -> State {
+        require self.editor == Second && !self.fresh() && self.draft == Blank;
+        self.remove()
+    }
+
+    action reload(self) -> State {
+        require self.editor == Closed;
+        self
+    }
+
+    action next(self) -> State {
+        any {
+            self.click_first(),
+            self.click_second(),
+            self.edit(),
+            self.write(),
+            self.clear(),
+            self.enter(),
+            self.tab(),
+            self.shift_tab(),
+            self.blur(),
+            self.escape(),
+            self.backspace(),
+            self.decline(),
+            self.confirm(),
+            self.reload(),
+        }
+    }
+
+    fn one_editor(self) -> Bool {
+        self.focused == (self.editor != Closed)
+        && (self.draft == Missing) == (self.editor == Closed)
+        && (self.second == Missing ==> !self.nested && self.editor != Second)
+        && (self.fresh() ==> self.editor == Second && !self.nested)
+        && (self.history ==> self.second != Missing)
+    }
+
+    fn commit_or_discard(self, after: State) -> Bool {
+        (after.first != self.first ==> self.editor == First && after.first == self.draft)
+        && (
+            self.second != Missing && after.second != self.second && after.second != Missing
+            ==> self.editor == Second && after.second == self.draft
+        )
+        && (
+            self.second != Missing && after.second == Missing
+            ==> self.editor == Second && (self.fresh() || self.draft == Blank)
+        )
+    }
+}
+
+model writing {
+    init = State::init;
+    next = State::next;
+    invariants = [State::one_editor];
+    step_properties = [State::commit_or_discard];
+}

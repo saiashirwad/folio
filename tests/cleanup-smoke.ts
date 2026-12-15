@@ -75,6 +75,93 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "direct editing replaces just the selected Markdown and supports undo"() {
+    const tree = sample();
+    const source = "Read **this** and then **this**.";
+    tree.blocks.second.text = source;
+    const { page, tree: saved, errors } = await open(tree);
+    const word = row(page, "second").locator("strong").last();
+    const select = async () => {
+      await word.evaluate((el) => {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        getSelection()!.removeAllRanges();
+        getSelection()!.addRange(range);
+      });
+      await page.locator(".pick").waitFor();
+    };
+    const editor = page.getByLabel("Edit block");
+    await select();
+    await page.locator('[data-action="edit-quote"]').click();
+    await editor.waitFor();
+    assert.deepEqual(
+      await editor.evaluate((el: HTMLTextAreaElement) => [
+        el.selectionStart,
+        el.selectionEnd,
+      ]),
+      [source.lastIndexOf("this"), source.lastIndexOf("this") + 4]
+    );
+    await editor.press("Escape");
+    await select();
+    await page.keyboard.type("t");
+    assert.equal(await editor.inputValue(), "Read **this** and then **t**.");
+    await editor.press("ControlOrMeta+z");
+    assert.equal(await editor.inputValue(), source);
+    await editor.press("Escape");
+    await select();
+    await page.keyboard.press("Backspace");
+    assert.equal(await editor.inputValue(), "Read **this** and then .");
+    await editor.press("Escape");
+    await select();
+    await page.keyboard.type("there");
+    await page.locator(".page").click({ position: { x: 5, y: 5 } });
+    await until(
+      () => saved().blocks.second.text === "Read **this** and then **there**.",
+      "source replacement"
+    );
+    assert.equal(saved().blocks.second.history?.[0].text, source);
+    await page.reload();
+    await word.waitFor();
+    assert.equal(await word.textContent(), "there");
+    assert.deepEqual(errors, []);
+  },
+  async "direct editing across blocks continues at the selection and keeps both tails"() {
+    const { page, tree } = await open(sample());
+    await row(page, "nested").locator(".text p").waitFor();
+    await page.evaluate(() => {
+      const text = (id: string) =>
+        document.querySelector('[data-block="' + id + '"] .text p')!
+          .firstChild!;
+      getSelection()!.setBaseAndExtent(text("nested"), 6, text("second"), 7);
+    });
+    await page.keyboard.type("test");
+    const dialog = page.getByRole("dialog", { name: "Edit selected blocks" });
+    const fields = dialog.getByRole("textbox");
+    assert.equal(await fields.first().inputValue(), "Second test");
+    assert.equal(await fields.last().inputValue(), " paragraph");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(tree().blocks.second.text, "Second paragraph");
+  },
+  async "direct editing across a partial delimiter requires manual Markdown review"() {
+    const fixture = sample();
+    const source = "A **bold word** with prose";
+    fixture.blocks.second.text = source;
+    const { page, tree } = await open(fixture);
+    await row(page, "second")
+      .locator("strong")
+      .evaluate((el) => {
+        getSelection()!.setBaseAndExtent(el.firstChild!, 2, el.nextSibling!, 5);
+      });
+    await page.keyboard.type("new");
+    assert.equal(
+      await page.getByLabel("Replacement to copy").inputValue(),
+      "new"
+    );
+    assert.equal(await page.getByLabel("Block 1").inputValue(), source);
+    await page.keyboard.press("Escape");
+    assert.equal(tree().blocks.second.text, source);
+  },
   async "drag selection crosses nested code in either direction"() {
     const tree = sample();
     tree.blocks.nested.text = "```js\nconst alpha = 12;\nreturn alpha;\n```";
@@ -118,8 +205,9 @@ const checks: Record<string, () => Promise<void>> = {
       assert.equal(await selected(), expected);
       if (from === bottom) {
         await page.keyboard.press("e");
-        assert.equal(await selected(), expected);
-        assert.equal(await page.getByLabel("Edit block").count(), 0);
+        await page
+          .getByRole("dialog", { name: "Edit selected blocks" })
+          .waitFor();
         await page.keyboard.press("Escape");
         await ask.waitFor({ state: "hidden" });
         assert.equal(await selected(), "");
@@ -177,7 +265,7 @@ const checks: Record<string, () => Promise<void>> = {
   async "the keyboard cursor never sits or acts on a hidden prompt"() {
     const { page, tree } = await open(sample());
     const prompt = row(page, "question").locator(".text");
-    await row(page, "nested").click();
+    await row(page, "nested").locator(".fold").click();
     await prompt.waitFor({ state: "hidden" });
     await page.keyboard.press("ArrowDown");
     await prompt.waitFor();
@@ -212,8 +300,7 @@ const checks: Record<string, () => Promise<void>> = {
       await page.goto(origin + "/b/root");
       await row(page, "second").locator(".dot").click();
       await page.waitForURL("**/b/second");
-      await page.locator(".head .text").click();
-      await page.keyboard.press("Enter");
+      await page.locator(".more").click();
       await page.getByRole("textbox", { name: "Edit block" }).waitFor();
     };
     await enter();
@@ -271,6 +358,7 @@ const checks: Record<string, () => Promise<void>> = {
   async "remote removal preserves the draft as a new topic"() {
     const { page, remote } = await open(sample());
     await row(page, "last").hover();
+    await row(page, "last").locator(".ask-options").first().click();
     await row(page, "last").locator('[data-action="ask"]').click();
     await page.locator(".composer textarea").fill("Half a question");
     remote((t) => {
@@ -282,15 +370,16 @@ const checks: Record<string, () => Promise<void>> = {
     assert.equal(await draft.inputValue(), "Half a question");
     await draft.press("Escape");
     await row(page, "second").hover();
+    await row(page, "second").locator(".ask-options").first().click();
     await row(page, "second").locator('[data-action="ask"]').first().click();
     assert.equal(await page.locator(".composer textarea").inputValue(), "");
   },
 
-  async "Ask options closes from its own button and returns focus to it"() {
+  async "Block menu closes from its own button and returns focus to it"() {
     const { page } = await open(sample());
     await row(page, "second").hover();
     const button = row(page, "second")
-      .getByRole("button", { name: "Ask options" })
+      .getByRole("button", { name: "Block actions" })
       .first();
     const menu = page.locator(".ask-menu");
     await button.click();
@@ -309,13 +398,13 @@ const checks: Record<string, () => Promise<void>> = {
     );
   },
 
-  async "Ask options scrolls in a short window without closing"() {
+  async "Block menu scrolls in a short window without closing"() {
     const { page } = await open(sample(), { height: 230 });
     await row(page, "second").hover();
     // Click where the button settled, so no scroll is still in flight.
     await settle(page);
     const at = (await row(page, "second")
-      .getByRole("button", { name: "Ask options" })
+      .getByRole("button", { name: "Block actions" })
       .first()
       .boundingBox())!;
     await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2);
@@ -366,12 +455,19 @@ const checks: Record<string, () => Promise<void>> = {
     const { page, tree: saved } = await open(tree);
     const before = count(saved());
     await row(page, "last").hover();
-    await row(page, "last").getByRole("button", { name: "Edit" }).click();
+    await row(page, "last").locator(".text").click();
     const box = page.getByRole("textbox", { name: "Edit block" });
+    await box.evaluate((el: HTMLTextAreaElement) => {
+      const at = el.value.indexOf(";");
+      el.setSelectionRange(at, at);
+    });
     await box.press("Enter");
     await settle(page);
     assert.equal(await box.count(), 1);
-    assert.ok((await box.inputValue()).endsWith("```\n"));
+    assert.equal(
+      await box.inputValue(),
+      tree.blocks.last.text.replace(";", "\n;")
+    );
     assert.equal(count(saved()), before);
   },
 
@@ -381,7 +477,7 @@ const checks: Record<string, () => Promise<void>> = {
     tree.blocks.root.children.push("also-gone");
     const { page, errors } = await open(tree, { malformed: true });
     await row(page, "last").waitFor();
-    await row(page, "nested").click();
+    await row(page, "nested").locator(".fold").click();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await row(page, "second").locator(".dot").click();
