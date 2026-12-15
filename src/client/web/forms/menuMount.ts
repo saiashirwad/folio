@@ -2,17 +2,18 @@ import { Mount } from "@effect/ui";
 import { Effect, Queue, Schema, Stream } from "effect";
 
 function place(menu: HTMLElement, trigger: Element) {
-  const rect = trigger.getBoundingClientRect();
-  menu.style.left =
-    Math.max(8, Math.min(rect.left - 8, innerWidth - menu.offsetWidth - 8)) +
-    "px";
-  menu.style.top =
-    Math.max(
-      8,
-      rect.bottom + menu.offsetHeight + 12 < innerHeight
-        ? rect.bottom + 4
-        : rect.top - menu.offsetHeight - 4
-    ) + "px";
+  const toolbar = trigger.closest(".pick");
+  const rect = (toolbar ?? trigger).getBoundingClientRect();
+  const gap = toolbar ? 6 : 4;
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  const x = toolbar ? rect.right - width : rect.left - 8;
+  const above = rect.top - height - gap;
+  const below = rect.bottom + gap;
+  const y =
+    (toolbar && above >= 8) || below + height > innerHeight - 8 ? above : below;
+  menu.style.left = Math.max(8, Math.min(x, innerWidth - width - 8)) + "px";
+  menu.style.top = Math.max(8, y) + "px";
 }
 
 // Shows the popover beside the button before it, and owns its focus zone.
@@ -40,10 +41,8 @@ export const AttachMenu = Mount.makeStream(
               const i = items.indexOf(
                 menu.ownerDocument.activeElement as HTMLButtonElement
               );
-              items[
-                (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) %
-                  items.length
-              ]?.focus();
+              const next = e.key === "ArrowDown" ? i + 1 : Math.max(i, 0) - 1;
+              items[(next + items.length) % items.length]?.focus();
             }
           };
           // Hiding first lets the browser hand focus back before the choice
@@ -64,7 +63,12 @@ export const AttachMenu = Mount.makeStream(
           addEventListener("click", choose, true);
           if (!menu.matches(":popover-open")) menu.showPopover();
           place(menu, trigger);
-          menu.querySelector("button")?.focus({ preventScroll: true });
+          if (clearSelection && !trigger.matches(":focus-visible")) {
+            // A pointer opened the selection menu. Wait for an arrow key
+            // before highlighting an action.
+            menu.tabIndex = -1;
+            menu.focus({ preventScroll: true });
+          } else menu.querySelector("button")?.focus({ preventScroll: true });
           addEventListener("resize", close);
           addEventListener("scroll", scroll, true);
           return () => {

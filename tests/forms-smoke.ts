@@ -125,7 +125,18 @@ try {
     const passage = answer.locator(".text p");
     await passage.selectText();
     await page.locator(".pick .ask-options").click();
-    await page.locator(".pick .ask-menu button:focus").waitFor();
+    const actions = page.locator(".pick .ask-menu");
+    await page.locator(".pick .ask-menu:focus").waitFor();
+    await page.keyboard.press("ArrowUp");
+    assert.match(
+      await actions.locator("button:focus").innerText(),
+      /Summarize/
+    );
+    await page.keyboard.press("ArrowDown");
+    assert.match(
+      await actions.locator("button:focus").innerText(),
+      /Make a playground/
+    );
     assert.equal(
       await page.evaluate(() => getSelection()?.toString()),
       "Select this passage"

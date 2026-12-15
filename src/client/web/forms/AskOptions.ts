@@ -11,13 +11,9 @@ import { icon } from "../icons.ts";
 import { AttachMenu } from "./menuMount.ts";
 
 const choices = [
-  ["playground", "sliders-horizontal", "Change an input and see what happens"],
-  [
-    "quiz",
-    "message-circle-question-mark",
-    "Predict an outcome and explain why",
-  ],
-  ["brainstorm", "lightbulb", "Consider a trade-off or assumption"],
+  ["playground", "sliders-horizontal"],
+  ["quiz", "message-circle-question-mark"],
+  ["brainstorm", "lightbulb"],
 ] as const;
 
 export const AskOptionsProps = Schema.Struct({
@@ -167,14 +163,14 @@ export const AskOptions = Html.component({
                 .attr("data-action", "ask")
                 .on("click", choose(Intent.Ask({ id })))
                 .children(icon(h, "arrow-up"), "Ask"),
-            ...choices.map(([activity, name, description]) =>
+            ...choices.map(([activity, name]) =>
               item(
                 name,
                 activities[activity].title,
-                choose(Intent.Explore({ id, activity, quote })),
-                quote ? description : undefined
+                choose(Intent.Explore({ id, activity, quote }))
               )
             ),
+            quote && changeable && editable && h.hr,
             changeable &&
               editable &&
               item(
@@ -189,13 +185,7 @@ export const AskOptions = Html.component({
                     ...(rows && { rows }),
                   })
                 ),
-                rows
-                  ? "Rewrite only the selected blocks"
-                  : quote
-                    ? "Rewrite the highlighted text"
-                    : branch
-                      ? "Rewrite this block and its descendants"
-                      : undefined
+                branch ? "Rewrite this block and its descendants" : undefined
               ),
             changeable &&
               (editable || branch) &&
@@ -211,13 +201,9 @@ export const AskOptions = Html.component({
                     ...(rows && { rows }),
                   })
                 ),
-                rows
-                  ? "Add a summary without changing the selection"
-                  : branch
-                    ? "Condense this branch and fold its children"
-                    : quote
-                      ? "Shorten the selection"
-                      : undefined
+                branch
+                  ? "Condense this branch and fold its children"
+                  : undefined
               ),
             !quote && [
               h.div.class("credit").children(provenance(block)),

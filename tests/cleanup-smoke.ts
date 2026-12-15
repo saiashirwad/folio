@@ -288,6 +288,14 @@ const checks: Record<string, () => Promise<void>> = {
     await select();
     await page.locator(".pick .ask-options").click();
     const menu = page.locator(".pick .ask-menu");
+    await menu.waitFor();
+    const toolbar = (await page.locator(".pick").boundingBox())!;
+    const panel = (await menu.boundingBox())!;
+    assert.ok(Math.abs(panel.x + panel.width - toolbar.x - toolbar.width) < 1);
+    assert.ok(
+      panel.y + panel.height < toolbar.y || panel.y > toolbar.y + toolbar.height
+    );
+    assert.equal(await menu.locator("small").count(), 0);
     for (const name of [
       "Make a playground",
       "Test me",
