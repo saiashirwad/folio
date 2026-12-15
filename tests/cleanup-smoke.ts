@@ -121,6 +121,41 @@ const checks: Record<string, () => Promise<void>> = {
     assert.deepEqual(errors, []);
   },
 
+  async "Shift+Tab promotes the edited branch and Enter continues at its new level"() {
+    const fixture = sample();
+    insert(fixture, "note", "Parent", "last", "parent");
+    insert(fixture, "note", "Move me", "parent", "branch");
+    insert(fixture, "note", "Descendant", "branch", "leaf");
+    insert(fixture, "note", "Stay here", "parent", "stay");
+    insert(fixture, "note", "After", "last", "after");
+    const { page, tree, errors } = await open(fixture);
+    const branch = row(page, "branch");
+    await branch.locator(".text").click();
+    const field = branch.locator("textarea:focus");
+    await field.fill("Moved");
+    await field.press("Shift+Tab");
+    await until(
+      () => tree().blocks.last.children[1] === "branch",
+      "branch was not promoted"
+    );
+    assert.equal(await field.inputValue(), "Moved");
+    await page.keyboard.type(" up");
+    await field.press("Enter");
+    await branch.locator(".text").waitFor();
+    const next = page.locator("textarea.edit:focus");
+    await next.fill("New sibling");
+    await next.blur();
+    await until(() => {
+      const { blocks } = tree();
+      return (
+        blocks.last.children.map((id) => blocks[id].text).join() ===
+        "Parent,Moved up,New sibling,After"
+      );
+    }, "typing did not continue at the parent level");
+    assert.deepEqual(tree().blocks.branch.children, ["leaf"]);
+    assert.deepEqual(tree().blocks.parent.children, ["stay"]);
+    assert.deepEqual(errors, []);
+  },
   async "deep notes show Tab and repeated Enter stays at the same level"() {
     const fixture = sample();
     let parent = "second";

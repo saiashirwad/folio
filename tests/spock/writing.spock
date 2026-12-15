@@ -136,7 +136,7 @@ impl State {
             ..self.commit(),
             nested: nested,
         };
-        if self.draft == Blank { moved.open(Second, Blank) } else { moved }
+        moved.open(Second, self.draft)
     }
 
     action tab(self) -> State {

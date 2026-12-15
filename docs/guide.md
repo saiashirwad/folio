@@ -55,7 +55,7 @@ In Steps and Flat, completed follow-ups show the answer inline. Click the speech
 | Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
 | Shift+Space         | Select or deselect for a combined request         |
 
-While editing prose, Enter creates a sibling after the current branch. Tab nests it under the preceding sibling. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
+While editing prose, Enter creates a sibling after the current branch. Tab nests it under the preceding sibling. Shift+Tab moves it up one level, immediately after its former parent. Both keep the block in focus and move its children with it. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
 
 When a button or link has focus, Enter, Space and Tab belong to it.
 

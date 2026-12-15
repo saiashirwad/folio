@@ -81,13 +81,15 @@ try {
   await press("Enter");
   await p.locator("textarea").first().fill("My own thought");
   await press("Tab");
-  await row("My own thought").waitFor();
+  await p.locator("textarea.edit:focus").waitFor();
   const state = await snapshot();
   const mine = Object.values(state.tree.blocks).find(
     (b) => b.text === "My own thought"
   )!;
   assert.ok(state.tree.blocks[first].children.includes(mine.id));
   await press("Shift+Tab");
+  await p.locator("textarea.edit:focus").blur();
+  await row("My own thought").waitFor();
   await p.reload();
   await row("My own thought").waitFor();
   assert.ok((await snapshot()).tree.blocks.demo.children.includes(mine.id));

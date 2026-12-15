@@ -85,7 +85,7 @@ export const perform = (actions: Actions, intent: Intent) =>
       if (next === "sibling") actions.add(k, "sibling");
       else if (next) {
         actions.move(k, next);
-        if (text === "") actions.edit(k);
+        actions.edit(k);
       }
     },
     Add: (a) => actions.add(a.id, "append"),
