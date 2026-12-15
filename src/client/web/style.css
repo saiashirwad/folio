@@ -17,7 +17,7 @@
   accent-color: var(--accent);
   --fold: 20px;
   --dot: 20px;
-  --step: calc(var(--fold) + var(--dot) / 2);
+  --step: 18px;
   --rail: calc(var(--fold) + var(--dot));
   --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   font:
@@ -1245,7 +1245,11 @@ li[data-kind="answer"]
   > :is(li[data-kind="question"], li[data-kind="note"], .asking):not(
     [data-limit]
   ),
-li[data-indented="true"]:not([data-limit]) {
+li:is([data-kind="answer"], [data-kind="question"])
+  > .kids
+  > ul
+  > li[data-indented="true"]:not([data-limit]),
+li[data-kind="question"] > .kids > ul > li[data-kind="note"]:not([data-limit]) {
   margin-left: var(--step);
 }
 li[data-kind="answer"] > .row > .body {
@@ -1281,7 +1285,7 @@ li[data-list] > .row::before {
   color: var(--ink2);
 }
 li[data-list] > .kids > ul > li[data-list]:not([data-limit]) {
-  margin-left: 20px;
+  margin-left: var(--step);
 }
 /* Width is bounded across follow-ups, lists and hand-indented notes. */
 .kids li[data-limit] {

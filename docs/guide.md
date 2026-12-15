@@ -48,12 +48,14 @@ In Steps and Flat, completed follow-ups show the answer inline. Click the speech
 | ↑ / ↓               | Move between visible blocks                       |
 | Space               | Fold or expand a branch                           |
 | ← / →               | Fold or go to parent, expand or go to first child |
-| Enter / Shift+Enter | Insert sibling / child                            |
+| Enter / Shift+Enter | Insert child / sibling                            |
 | Tab / Shift+Tab     | Indent / outdent with descendants                 |
 | Option+↑ / Option+↓ | Reorder siblings                                  |
 | E / A               | Edit / ask                                        |
 | Cmd+Enter / Escape  | Zoom into a branch / go up one level              |
 | Shift+Space         | Select or deselect for a combined request         |
+
+While editing prose, Enter opens a child directly below the block. Shift+Enter adds a line break. ↑ and ↓ save the draft and continue editing the previous or next visible node at the first or last line.
 
 When a button or link has focus, Enter, Space and Tab belong to it.
 

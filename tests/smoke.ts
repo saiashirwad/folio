@@ -78,7 +78,7 @@ try {
   await nav.waitFor({ state: "hidden" });
   await row("Decide what happens").waitFor();
   await press("ArrowDown");
-  await press("Enter");
+  await press("Shift+Enter");
   await p.locator("textarea").first().fill("My own thought");
   await press("Tab");
   await row("My own thought").waitFor();

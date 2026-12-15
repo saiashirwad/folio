@@ -461,7 +461,7 @@ function Page(h: H, v: View, state: State, theme: Theme): Out {
             h.button
               .key("more")
               .class("more")
-              .on("click", request(Intent.Add({ id: focus, child: true })))
+              .on("click", request(Intent.Add({ id: focus })))
               .children(
                 f.children.length ? "Continue writing…" : "Start writing…"
               ),

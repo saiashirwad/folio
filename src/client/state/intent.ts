@@ -28,13 +28,13 @@ export const Intent = UiSchema.TaggedEnum({
   Activate: { id },
   Select: { id },
   EditMany: { edits: Schema.Array(Schema.Struct({ id, text: Schema.String })) },
-  // Commits an edit, then optionally adds a sibling or moves the block.
+  // Commits an edit, then optionally adds a child or moves the block.
   Commit: {
     id,
     text: Schema.String,
-    next: Schema.optional(Schema.Literals(["sibling", "in", "out"])),
+    next: Schema.optional(Schema.Literals(["child", "in", "out"])),
   },
-  Add: { id, child: Schema.Boolean },
+  Add: { id },
   Remove: { id },
   Ask: { id, quote, playground: Schema.optional(Playground) },
   Rewrite: {
@@ -82,10 +82,10 @@ export const perform = (actions: Actions, intent: Intent) =>
     EditMany: ({ edits }) => actions.editMany(edits),
     Commit: ({ id: k, text, next }) => {
       actions.edit(k, text);
-      if (next === "sibling") actions.add(k, false);
+      if (next === "child") actions.add(k, "first");
       else if (next) actions.move(k, next);
     },
-    Add: (a) => actions.add(a.id, a.child),
+    Add: (a) => actions.add(a.id, "append"),
     Remove: ({ id: k }) => actions.remove(k),
     Ask: (a) => actions.ask(a.id, a.quote, a.playground),
     Rewrite: (a) => actions.rewrite(a.id, a.mode, a.quote, a.offset),

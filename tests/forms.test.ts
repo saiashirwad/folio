@@ -50,7 +50,7 @@ const block: Block = {
 };
 
 for (const [key, shift, next] of [
-  ["Enter", false, "sibling"],
+  ["Enter", false, "child"],
   ["Tab", false, "in"],
   ["Tab", true, "out"],
 ] as const) {

@@ -75,6 +75,52 @@ function detach(t: Tree, id: string) {
 }
 
 const checks: Record<string, () => Promise<void>> = {
+  async "note indentation and keyboard order agree across mixed children"() {
+    const fixture = sample();
+    insert(fixture, "note", "nice", "second", "parent");
+    insert(fixture, "note", "wowsers", "parent", "tabbed").indented = true;
+    insert(fixture, "note", "p", "parent", "plain");
+    const { page, tree, errors } = await open(fixture);
+    const text = (id: string) => row(page, id).locator(".text");
+    const left = (id: string) =>
+      text(id).evaluate((el) => el.getBoundingClientRect().left);
+    for (const [width, step] of [
+      [390, 12],
+      [1280, 18],
+    ]) {
+      await page.setViewportSize({ width, height: 850 });
+      await settle(page);
+      assert.equal(await left("tabbed"), await left("plain"));
+      assert.equal((await left("plain")) - (await left("parent")), step);
+      assert.equal((await left("parent")) - (await left("second")), step);
+    }
+    await text("parent").click();
+    const editor = page.locator("textarea.edit:focus");
+    await editor.press("Enter");
+    await text("parent").waitFor();
+    await editor.fill("first child");
+    await editor.press("Shift+Enter");
+    await editor.press("ArrowUp");
+    assert.equal(await editor.inputValue(), "first child\n");
+    await editor.press("ArrowDown");
+    assert.equal(await editor.inputValue(), "first child\n");
+    await editor.fill("first child");
+    await editor.press("ArrowDown");
+    await row(page, "tabbed").locator("textarea:focus").waitFor();
+    await editor.press("ArrowUp");
+    await text("tabbed").waitFor();
+    assert.equal(await editor.inputValue(), "first child");
+    await until(() => {
+      const { blocks } = tree();
+      return blocks[blocks.parent.children[0]].text === "first child";
+    }, "missing child edit");
+    const saved = tree();
+    const [first, ...rest] = saved.blocks.parent.children;
+    assert.deepEqual(rest, ["tabbed", "plain"]);
+    assert.equal(saved.blocks[first].text, "first child");
+    assert.deepEqual(errors, []);
+  },
+
   async "direct editing replaces just the selected Markdown and supports undo"() {
     const tree = sample();
     const source = "Read **this** and then **this**.";

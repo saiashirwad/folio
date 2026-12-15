@@ -301,14 +301,14 @@ test("new siblings keep their neighbours and invalid add targets are ignored", (
   const store = setup(tree);
   const { actions } = store;
   const server = mirror(store);
-  actions.add("a", false);
+  actions.add("a", "sibling");
   const state = store.get();
   assert.deepEqual(state.blocks.root.children, ["a", state.editing, "b"]);
   server.check();
-  actions.add("missing", false);
-  actions.add("missing", true);
-  actions.add("other", false);
-  actions.add("other", true);
+  actions.add("missing", "sibling");
+  actions.add("missing", "append");
+  actions.add("other", "sibling");
+  actions.add("other", "append");
   assert.equal(store.get(), state);
 });
 
@@ -337,12 +337,12 @@ test("structural edits match the server's merge of the changes they send", () =>
   actions.move("b", "up");
   actions.move("c", "down");
   assert.deepEqual(children("root"), ["b", "a", "c"]);
-  actions.add("a", false);
+  actions.add("a", "sibling");
   const [, , note] = children("root");
   assert.equal(store.get().editing, note);
   actions.cancel();
   assert.deepEqual(children("root"), ["b", "a", "c"]);
-  actions.add("a", true);
+  actions.add("a", "append");
   actions.edit(children("a")[0], "Kept");
   actions.toggle("b");
   actions.archive("root");

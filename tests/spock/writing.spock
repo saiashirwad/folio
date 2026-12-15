@@ -113,7 +113,22 @@ impl State {
             ..self.open(Second, Blank),
             first: self.draft,
             second: Blank,
+            nested: true,
         }
+    }
+
+    action up(self) -> State {
+        require self.editor == Second;
+        if self.fresh() && self.draft == Blank {
+            self.remove().open(First, self.first)
+        } else {
+            self.commit().open(First, self.first)
+        }
+    }
+
+    action down(self) -> State {
+        require self.editor == First && self.second != Missing;
+        self.commit().open(Second, self.second)
     }
 
     action tab(self) -> State {
@@ -177,6 +192,8 @@ impl State {
             self.write(),
             self.clear(),
             self.enter(),
+            self.up(),
+            self.down(),
             self.tab(),
             self.shift_tab(),
             self.blur(),
@@ -192,7 +209,7 @@ impl State {
         self.focused == (self.editor != Closed)
         && (self.draft == Missing) == (self.editor == Closed)
         && (self.second == Missing ==> !self.nested && self.editor != Second)
-        && (self.fresh() ==> self.editor == Second && !self.nested)
+        && (self.fresh() ==> self.editor == Second && self.nested)
         && (self.history ==> self.second != Missing)
     }
 

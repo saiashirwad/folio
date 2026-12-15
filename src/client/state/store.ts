@@ -56,7 +56,7 @@ export type Actions = {
   archive(id: string): void;
   openExample(example: Example): void;
   setLayout(layout: Layout): void;
-  step(up: boolean): void;
+  step(up: boolean, draft?: string): void;
   toggle(id: string): void;
   activate(id: string): void;
   // Activate and bring into view.
@@ -68,7 +68,7 @@ export type Actions = {
   // edit(id) starts editing, edit(id, text) commits.
   edit(id: string, text?: string): void;
   editMany(edits: readonly { id: string; text: string }[]): void;
-  add(id: string, child: boolean): void;
+  add(id: string, placement: "first" | "append" | "sibling"): void;
   move(id: string, dir: Direction): void;
   remove(id: string): void;
   ask(id: string, quote?: string, playground?: Playground): void;
@@ -309,16 +309,33 @@ export function createStore(
         if (branch) zoom(branch);
       }
     },
-    step(up) {
-      cursor(
-        neighbor(
-          index,
-          fields.focus,
-          fields.active,
-          up,
-          fields.layout === "Focus"
-        )
+    step(up, draft) {
+      const editing = draft !== undefined ? fields.editing : null;
+      const from = editing ?? fields.active;
+      const target = neighbor(
+        index,
+        fields.focus,
+        from,
+        up,
+        fields.layout === "Focus"
       );
+      if (target === from) return;
+      if (editing) {
+        const b = tree.blocks[editing];
+        if (
+          !draft &&
+          !b.text &&
+          !b.children.length &&
+          !b.history?.length &&
+          b.kind === "note"
+        )
+          actions.remove(editing);
+        else actions.edit(editing, draft);
+      }
+      cursor(target);
+      if (editing && tree.blocks[target].state !== "running")
+        actions.edit(target);
+      set({ keyboard: true });
     },
     activate,
     cursor,
@@ -391,19 +408,25 @@ export function createStore(
       });
       set({ editing: null });
     },
-    add(id, child) {
+    add(id, placement) {
       if (!Object.hasOwn(tree.blocks, id)) return;
       const siblingParent = id === fields.focus ? id : index.parent.get(id);
       if (!siblingParent) return;
-      const p = child ? id : siblingParent;
+      const p = placement === "sibling" ? siblingParent : id;
       const k = crypto.randomUUID();
       change((t) => {
         const parent = t.edit(p);
         parent.collapsed = false;
         t.insert("note", "", p, k);
-        if (p !== id) {
+        // Enter opens a child directly below the current row. The writing
+        // prompt at the end of the outline still appends.
+        if (placement === "first" || p !== id) {
           parent.children.pop();
-          parent.children.splice(parent.children.indexOf(id) + 1, 0, k);
+          parent.children.splice(
+            placement === "first" ? 0 : parent.children.indexOf(id) + 1,
+            0,
+            k
+          );
         }
       });
       cursor(k);

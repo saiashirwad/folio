@@ -200,11 +200,7 @@ export const AskOptions = Html.component({
               h.div.class("credit").children(provenance(block)),
               !!block.history?.length &&
                 item("history", "Version history", Menu.OpenedHistory()),
-              item(
-                "list-plus",
-                "Add child",
-                choose(Intent.Add({ id, child: true }))
-              ),
+              item("list-plus", "Add child", choose(Intent.Add({ id }))),
               !focused &&
                 item(
                   "check",

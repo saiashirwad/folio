@@ -26,6 +26,31 @@ export function bindKeys(store: Store) {
     const tree = store.view();
     const { focus, active, parent } = tree;
     const busy = tree.composer || tree.editing;
+    // Leave selection, composition and movement within a multiline draft
+    // to the textarea. At its boundaries, keep editing in outline order.
+    if (
+      tree.editing &&
+      e.target instanceof HTMLTextAreaElement &&
+      e.target.matches(".edit") &&
+      !mod &&
+      !e.altKey &&
+      !e.shiftKey &&
+      (e.key === "ArrowUp" || e.key === "ArrowDown")
+    ) {
+      const { value, selectionStart, selectionEnd } = e.target;
+      const up = e.key === "ArrowUp";
+      if (
+        selectionStart !== selectionEnd ||
+        (up
+          ? value.slice(0, selectionStart)
+          : value.slice(selectionEnd)
+        ).includes("\n")
+      )
+        return;
+      e.preventDefault();
+      actions.step(up, value);
+      return;
+    }
     // A focused button or link owns the keys that press it or leave it.
     const control = e.target.closest("a[href],button");
     if (
@@ -115,7 +140,7 @@ export function bindKeys(store: Store) {
       }
       case "Enter":
         if (mod && !e.shiftKey) actions.zoom(active);
-        else actions.add(active, e.shiftKey);
+        else actions.add(active, e.shiftKey ? "sibling" : "first");
         break;
       case "Tab":
         actions.move(active, e.shiftKey ? "out" : "in");

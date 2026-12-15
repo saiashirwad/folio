@@ -36,6 +36,8 @@ const steps = {
   write: type("Note"),
   clear: (page: Page) => field(page).fill(""),
   enter: press("Enter"),
+  up: press("ArrowUp"),
+  down: press("ArrowDown"),
   tab: press("Tab"),
   shift_tab: press("Shift+Tab"),
   escape: press("Escape"),
@@ -48,16 +50,33 @@ const steps = {
 type Action = keyof typeof steps;
 
 const runs: Record<string, Action[]> = {
-  "Enter commits, Tab nests and Shift+Tab promotes the note": [
+  "arrows save the draft and keep editing the adjacent visible row": [
+    "click_first",
+    "enter",
+    "write",
+    "up",
+    "edit",
+    "down",
+    "escape",
+    "reload",
+  ],
+  "moving back to the parent drops an unused placeholder": [
+    "click_first",
+    "enter",
+    "up",
+    "escape",
+    "reload",
+  ],
+  "Enter creates a child, Shift+Tab promotes it and Tab nests it again": [
     "click_first",
     "edit",
     "enter",
     "write",
-    "tab",
+    "shift_tab",
     "reload",
     "click_second",
     "edit",
-    "shift_tab",
+    "tab",
     "reload",
   ],
   "moving between fields commits only the one left behind": [
