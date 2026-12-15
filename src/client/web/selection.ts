@@ -10,7 +10,7 @@ import { blockRow, control } from "./helpers.ts";
 export const Pick = Schema.Struct({
   id: Schema.String,
   quote: Schema.String,
-  multiple: Schema.Boolean,
+  rows: Schema.optional(Schema.Array(Schema.String)),
   offset: Schema.optional(Schema.Finite),
   x: Schema.Finite,
   y: Schema.Finite,
@@ -68,6 +68,7 @@ function passage(range: Range, first: Element, last: Element) {
   do {
     const text = walker.currentNode;
     if (!(text instanceof Element) || !text.matches(".text")) continue;
+    if (text.closest(".compact-prompt")) continue;
     value = "";
     append(text);
     if (value.trim()) parts.push(value.trimEnd());
@@ -76,7 +77,7 @@ function passage(range: Range, first: Element, last: Element) {
   return parts.join("\n\n");
 }
 
-function readPick(page: HTMLElement): Pick | null {
+function readPick(page: HTMLElement, rows: HTMLElement[]): Pick | null {
   const s = getSelection();
   if (!s || s.isCollapsed || !s.rangeCount) return null;
   const range = s.getRangeAt(0);
@@ -109,7 +110,7 @@ function readPick(page: HTMLElement): Pick | null {
     const lastRow = last.closest(".row") ?? last;
     const top = firstRow.getBoundingClientRect();
     const bottom = lastRow.getBoundingClientRect();
-    x = top.right - 79;
+    x = top.right - 46;
     y =
       top.top >= 50
         ? top.top
@@ -130,9 +131,9 @@ function readPick(page: HTMLElement): Pick | null {
   return {
     id,
     quote,
-    multiple,
+    rows: multiple ? rows.map((row) => row.dataset.block!) : undefined,
     offset,
-    x: Math.min(Math.max(x, 86), innerWidth - 86),
+    x: Math.min(Math.max(x, 54), innerWidth - 54),
     y: Math.min(innerHeight, Math.max(46, y)),
   };
 }
@@ -151,6 +152,15 @@ function selectedRows(page: HTMLElement, snap: boolean) {
     first === last ||
     !page.contains(first) ||
     !page.contains(last)
+  )
+    return [];
+  // Partial keyboard ranges must never authorize a whole-row rewrite or deletion.
+  if (
+    !snap &&
+    (range.startContainer !== first.querySelector(".text") ||
+      range.endContainer !== last.querySelector(".text") ||
+      range.startOffset !== 0 ||
+      range.endOffset !== range.endContainer.childNodes.length)
   )
     return [];
   const rows: HTMLElement[] = [];
@@ -329,8 +339,9 @@ export const TrackReader = Mount.makeStream(
           if (frame) return;
           frame = requestAnimationFrame(() => {
             frame = 0;
-            mark(selectedRows(node, false));
-            if (!selecting) pick(readPick(node));
+            const rows = selectedRows(node, false);
+            mark(rows);
+            if (!selecting) pick(readPick(node, rows));
           });
         };
         const release = () => {

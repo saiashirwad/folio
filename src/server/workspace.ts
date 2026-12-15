@@ -325,7 +325,13 @@ export function workspace(
       const b = structuredClone(owner);
       const branch: Tree = { roots: [], blocks: { [b.id]: b } };
       // Branch rewrites own copies of the descendants, including folded rows.
-      if (b.rewrite?.branch) {
+      if (b.rewrite?.selection) {
+        for (const row of b.rewrite.selection) {
+          const selected = staged.get(row.id);
+          if (selected && row.id !== b.id)
+            branch.blocks[row.id] = { ...selected };
+        }
+      } else if (b.rewrite?.branch) {
         const pending = [...b.children];
         while (pending.length) {
           const child = staged.get(pending.pop()!)!;

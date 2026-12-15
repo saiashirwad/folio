@@ -103,7 +103,7 @@ async function record(
       return p;
     };
     const page = await open();
-    const pick = page.locator('[data-action="edit-quote"]');
+    const pick = page.locator('[data-action="ask-quote"]');
     const dialog = page.getByRole("dialog", { name: "Edit selected blocks" });
     const fields = dialog.getByRole("textbox");
     const save = dialog.getByRole("button", { name: "Save changes" });
@@ -169,8 +169,27 @@ async function record(
           break;
         }
         case "edit":
-          await pick.click();
+          // A keyboard selection that starts inside the first word retains
+          // its unselected prefix. Only this partial range needs review.
+          await page.evaluate(() => {
+            const node = (id: string) =>
+              document.querySelector('[data-block="' + id + '"] .text p')!
+                .firstChild!;
+            getSelection()!.setBaseAndExtent(
+              node("parent"),
+              1,
+              node("child"),
+              node("child").textContent!.length
+            );
+          });
+          await page.keyboard.type("lus");
           await dialog.waitFor();
+          await page.waitForFunction(
+            () =>
+              document.querySelector<HTMLTextAreaElement>(
+                ".review-edits textarea"
+              )?.value === "Plus"
+          );
           break;
         case "type_parent":
         case "clear_parent":

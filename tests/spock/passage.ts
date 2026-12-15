@@ -24,7 +24,7 @@ function value(source: string) {
 function reader(page: Page, read: () => Block) {
   const row = page.locator('.row[data-kind="answer"]');
   const word = row.locator(".text strong").last();
-  const pick = page.locator('[data-action="edit-quote"]');
+  const pick = page.locator('[data-action="ask-quote"]');
   const editor = row.locator("textarea.edit:focus");
   const history = page.getByRole("dialog", { name: "Version history" });
 
@@ -92,10 +92,6 @@ function reader(page: Page, read: () => Block) {
       await word.selectText();
       await pick.waitFor();
     },
-    edit: async () => {
-      await pick.click();
-      await editor.waitFor();
-    },
     click: async () => {
       await word.click();
       await editor.waitFor();
@@ -159,7 +155,6 @@ const runs: Record<string, Action[]> = {
     "click",
     "cancel",
     "select_word",
-    "edit",
     "type_over",
     "cancel",
     "reload",
@@ -193,7 +188,6 @@ const runs: Record<string, Action[]> = {
     "paste",
     "blur",
     "select_word",
-    "edit",
     "type_over",
     "blur",
     "inspect",

@@ -116,7 +116,8 @@ function rewriteBranch(
     answer.replace(/^`{3}(?:json)?\s*([\s\S]*?)\s*`{3}$/i, "$1")
   );
   if (!generation || Result.isFailure(parsed)) return false;
-  const ids = visible(tree, id, true);
+  const selection = tree.blocks[id].rewrite?.selection;
+  const ids = selection?.map((row) => row.id) ?? visible(tree, id, true);
   const changes = new Map<Block, string>();
   for (const { index, markdown } of parsed.success) {
     if (index < 0 || index >= ids.length) return false;
@@ -137,7 +138,10 @@ function rewriteBranch(
     )
       changed = true;
   }
-  if (changed) tree.blocks[id].branchUndo = generation.runId;
+  if (changed) {
+    tree.blocks[id].branchUndo = generation.runId;
+    tree.blocks[id].undoRows = selection ? ids : undefined;
+  }
   return true;
 }
 
@@ -170,7 +174,21 @@ export function finishAnswer(
         : "Empty replacement.";
       return;
     }
-    if (edit.branch && mode === "rewrite" && !passage) {
+    if (
+      edit.selection?.some((row) => {
+        const current = tree.blocks[row.id];
+        return (
+          !current ||
+          current.text !== row.text ||
+          current.heading !== row.heading
+        );
+      })
+    ) {
+      block.state = "error";
+      block.error = "Selection changed. Dismiss and select again.";
+      return;
+    }
+    if ((edit.branch || edit.selection) && mode === "rewrite" && !passage) {
       if (!rewriteBranch(tree, id, replacement, generation)) {
         block.state = "error";
         block.error =
@@ -201,6 +219,7 @@ export function finishAnswer(
     ) {
       block.previous = previous;
       delete block.branchUndo;
+      delete block.undoRows;
     }
     delete block.summary;
     return;

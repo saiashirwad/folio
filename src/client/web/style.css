@@ -1387,18 +1387,6 @@ li[data-kind="question"] > .kids > ul > li[data-heading]:first-child > .row {
   background: #ffffff1f;
   color: white;
 }
-.pick .ask-root + button {
-  position: relative;
-  margin-left: 5px;
-}
-.pick .ask-root + button::before {
-  content: "";
-  position: absolute;
-  left: -3px;
-  width: 1px;
-  height: 15px;
-  background: #ffffff38;
-}
 @media (max-width: 759px) {
   li[data-heading] > .row .text h2 {
     font-size: 20px;

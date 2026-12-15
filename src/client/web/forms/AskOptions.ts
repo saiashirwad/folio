@@ -24,7 +24,7 @@ export const AskOptionsProps = Schema.Struct({
   block: BlockSchema,
   focused: Schema.optional(Schema.Boolean),
   selected: Schema.optional(Schema.Boolean),
-  multiple: Schema.optional(Schema.Boolean),
+  rows: Schema.optional(Schema.Array(Schema.String)),
   quote: Schema.optional(Schema.String),
   offset: Schema.optional(Schema.Int),
 });
@@ -117,10 +117,11 @@ export const AskOptions = Html.component({
   view: (h, model) => {
     const { block, quote, offset, selected, focused } = h.props;
     const { id } = block;
+    const { rows } = h.props;
     const editable = block.kind === "answer" || block.kind === "note";
     const branch = !quote && block.children.length > 0;
     const changeable =
-      !h.props.multiple &&
+      (!rows || rows.length > 1) &&
       !block.state &&
       block.text &&
       !(block.summary && block.collapsed);
@@ -179,12 +180,22 @@ export const AskOptions = Html.component({
               item(
                 "pen-line",
                 "Rewrite…",
-                choose(Intent.Rewrite({ id, mode: "rewrite", quote, offset })),
-                quote
-                  ? "Edit the selection in place"
-                  : branch
-                    ? "Rewrite this block and its descendants"
-                    : undefined
+                choose(
+                  Intent.Rewrite({
+                    id,
+                    mode: "rewrite",
+                    quote,
+                    offset,
+                    ...(rows && { rows }),
+                  })
+                ),
+                rows
+                  ? "Rewrite only the selected blocks"
+                  : quote
+                    ? "Rewrite the highlighted text"
+                    : branch
+                      ? "Rewrite this block and its descendants"
+                      : undefined
               ),
             changeable &&
               (editable || branch) &&
@@ -192,19 +203,26 @@ export const AskOptions = Html.component({
                 "text-align-start",
                 "Summarize",
                 choose(
-                  Intent.Rewrite({ id, mode: "summarize", quote, offset })
+                  Intent.Rewrite({
+                    id,
+                    mode: "summarize",
+                    quote,
+                    offset,
+                    ...(rows && { rows }),
+                  })
                 ),
-                branch
-                  ? "Condense this branch and fold its children"
-                  : quote
-                    ? "Shorten the selection"
-                    : undefined
+                rows
+                  ? "Add a summary without changing the selection"
+                  : branch
+                    ? "Condense this branch and fold its children"
+                    : quote
+                      ? "Shorten the selection"
+                      : undefined
               ),
             !quote && [
               h.div.class("credit").children(provenance(block)),
               !!block.history?.length &&
                 item("history", "Version history", Menu.OpenedHistory()),
-              item("list-plus", "Add child", choose(Intent.Add({ id }))),
               !focused &&
                 item(
                   "check",

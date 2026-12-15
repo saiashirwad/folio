@@ -66,7 +66,8 @@ export type Actions = {
   select(id: string): void;
   clearSelection(): void;
   // edit(id) starts editing, edit(id, text) commits.
-  edit(id: string, text?: string): void;
+  edit(id: string, text?: string): void | false;
+  replaceSelection(ids: readonly string[]): void;
   editMany(edits: readonly { id: string; text: string }[]): void;
   add(id: string, placement: "first" | "append" | "sibling"): void;
   move(id: string, dir: Direction): void;
@@ -78,13 +79,14 @@ export type Actions = {
     id: string,
     mode: Rewrite["mode"],
     quote?: string,
-    offset?: number
+    offset?: number,
+    rows?: readonly string[]
   ): void;
   restore(id: string): void;
   restoreRevision(id: string, index: number): void;
   omitSnapshot(): void;
   explore(id: string, activity: Activity, quote?: string): void;
-  submit(activity?: Activity): void;
+  submit(activity?: Activity, quoteOnly?: boolean): void;
   cancel(): void;
   stop(id: string): void;
   retry(id: string): void;
@@ -165,6 +167,8 @@ export function createStore(
   let removal: Edited | undefined;
   // The textarea keeps its own draft while sync may replace the block.
   let openedText: string | undefined;
+  // Keep the original rows until the inline editor commits or cancels.
+  let replacing: Block[] | undefined;
   const listeners = new Set<() => void>();
   // A cursor move changes at most two mounted rows.
   const cursors = new Map<string, () => void>();
@@ -180,6 +184,7 @@ export function createStore(
     for (const key of Object.keys(patch) as (keyof Fields)[]) {
       if (fields[key] === patch[key]) continue;
       if (key === "editing") {
+        replacing = undefined;
         const block = patch.editing && tree.blocks[patch.editing];
         openedText = block ? editorText(block) : undefined;
       }
@@ -192,7 +197,7 @@ export function createStore(
     return (...args: Args) => {
       depth++;
       try {
-        fn(...args);
+        return fn(...args);
       } finally {
         if (--depth === 0) flush();
       }
@@ -244,7 +249,13 @@ export function createStore(
   function cancel() {
     const { editing } = fields;
     const b = editing ? tree.blocks[editing] : undefined;
-    if (editing && !b?.text && !b?.children.length && !b?.history?.length)
+    if (
+      editing &&
+      !replacing &&
+      !b?.text &&
+      !b?.children.length &&
+      !b?.history?.length
+    )
       actions.remove(editing);
     set({ editing: null });
     closeComposer();
@@ -328,6 +339,7 @@ export function createStore(
       if (editing) {
         const b = tree.blocks[editing];
         if (
+          !replacing &&
           !draft &&
           !b.text &&
           !b.children.length &&
@@ -335,11 +347,13 @@ export function createStore(
           b.kind === "note"
         )
           actions.remove(editing);
-        else actions.edit(editing, draft);
+        else if (actions.edit(editing, draft) === false) return;
       }
-      cursor(target);
-      if (editing && tree.blocks[target].state !== "running")
-        actions.edit(target);
+      const next = tree.blocks[target]
+        ? target
+        : neighbor(index, fields.focus, from, up, fields.layout === "Focus");
+      cursor(next);
+      if (editing && tree.blocks[next].state !== "running") actions.edit(next);
       set({ keyboard: true });
     },
     activate,
@@ -374,6 +388,10 @@ export function createStore(
       });
     },
     clearSelection: () => set({ selected: [] }),
+    replaceSelection(ids) {
+      actions.edit(ids[0]);
+      replacing = ids.map((id) => tree.blocks[id]);
+    },
     edit(id, text) {
       if (text === undefined) {
         activate(id);
@@ -386,7 +404,20 @@ export function createStore(
         set({ editing: null });
         return;
       }
+      const range = replacing?.[0].id === id ? replacing : undefined;
+      if (range?.some((b) => !equal(tree.blocks[b.id], b))) {
+        ports.alert(
+          "The selected blocks changed elsewhere. Your draft is still in the editor. Copy it before closing."
+        );
+        return false;
+      }
       actions.editMany([{ id, text }]);
+      if (range) {
+        actions.removeBlocks(range.slice(1).map((b) => b.id));
+        // One undo restores both the original first row and its neighbours.
+        removal = edited;
+        activate(id);
+      }
     },
     editMany(edits) {
       // Do not partially replace a selection if a remote deletion got here first.
@@ -535,10 +566,12 @@ export function createStore(
         } else if (current.branchUndo) {
           const run = current.branchUndo;
           delete current.branchUndo;
-          for (const key of visible(tree, id, true)) {
+          const ids = current.undoRows ?? visible(tree, id, true);
+          delete current.undoRows;
+          for (const key of ids) {
             const row = tree.blocks[key];
             if (
-              row.generation?.runId !== run ||
+              row?.generation?.runId !== run ||
               row.state ||
               !row.history?.length
             )
@@ -559,16 +592,21 @@ export function createStore(
         revise(t.edit(id), version, true);
       });
     },
-    rewrite(id, mode, quote, offset) {
+    rewrite(id, mode, quote, offset, rows) {
       const b = tree.blocks[id];
       if (!b?.text || b.state) return;
-      const start = quote ? (offset ?? b.text.indexOf(quote)) : 0;
-      const end = start + (quote ?? b.text).length;
+      if (rows && (rows[0] !== id || rows.some((k) => !tree.blocks[k]))) {
+        ports.alert("The selection changed. Select the blocks again.");
+        return;
+      }
+      const passage = rows ? undefined : quote;
+      const start = passage ? (offset ?? b.text.indexOf(passage)) : 0;
+      const end = start + (passage ?? b.text).length;
       if (
-        quote &&
+        passage &&
         (start < 0 ||
-          b.text.slice(start, end) !== quote ||
-          (offset === undefined && b.text.lastIndexOf(quote) !== start))
+          b.text.slice(start, end) !== passage ||
+          (offset === undefined && b.text.lastIndexOf(passage) !== start))
       ) {
         ports.alert(
           "Select a continuous stretch of plain text or rewrite the whole block."
@@ -580,6 +618,14 @@ export function createStore(
         !ports.confirm("Discard your draft and edit this block?")
       )
         return;
+      if (rows && mode === "summarize") {
+        actions.ask(id, quote);
+        actions.setDraft(
+          "Summarize only the selected blocks in one to three sentences."
+        );
+        actions.submit(undefined, true);
+        return;
+      }
       cancel();
       activate(id);
       set({
@@ -593,7 +639,11 @@ export function createStore(
             start,
             end,
             source: b.text,
-            passage: !!quote,
+            passage: !!passage,
+            selection: rows?.map((key) => {
+              const { text, heading } = tree.blocks[key];
+              return { id: key, text, heading };
+            }),
             branch:
               (mode === "rewrite" && !quote && b.children.length > 0) ||
               undefined,
@@ -672,7 +722,7 @@ export function createStore(
       actions.setDraft(activities[activity].title);
       actions.submit(activity);
     },
-    submit(activity) {
+    submit(activity, quoteOnly) {
       // Read everything first: zoom and cancel below reset the composer.
       const { composer, selected } = fields;
       const draft = fields.draft.trim();
@@ -687,7 +737,19 @@ export function createStore(
       if (composer.rewrite) {
         const id = composer.target;
         const b = tree.blocks[id];
-        if (!b || b.state || b.text !== composer.rewrite.source) {
+        if (
+          !b ||
+          b.state ||
+          b.text !== composer.rewrite.source ||
+          composer.rewrite.selection?.some((row) => {
+            const current = tree.blocks[row.id];
+            return (
+              !current ||
+              current.text !== row.text ||
+              current.heading !== row.heading
+            );
+          })
+        ) {
           ports.alert("The block changed or is busy. Select it again.");
           return;
         }
@@ -713,6 +775,7 @@ export function createStore(
         selected,
         activity,
       });
+      if (quoteOnly) question.sources = [];
       change((t) => {
         Object.assign(t.insert(question.kind, draft, parent, k), question);
         if (parent) {

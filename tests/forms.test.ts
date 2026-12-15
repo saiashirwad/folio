@@ -343,7 +343,7 @@ test("Ask options offer only edits valid for the selected block or passage", () 
         block: { ...block, kind: "question", children: ["b"] },
       });
       yield* check(false, true);
-      play.root.setProps({ block, quote: "across blocks", multiple: true });
-      yield* check(false, false);
+      play.root.setProps({ block, quote: "across blocks", rows: ["a", "b"] });
+      yield* check(true, true);
     })
   ));

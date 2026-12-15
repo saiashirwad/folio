@@ -19,6 +19,15 @@ export const Rewrite = Schema.Struct({
   end: Schema.Int,
   passage: Schema.Boolean,
   branch: Schema.optional(Schema.Boolean),
+  selection: Schema.optional(
+    Schema.Array(
+      Schema.Struct({
+        id: Schema.String,
+        text: Schema.String,
+        heading: Schema.optional(Schema.Int),
+      })
+    )
+  ),
   provider: Ask.input.fields.provider,
   model: Schema.String,
 });
@@ -55,6 +64,7 @@ export const BlockSchema = Schema.Struct({
   text: Schema.String,
   rewrite: Schema.optional(Rewrite),
   branchUndo: Schema.optional(RunId),
+  undoRows: Schema.optional(Schema.Array(Schema.String)),
   previous: Schema.optional(
     Schema.Struct({ text: Schema.String, heading: Schema.optional(Schema.Int) })
   ),
@@ -94,7 +104,7 @@ export const TreeSchema = Schema.Struct({
 });
 // Sent as X-Folio-Protocol with every request that changes the workspace.
 // Older clients and servers cannot preserve branch rewrite scope and undo.
-export const protocol = "4";
+export const protocol = "5";
 export const ReceiptSchema = Schema.Struct({
   epoch: Schema.String,
   revision: Schema.Int,

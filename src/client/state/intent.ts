@@ -42,6 +42,7 @@ export const Intent = UiSchema.TaggedEnum({
     mode: Schema.Literals(["rewrite", "summarize"]),
     quote,
     offset: Schema.optional(Schema.Finite),
+    rows: Schema.optional(Schema.Array(id)),
   },
   Restore: { id },
   RestoreRevision: { id, index: Schema.Int },
@@ -81,7 +82,7 @@ export const perform = (actions: Actions, intent: Intent) =>
     Select: ({ id: k }) => actions.select(k),
     EditMany: ({ edits }) => actions.editMany(edits),
     Commit: ({ id: k, text, next }) => {
-      actions.edit(k, text);
+      if (actions.edit(k, text) === false) return;
       if (next === "sibling") actions.add(k, "sibling");
       else if (next) {
         actions.move(k, next);
@@ -91,7 +92,7 @@ export const perform = (actions: Actions, intent: Intent) =>
     Add: (a) => actions.add(a.id, "append"),
     Remove: ({ id: k }) => actions.remove(k),
     Ask: (a) => actions.ask(a.id, a.quote, a.playground),
-    Rewrite: (a) => actions.rewrite(a.id, a.mode, a.quote, a.offset),
+    Rewrite: (a) => actions.rewrite(a.id, a.mode, a.quote, a.offset, a.rows),
     Restore: ({ id: k }) => actions.restore(k),
     RestoreRevision: (a) => actions.restoreRevision(a.id, a.index),
     OmitSnapshot: () => actions.omitSnapshot(),

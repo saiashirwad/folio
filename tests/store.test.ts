@@ -263,6 +263,41 @@ test("a branch rewrite includes folded descendants, keeps siblings out and undoe
   assert.doesNotMatch(promptPreview(store.get()), /Hidden|Later human change/);
 });
 
+test("AI selection edits only the highlighted rows, undo includes siblings and a summary keeps the originals", (t) => {
+  const tree = sample();
+  insert(tree, "note", "Private child", "a", "hidden");
+  tree.blocks.a.collapsed = true;
+  insert(tree, "note", "Second", "root", "b");
+  insert(tree, "note", "Last", "root", "c");
+  const store = setup(tree);
+  const { actions } = store;
+  const answer = host(t, store);
+  const quote = "First\n\nSecond";
+  actions.rewrite("a", "rewrite", quote, undefined, ["a", "b"]);
+  actions.setDraft("Simplify");
+  const preview = promptPreview(store.get());
+  actions.submit();
+  const job = answer(
+    '[{"index":0,"markdown":"Edited A"},{"index":1,"markdown":"Edited B"}]'
+  );
+  assert.equal(job.prompt, preview);
+  assert.match(job.prompt, /Second/);
+  assert.doesNotMatch(job.prompt, /Private child|Last/);
+  assert.equal(store.get().blocks.a.text, "Edited A");
+  assert.equal(store.get().blocks.b.text, "Edited B");
+  assert.equal(store.get().blocks.hidden.text, "Private child");
+  actions.restore("a");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Second");
+  actions.rewrite("a", "summarize", quote, undefined, ["a", "b"]);
+  const summary = answer("A short summary");
+  assert.match(summary.prompt, /Selected passage:\nFirst\n\nSecond/);
+  assert.doesNotMatch(summary.prompt, /Private child|Last/);
+  assert.equal(summary.write, false);
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Second");
+});
+
 test("a bad branch response cannot partially overwrite the parent", (t) => {
   const tree = sample();
   insert(tree, "note", "Child", "a", "b");
@@ -719,4 +754,21 @@ test("opening and leaving unchanged Markdown never reinterprets it or assigns an
     assert.equal(store.view().editing, null);
   }
   assert.equal(sent.length, 0);
+});
+
+test("a remote edit prevents replacing the range and advancing the editor", () => {
+  const tree = sample();
+  insert(tree, "note", "Second", "root", "b");
+  const store = setup(tree);
+  const { actions } = store;
+  actions.replaceSelection(["a", "b"]);
+  const remote = structuredClone(tree);
+  remote.blocks.b.text = "Changed elsewhere";
+  actions.replaceTree(remote, new Set(["b"]));
+  actions.step(false, "New text");
+  assert.equal(store.get().editing, "a");
+  assert.equal(store.get().blocks.a.text, "First");
+  assert.equal(store.get().blocks.b.text, "Changed elsewhere");
+  actions.cancel();
+  assert.equal(store.get().editing, null);
 });

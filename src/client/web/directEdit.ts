@@ -46,15 +46,31 @@ export function directEdit(
 ) {
   const open = (clicked?: Element, input?: string) => {
     const selection = getSelection();
-    if (input === "") {
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+    if (input !== undefined && range) {
       const ids = selectedBlocks();
-      if (ids.length) {
+      if (ids.length && input === "") {
         selection?.removeAllRanges();
         store.actions.removeBlocks(ids);
         return true;
       }
+      if (ids.length) {
+        const { blocks } = store.view();
+        if (ids.some((id) => !blocks[id] || blocks[id].state === "running"))
+          return true;
+        selection?.removeAllRanges();
+        const source = editorText(blocks[ids[0]]);
+        prepareInput(page, {
+          id: ids[0],
+          source,
+          start: 0,
+          end: source.length,
+          input,
+        });
+        store.actions.replaceSelection(ids);
+        return true;
+      }
     }
-    const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
     const first = clicked ?? (range && prose(range.startContainer));
     const last = clicked ?? (range && prose(range.endContainer));
     if (!first || !last || !page.contains(first) || !page.contains(last))
@@ -161,7 +177,6 @@ export function directEdit(
   return {
     click: (e: MouseEvent) => {
       if (!(e.target instanceof Element)) return false;
-      if (e.target.closest('[data-action="edit-quote"]')) return open();
       if (
         e.metaKey ||
         e.ctrlKey ||

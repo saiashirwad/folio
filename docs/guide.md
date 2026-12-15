@@ -20,7 +20,7 @@ Use the reply layout selector to compare **Steps** (indents adapt to the availab
 
 Use **New topic** for a fresh request. The agent names the session with its first reply. Expand **Original prompt** to read the full request and see which model ran it or click the title to rename it. Search matches both. Use system dictation in text fields.
 
-Click text to edit its Markdown. Drag across a passage and type or paste to replace it, or choose **Edit** to inspect the selected source first. If the selection cuts through Markdown syntax or rendered math, edit the source manually. Dragging across rows selects whole blocks. Backspace or Delete removes them together and keeps unselected children in place under the nearest surviving ancestor. Cmd/Ctrl+Z restores the deletion before another local edit or reload. To edit several blocks, review each field and choose **Save changes**. Blocks keep their children even when you clear their text.
+Click text to edit its Markdown. Select a passage and type or paste to replace it. If a partial selection cuts through Markdown syntax or rendered math, Folio opens the source for review. Drag across rows to select whole blocks. Type to replace them in the first row, or press Backspace or Delete to remove them together. Unselected children stay under the nearest surviving ancestor. Cmd/Ctrl+Z restores the previous blocks before another local edit or reload.
 
 Click away to save, or press Escape to discard a draft. Use your usual undo shortcut while typing. After saving, open **… → Version history** on a block to inspect and restore earlier versions. A restore also keeps the version it replaced. Folio keeps up to 20 earlier versions per block, fewer for large blocks. History syncs with your workspace. Removing sensitive text from a block can leave it in its history.
 
@@ -30,8 +30,8 @@ Select a passage in either direction and choose **Ask** to attach a follow-up to
 
 Open the arrow beside **Ask** on a selection or the **…** menu on a block. These agent actions run read-only and survive a reload.
 
-- **Rewrite…** on a parent includes every descendant, even inside folded branches. The agent can revise notes and answers in place. Questions, empty rows and busy blocks provide context only. **Undo rewrite** on the parent restores the rows changed by that run and leaves later edits alone. To change only part of a block, select the passage before choosing **Rewrite…**. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text.
-- **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open.
+- **Rewrite…** on a parent includes every descendant, even inside folded branches. The agent can revise notes and answers in place. Questions, empty rows and busy blocks provide context only. **Undo rewrite** on the parent restores the rows changed by that run and leaves later edits alone. To change only part of a block, select the passage before choosing **Rewrite…**. For a selection that crosses Markdown formatting, use the whole block if Folio cannot locate the exact text. When you drag across rows, only highlighted blocks are included. Choose **Undo rewrite** on the first block to undo the group.
+- **Summarize** shortens a passage within one block or a leaf immediately. On a parent it folds the branch and shows a summary. Expand to read the original, or choose **Remove summary** to discard the summary and keep the branch open. For multiple selected rows, it adds a short follow-up using only the highlighted text and leaves the originals intact.
 
 - **Make a playground** asks for an interactive example with controls you can change.
 - **Test me** asks for one prediction or application question. Choose **Answer** to get feedback on your reasoning.

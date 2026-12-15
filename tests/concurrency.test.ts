@@ -251,6 +251,40 @@ test("a descendant edited during a branch rewrite invalidates the whole answer",
   assert.equal(blocks.a.text, "Changed elsewhere");
 });
 
+test("a changed sibling invalidates every edit in a selected range", (t) => {
+  const { db, tree } = saved(t);
+  const job = request(tree, "a", {
+    rewrite: {
+      mode: "rewrite",
+      source: "a",
+      start: 0,
+      end: 1,
+      passage: false,
+      selection: [
+        { id: "a", text: "a" },
+        { id: "b", text: "b" },
+      ],
+      instruction: "Rewrite selected blocks",
+      provider: "codex",
+      model: "",
+    },
+  });
+  db.apply(job.change);
+  db.claim();
+  db.apply(
+    change(db.read().tree!, (next) => {
+      next.blocks.b.text = "Newer";
+    })
+  );
+  db.finish(job.runId, {
+    text: '[{"index":0,"markdown":"Overwrite A"},{"index":1,"markdown":"Overwrite B"}]',
+  });
+  const { blocks } = db.read().tree!;
+  assert.match(blocks.a.error!, /Selection changed/);
+  assert.equal(blocks.a.text, "a");
+  assert.equal(blocks.b.text, "Newer");
+});
+
 function summarize(db: ReturnType<typeof workspace>, id: string) {
   const tree = db.read().tree!;
   const source = tree.blocks[id].text;

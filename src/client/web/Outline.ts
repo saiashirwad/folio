@@ -577,7 +577,7 @@ function PickMenu(h: H, v: View, pick: Pick): Out {
           props: {
             block: b,
             quote: pick.quote,
-            multiple: pick.multiple,
+            rows: pick.rows,
             offset:
               b.text.slice(
                 pick.offset,
@@ -586,10 +586,7 @@ function PickMenu(h: H, v: View, pick: Pick): Out {
                 ? pick.offset
                 : undefined,
           },
-        }),
-      h.button
-        .attrs({ "data-action": "edit-quote", title: "Edit selection" })
-        .children(icon(h, "pencil"), "Edit")
+        })
     );
 }
 

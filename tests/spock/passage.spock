@@ -45,15 +45,6 @@ impl State {
         }
     }
 
-    action edit(self) -> State {
-        require self.mode == Picked;
-        Self {
-            ..self,
-            mode: Editing,
-            targeted: true,
-        }
-    }
-
     action click(self) -> State {
         require self.mode == Reading;
         Self {
@@ -148,7 +139,6 @@ impl State {
     action next(self) -> State {
         any {
             self.select_word(),
-            self.edit(),
             self.click(),
             self.type_over(),
             self.paste(),

@@ -3,6 +3,7 @@
 type Text =
     | Parent
     | Child
+    | Plus
     | Revised
     | Updated
     | Blank
@@ -75,7 +76,7 @@ impl State {
         Self {
             ..self,
             picked: false,
-            drafts: [self.parent, self.child],
+            drafts: [Plus, Blank],
             enabled: true,
         }
     }

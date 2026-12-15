@@ -233,7 +233,7 @@ try {
     });
   }
   await highlight();
-  await p.locator('[data-action="edit-quote"]').click();
+  await p.keyboard.type("L");
   await p.getByLabel("Edit block").fill("Local flavors to try");
   await p.getByLabel("Edit block").press("Escape");
   await row("Try a local flavor").waitFor();

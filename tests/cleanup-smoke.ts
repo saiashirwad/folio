@@ -48,6 +48,7 @@ async function open(tree: Tree, { malformed = false, height = 850 } = {}) {
     errors,
     origin,
     tree: () => store.read().tree!,
+    agent: () => folio.agent(),
     // Another device saves a new tree.
     remote: (change: (t: Tree) => void) => {
       const { tree: current, revision } = store.read();
@@ -255,6 +256,59 @@ const checks: Record<string, () => Promise<void>> = {
     assert.deepEqual(errors, []);
   },
 
+  async "a whole row selection offers AI actions and inline replacement with undo"() {
+    const fixture = sample();
+    insert(fixture, "note", "First choice", "last", "n1");
+    insert(fixture, "note", "Second choice", "last", "n2");
+    insert(fixture, "note", "Untouched", "last", "n3");
+    const { page, agent, tree, errors } = await open(fixture);
+    const select = async () => {
+      const point = async (id: string) => {
+        const box = (await row(page, id).locator(".text p").boundingBox())!;
+        return [box.x + 20, box.y + box.height / 2] as const;
+      };
+      await page.mouse.move(...(await point("n1")));
+      await page.mouse.down();
+      await page.mouse.move(...(await point("n2")), { steps: 6 });
+      await page.mouse.up();
+      await page.locator(".pick").waitFor();
+    };
+    await select();
+    await page.keyboard.type("Combined");
+    await page.locator("textarea.edit:focus").blur();
+    await until(
+      () => tree().blocks.n1.text === "Combined" && !tree().blocks.n2,
+      "inline replacement"
+    );
+    await page.keyboard.press("Control+z");
+    await until(
+      () => tree().blocks.n1.text === "First choice" && !!tree().blocks.n2,
+      "undo replacement"
+    );
+    await select();
+    await page.locator(".pick .ask-options").click();
+    const menu = page.locator(".pick .ask-menu");
+    for (const name of [
+      "Make a playground",
+      "Test me",
+      "Brainstorm",
+      "Summarize",
+      "Rewrite…",
+    ])
+      assert.ok((await menu.innerText()).includes(name));
+    await menu.getByRole("button", { name: /Rewrite/ }).click();
+    const composer = page.getByLabel("Rewrite selected blocks");
+    await composer.fill("Shorten them");
+    await composer.press("Enter");
+    const call = await agent();
+    assert.match(call.prompt, /Second choice/);
+    assert.doesNotMatch(call.prompt, /Untouched/);
+    call.reply('[{"index":0,"markdown":"One"},{"index":1,"markdown":"Two"}]');
+    await row(page, "n2").getByText("Two", { exact: true }).waitFor();
+    await row(page, "n1").getByRole("button", { name: "Undo rewrite" }).click();
+    await row(page, "n2").getByText("Second choice").waitFor();
+    assert.deepEqual(errors, []);
+  },
   async "direct editing replaces just the selected Markdown and supports undo"() {
     const tree = sample();
     const source = "Read **this** and then **this**.";
@@ -272,17 +326,10 @@ const checks: Record<string, () => Promise<void>> = {
     };
     const editor = page.getByLabel("Edit block");
     await select();
-    await page.locator('[data-action="edit-quote"]').click();
-    await editor.waitFor();
-    assert.deepEqual(
-      await editor.evaluate((el: HTMLTextAreaElement) => [
-        el.selectionStart,
-        el.selectionEnd,
-      ]),
-      [source.lastIndexOf("this"), source.lastIndexOf("this") + 4]
+    assert.equal(
+      await page.locator(".pick").getByRole("button", { name: "Edit" }).count(),
+      0
     );
-    await editor.press("Escape");
-    await select();
     await page.keyboard.type("t");
     assert.equal(await editor.inputValue(), "Read **this** and then **t**.");
     await editor.press("ControlOrMeta+z");
@@ -389,9 +436,8 @@ const checks: Record<string, () => Promise<void>> = {
       assert.equal(await selected(), expected);
       if (from === bottom) {
         await page.keyboard.press("e");
-        await page
-          .getByRole("dialog", { name: "Edit selected blocks" })
-          .waitFor();
+        await page.locator("textarea.edit:focus").waitFor();
+        assert.equal(await page.getByRole("dialog").count(), 0);
         await page.keyboard.press("Escape");
         await ask.waitFor({ state: "hidden" });
         assert.equal(await selected(), "");
@@ -412,7 +458,10 @@ const checks: Record<string, () => Promise<void>> = {
     const menu = page.locator(".pick .ask-menu");
     await menu.waitFor();
     assert.match(await menu.innerText(), /Make a playground/);
-    assert.doesNotMatch(await menu.innerText(), /Rewrite|Summarize/);
+    assert.match(await menu.innerText(), /Rewrite/);
+    assert.match(await menu.innerText(), /Summarize/);
+    await menu.getByRole("button", { name: /Rewrite/ }).click();
+    await page.getByLabel("Rewrite selected blocks").waitFor();
     assert.deepEqual(errors, []);
   },
   async "a drag holds back row menus by marking rows and never the page"() {

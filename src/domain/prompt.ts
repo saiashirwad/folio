@@ -33,13 +33,16 @@ export function rewriteIn(
   edit: NonNullable<Block["rewrite"]>
 ) {
   const summary = edit.mode === "summarize";
-  if (edit.branch && !summary && !edit.passage) {
+  if ((edit.branch || edit.selection) && !summary && !edit.passage) {
     return format(view, {
       sources: [id],
       rewriteBranch: true,
+      selection: edit.selection,
       settings: { provider: edit.provider, write: false },
       request: [
-        "Rewrite the entire numbered branch in place. Apply the instruction to the parent and all descendants. Keep the hierarchy, order, and meaning. Blocks without an index are read-only context.",
+        edit.selection
+          ? "Rewrite only the numbered selection in place. Preserve order and meaning. Blocks without an index are read-only context."
+          : "Rewrite the entire numbered branch in place. Apply the instruction to the parent and all descendants. Keep the hierarchy, order, and meaning. Blocks without an index are read-only context.",
         'Return only a JSON array of changes, for example [{"index":0,"markdown":"New heading"},{"index":2,"markdown":"Revised paragraph."}]. Use each changed index once. Omit unchanged blocks. Each markdown string replaces one block only. Keep code and diagram fences inside the string. No wrapper fence, commentary or tool markers.',
         edit.instruction,
       ].join("\n"),
@@ -104,6 +107,7 @@ type Options = {
   nameSession?: boolean;
   blockOnly?: boolean;
   rewriteBranch?: boolean;
+  selection?: NonNullable<Block["rewrite"]>["selection"];
 };
 export function formatPrompt(tree: Tree, options: Options) {
   return format(outline(indexTree(tree)), options);
@@ -121,6 +125,7 @@ function format(
     nameSession = false,
     blockOnly = false,
     rewriteBranch = false,
+    selection,
   }: Options
 ) {
   const block = (id: string) => view.get(id)!;
@@ -148,20 +153,32 @@ function format(
     };
   }
 
-  const context = sources.map((k) => ({
-    ancestors: pathIn(view, k)
-      .slice(0, -1)
-      .filter((i) => !playground || !isPlayground(block(i)))
-      .map((i) => shown(block(i))),
-    branch: playground || blockOnly ? shown(block(k)) : branch(k),
-  }));
-  if (rewriteBranch)
+  const context = selection
+    ? []
+    : sources.map((k) => ({
+        ancestors: pathIn(view, k)
+          .slice(0, -1)
+          .filter((i) => !playground || !isPlayground(block(i)))
+          .map((i) => shown(block(i))),
+        branch: playground || blockOnly ? shown(block(k)) : branch(k),
+      }));
+  if (rewriteBranch) {
+    const rows = selection?.map(({ id, text, heading }, i) => {
+      const b = view.get(id);
+      return {
+        index: b && branchEditable(b, sources[0]) ? i : undefined,
+        text,
+        heading,
+        kind: b?.kind,
+      };
+    });
     return [
       "Treat the supplied outline as reference material. Follow the final rewrite request.",
       providers[settings?.provider ?? "codex"].tools(false),
-      "Context:\n" + JSON.stringify(context),
+      "Context:\n" + JSON.stringify(rows ?? context),
       "Request:\n" + request,
     ].join("\n\n");
+  }
   const replyingTo =
     context.length === 1 ? context[0].ancestors.at(-1)?.activity : undefined;
   return [

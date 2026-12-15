@@ -108,11 +108,13 @@ export const Composer = Html.component({
     const { mode, playground, write } = props;
     const revise = playground?.mode === "revise";
     const label = props.rewrite
-      ? props.quote
-        ? "Rewrite selection"
-        : props.rewrite.branch
-          ? "Rewrite branch"
-          : "Rewrite block"
+      ? props.rewrite.selection
+        ? "Rewrite selected blocks"
+        : props.quote
+          ? "Rewrite selection"
+          : props.rewrite.branch
+            ? "Rewrite branch"
+            : "Rewrite block"
       : playground
         ? revise
           ? "Revise playground"

@@ -693,7 +693,7 @@ test("the routes carry the epoch, page through changes and refuse another protoc
   const edit = change(first.tree!, (next) => {
     next.blocks.a.text = "Over HTTP";
   });
-  for (const version of [undefined, "1", "2", "3", "5"]) {
+  for (const version of [undefined, "1", "2", "3", "4", "6"]) {
     const refused = await post("/changes", edit, version);
     assert.equal(refused.status, 426);
     assert.equal(
