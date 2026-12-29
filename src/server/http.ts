@@ -2,9 +2,14 @@ import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { extname } from "node:path";
 
+import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { Cause, Data, Effect, Exit, Schema, Scope, Stream } from "effect";
-import { HttpServerRequest, HttpServerResponse as Response } from "effect/http";
+import {
+  HttpMiddleware,
+  HttpServerRequest,
+  HttpServerResponse as Response,
+} from "effect/http";
 
 import { Conflict } from "../domain/changes.ts";
 import { RunRef } from "../domain/contract.ts";
@@ -57,13 +62,14 @@ const body = (req: HttpServerRequest.HttpServerRequest, max: number) =>
   );
 class MissingAsset extends Data.TaggedError("MissingAsset") {}
 class AssetError extends Data.TaggedError("AssetError")<{ cause: unknown }> {}
-const file = (name: string) =>
+const file = (name: string, coding?: "br" | "gzip") =>
   Effect.gen(function* () {
-    const path = assets?.get(name);
+    const stored = name + (coding ? packed[coding] : "");
+    const path = assets?.get(stored);
     if (assets && !path) return yield* new MissingAsset();
     const content = yield* Effect.tryPromise({
       try: () =>
-        readFile(path ?? new URL("../../dist/" + name, import.meta.url)),
+        readFile(path ?? new URL("../../dist/" + stored, import.meta.url)),
       catch: (error) =>
         (error as NodeJS.ErrnoException).code === "ENOENT"
           ? new MissingAsset()
@@ -71,11 +77,34 @@ const file = (name: string) =>
     });
     return Response.uint8Array(content, {
       contentType: types[extname(name)],
-      headers: /^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2)$/.test(name)
-        ? { "Cache-Control": "private, max-age=31536000, immutable" }
-        : {},
+      headers: {
+        ...(/^assets\/[\w.-]+-[\w-]{8}\.(js|css|woff2)$/.test(name) && {
+          "Cache-Control": "private, max-age=31536000, immutable",
+        }),
+        ...(coding && { "Content-Encoding": coding, Vary: "Accept-Encoding" }),
+      },
     });
   });
+// The build stores large scripts and stylesheets compressed beside the original.
+const packed = { br: ".br", gzip: ".gz" };
+const asset = (name: string, accept = "") => {
+  const weights = new Map(
+    accept
+      .toLowerCase()
+      .split(",")
+      .map((part) => {
+        const [coding, ...params] = part.split(";").map((item) => item.trim());
+        const q = params.find((item) => item.startsWith("q="));
+        return [coding, q ? Number(q.slice(2)) : 1];
+      })
+  );
+  const coding = (["br", "gzip"] as const).find(
+    (item) => (weights.get(item) ?? weights.get("*") ?? 0) > 0
+  );
+  return coding && /\.(js|css)$/.test(name)
+    ? file(name, coding).pipe(Effect.catchTag("MissingAsset", () => file(name)))
+    : file(name);
+};
 const json = (value: unknown, status = 200) =>
   Response.jsonUnsafe(value, { status });
 const headers = {
@@ -112,8 +141,18 @@ export function http({
     );
   });
   const scope = Scope.makeUnsafe();
+  // Only the paired listener crosses a slow link. On loopback, compressing a
+  // large workspace takes longer than sending it. Nothing here returns a secret:
+  // the pairing cookie is sent with an empty body, which is never compressed.
+  const app = auth
+    ? HttpMiddleware.compression({ algorithms: ["br", "gzip"] })(handle)
+    : handle;
   const server = createServer(
-    Effect.runSync(NodeHttpServer.makeHandler(handle, { scope }))
+    Effect.runSync(
+      NodeHttpServer.makeHandler(app, { scope }).pipe(
+        Effect.provide(NodeHttpPlatform.layer)
+      )
+    )
   );
   server.once("close", () => Effect.runFork(Scope.close(scope, Exit.void)));
   return server;
@@ -222,7 +261,10 @@ export function http({
         }
         if (documentRoute) return yield* file("index.html");
         if (/^\/assets\/[\w.-]+\.(js|css|woff2)$/.test(route))
-          return yield* file(route.slice(1));
+          return yield* asset(
+            route.slice(1),
+            auth && req.headers["accept-encoding"]
+          );
         return json({ error: "Missing asset" }, 404);
       }
       if (

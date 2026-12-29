@@ -8,10 +8,12 @@ import {
   existsSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { get } from "node:http";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -210,6 +212,36 @@ fi
     ).status(),
     200
   );
+
+  const index = readdirSync("dist/assets").find((name) =>
+    /^index-.*\.js$/.test(name)
+  );
+  for (const [accept, end] of [
+    ["gzip, br", ".br"],
+    ["gzip, br;q=0", ".gz"],
+  ]) {
+    const packed = await new Promise<{
+      coding: string | undefined;
+      body: Buffer;
+    }>((resolve, reject) => {
+      get(
+        target + "/assets/" + index,
+        { headers: { ...headers, cookie, "accept-encoding": accept } },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk: Buffer) => chunks.push(chunk));
+          res.on("end", () =>
+            resolve({
+              coding: res.headers["content-encoding"],
+              body: Buffer.concat(chunks),
+            })
+          );
+        }
+      ).on("error", reject);
+    });
+    assert.equal(packed.coding, end === ".br" ? "br" : "gzip");
+    assert.deepEqual(packed.body, readFileSync("dist/assets/" + index + end));
+  }
 
   await ask(fresh, "render-request");
   await fresh.getByText("Standalone answer.", { exact: true }).waitFor();
