@@ -156,7 +156,17 @@ try {
   await mobile.getByLabel("Pairing code").waitFor();
   await mobile.goto(remote + branch);
   await mobile.getByLabel("Pairing code").fill(auth.rotate());
+  const script = mobile.waitForResponse(
+    (res) => /\/assets\/index-.*\.js$/.test(res.url()) && res.ok()
+  );
+  const snapshot = mobile.waitForResponse(
+    (res) => new URL(res.url()).pathname === "/workspace" && res.ok()
+  );
   await mobile.getByRole("button", { name: "Connect" }).click();
+  for (const reply of [await script, await snapshot]) {
+    assert.equal(reply.headers()["content-encoding"], "br");
+    assert.equal(reply.headers().vary, "Accept-Encoding");
+  }
   await mobile.getByText("From desktop", { exact: true }).first().waitFor();
   assert.equal(mobile.url(), remote + branch);
   await mobile.locator(".more").click();

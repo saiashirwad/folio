@@ -39,6 +39,8 @@ For browser tests, install Chromium with `pnpm exec playwright install chromium`
 
 The CLI and server entry points share a scoped Effect service. The local and Tailscale listeners use the same Effect HTTP request handler. Bun compiles the CLI and embeds the files from a clean Vite build.
 
+The build stores a Brotli and a gzip copy beside each script and stylesheet over 1 KB. Only the paired phone listener serves them, and only it compresses JSON and pages per request. The local listener sends everything uncompressed, because compressing a large workspace takes longer than sending it over loopback. Keep secrets out of compressed bodies: the session cookie is sent with an empty response, and pairing codes are served only on the local listener.
+
 Run `pnpm build:binary` with Bun 1.4.5, then `pnpm smoke:binary`. The smoke copies the executable into a temporary folder and gives it only fake agent and Tailscale commands on PATH. To verify launchd on macOS, run `FOLIO_TEST_LAUNCHD=1 FOLIO_TEST_BINARY="$PWD/release/folio" node --test --test-name-pattern="service installs" tests/cli.test.ts`. This uses a temporary label and project.
 
 For an optional short comparison, `pnpm bench:binary` runs three fresh processes per runtime against identical disposable workspaces. Memory samples cover the server process only. OS file caches are shared across launches.
